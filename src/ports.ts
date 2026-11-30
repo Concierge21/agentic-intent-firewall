@@ -2,6 +2,8 @@ import type { AuditEntry } from './audit.ts';
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from './approvals.ts';
 import type { ExecutionRecord, BeginResult } from './executions.ts';
 import type { PolicyVersion } from './policy.ts';
+import type { IntentJournalPort } from './eij.ts';
+import type { SessionUsage, StoredContract } from './intent.ts';
 import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, SessionRecord, ToolSpec, UserRecord } from './types.ts';
 
 /**
@@ -85,6 +87,16 @@ export interface SpendIdemPort {
   idemRecord(orgId: string, agentId: string, key: string, argsHash: string): void;
 }
 
+/** Completion C3/C4: session intent contracts, cumulative session usage, and the Execution Intent Journal. */
+export interface IntentPort {
+  journal: IntentJournalPort;
+  getContract(sessionId: string): StoredContract | undefined;
+  /** Compare-and-set on version (0 = create). False if the stored version differs. */
+  putContract(c: StoredContract, expectedVersion: number): boolean;
+  usage(sessionId: string): SessionUsage;
+  recordUsage(sessionId: string, tool: string, amount: number | undefined): void;
+}
+
 export interface IncidentPort { add(i: Incident): void; list(orgId: string): Incident[] }
 
 /* ---- Batch 3: administrator authentication state (tables admin_tokens = migration 4, admin_credentials + auth_throttle = migration 5) ---- */
@@ -128,6 +140,7 @@ export interface Backend {
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
+  intents: IntentPort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**

@@ -3,6 +3,9 @@ export interface AdapterContext {
   orgId: string; agentId: string; correlationId: string;
   /** Stable id of this execution. Adapters SHOULD forward it (with idempotencyKey) downstream so a retry is deduplicated THERE too. */
   executionId?: string; idempotencyKey?: string;
+  /** Completion C4: the client's stable logical request id and the key derived from (org, requestId, op_hash). Forward the
+   *  stable key as the provider idempotency key: it survives re-authorization, unlike executionId. */
+  requestId?: string; stableIdempotencyKey?: string;
   /** Aborted on timeout. Cooperative only: an adapter may ignore it, so a timeout never proves cancellation. */
   signal?: AbortSignal;
 }
@@ -16,6 +19,9 @@ export class AdapterRejected extends Error {}
 export interface Adapter {
   name: string;
   mode: 'live' | 'simulated' | 'unconfigured';
+  /** Completion C4 (R17RD): the VERIFIED capability class of the provider behind this adapter. Undeclared = 'P4'.
+   *  Declaring a class is a claim that must be backed by a provider evaluation (AIF_PROVIDER_CAPABILITY_MATRIX.md). */
+  providerClass?: import('./eij.ts').ProviderClass;
   execute(tool: string, args: Record<string, unknown>, ctx: AdapterContext): Promise<unknown>;
   validateResult(result: unknown): boolean;
   /** Optional: REAL resource metadata for impact assessment (counts, reversibility, systems). Never estimates. */

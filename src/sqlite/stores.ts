@@ -7,6 +7,9 @@ import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
+import type { IntentPort } from '../ports.ts';
+import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
+import type { SessionUsage, StoredContract } from '../intent.ts';
 import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
 import { checkPasswordHash, checkTokenRecord } from '../auth-store.ts';
 import { PERMISSIONS, buildOrg, mintAgent, normalizeTool, parseAgentKey } from '../registry.ts';
@@ -425,4 +428,55 @@ export class SqliteAuth implements AuthPort {
   throttleClear(scope: string, _now: number): void { this.db.run('DELETE FROM auth_throttle WHERE scope=?', scope); }
   throttleRefund(scope: string, now: number): void { this.db.run('UPDATE auth_throttle SET attempts=attempts-1, updated_at=? WHERE scope=? AND attempts > 0', now, scope); }
   throttlePrune(now: number, windowMs: number): number { return this.db.run('DELETE FROM auth_throttle WHERE window_start <= ?', now - windowMs); }
+}
+
+/* ------------------------------------------------------------------ completion C3/C4: intents (migration 6) */
+const intentOf = (r: Row): IntentEntry => ({ orgId: r.org_id, requestId: r.request_id, opHash: r.op_hash, opHashVersion: Number(r.op_hash_version), state: r.state, executionId: r.execution_id, idemKey: r.idem_key, providerClass: r.provider_class, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at), detail: r.detail ?? undefined });
+class SqliteIntentJournal implements IntentJournalPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  get(orgId: string, requestId: string) { const r = this.db.get<Row>('SELECT * FROM intent_journal WHERE org_id=? AND request_id=?', orgId, requestId); return r ? intentOf(r) : undefined; }
+  dispatch(e: Omit<IntentEntry, 'state' | 'updatedAt' | 'detail'>): DispatchResult {
+    return this.db.tx(() => {
+      const cur = this.get(e.orgId, e.requestId);
+      if (cur) return { ok: false as const, code: cur.opHash === e.opHash ? 'ALREADY_DISPATCHED' as const : 'REQUEST_CONFLICT' as const, entry: cur };
+      this.db.run(`INSERT INTO intent_journal (org_id,request_id,op_hash,op_hash_version,state,execution_id,idem_key,provider_class,created_at,updated_at) VALUES (?,?,?,?,'DISPATCHED',?,?,?,?,?)`,
+        e.orgId, e.requestId, e.opHash, e.opHashVersion, e.executionId, e.idemKey, e.providerClass, e.createdAt, e.createdAt);
+      return { ok: true as const, entry: this.get(e.orgId, e.requestId)! };
+    });
+  }
+  settle(orgId: string, requestId: string, to: IntentState, from: IntentState[], now: number, detail?: string): boolean {
+    return this.db.run(`UPDATE intent_journal SET state=?, updated_at=?, detail=COALESCE(?, detail) WHERE org_id=? AND request_id=? AND state IN (${from.map(() => '?').join(',')})`,
+      to, now, detail === undefined ? null : detail.slice(0, 300), orgId, requestId, ...from) === 1;
+  }
+  list(orgId: string, state?: IntentState) {
+    return (state ? this.db.all<Row>('SELECT * FROM intent_journal WHERE org_id=? AND state=? ORDER BY created_at', orgId, state) : this.db.all<Row>('SELECT * FROM intent_journal WHERE org_id=? ORDER BY created_at', orgId)).map(intentOf);
+  }
+}
+export class SqliteIntents implements IntentPort {
+  journal: IntentJournalPort;
+  private db: Db;
+  constructor(db: Db) { this.db = db; this.journal = new SqliteIntentJournal(db); }
+  getContract(sessionId: string): StoredContract | undefined {
+    const r = this.db.get<Row>('SELECT * FROM session_contracts WHERE session_id=?', sessionId);
+    return r ? deepFreeze({ sessionId: r.session_id, orgId: r.org_id, version: Number(r.version), contract: P(r.contract), contractHash: r.contract_hash, updatedBy: r.updated_by, updatedAt: Number(r.updated_at) }) : undefined;
+  }
+  putContract(c: StoredContract, expectedVersion: number): boolean {
+    if (expectedVersion === 0) {
+      return this.db.run('INSERT INTO session_contracts (session_id,org_id,version,contract,contract_hash,updated_by,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING',
+        c.sessionId, c.orgId, c.version, J(c.contract), c.contractHash, c.updatedBy, c.updatedAt) === 1;
+    }
+    return this.db.run('UPDATE session_contracts SET version=?, contract=?, contract_hash=?, updated_by=?, updated_at=? WHERE session_id=? AND version=?',
+      c.version, J(c.contract), c.contractHash, c.updatedBy, c.updatedAt, c.sessionId, expectedVersion) === 1;
+  }
+  usage(sessionId: string): SessionUsage {
+    const rows = this.db.all<Row>('SELECT tool, actions, amount_micro FROM session_usage WHERE session_id=?', sessionId);
+    const u: SessionUsage = { actions: 0, amount: 0, perTool: {} };
+    for (const r of rows) { u.actions += Number(r.actions); u.amount += Number(r.amount_micro) / 1e6; u.perTool[r.tool] = Number(r.actions); }
+    return u;
+  }
+  recordUsage(sessionId: string, tool: string, amount: number | undefined): void {
+    this.db.run('INSERT INTO session_usage (session_id,tool,actions,amount_micro) VALUES (?,?,1,?) ON CONFLICT(session_id,tool) DO UPDATE SET actions=actions+1, amount_micro=amount_micro+excluded.amount_micro',
+      sessionId, tool, micro(amount ?? 0));
+  }
 }

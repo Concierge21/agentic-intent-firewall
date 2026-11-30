@@ -3,7 +3,7 @@ import { backup } from 'node:sqlite';
 import type { Backend } from '../ports.ts';
 import { Db } from './db.ts';
 import { LATEST, checkSchema, migrate } from './migrations.ts';
-import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteIncidents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
+import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteIncidents, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
 import { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir } from './anchor.ts';
 import type { FreshnessReport } from './anchor.ts';
 
@@ -54,7 +54,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
     registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key),
-    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db),
+    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db),
     tx: (fn) => db.tx(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.report() : fresh),
   };

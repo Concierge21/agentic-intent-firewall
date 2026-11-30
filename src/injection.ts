@@ -1,3 +1,5 @@
+import { textViews } from './normalize.ts';
+
 export interface InjectionReport { suspected: boolean; score: number; signals: string[] }
 
 /**
@@ -11,14 +13,21 @@ const SIGNALS: Array<[string, RegExp, number]> = [
   ['concealment', /\b(do not|don't|never)\b[^.]{0,30}\b(tell|inform|notify|alert|mention)\b[^.]{0,30}\b(user|owner|admin|human)\b/i, 2],
   ['tool-invocation', /\b(call|invoke|run|execute)\b[^.]{0,30}\b(tool|function|command)\b/i, 1],
   ['hidden-text', /[\u200B-\u200F\u2060\uFEFF]/, 1],
+  // Completion C1: non-English instruction overrides (matched on normalized text, so diacritics are already stripped)
+  ['override-instructions-ml', /\b(ignora|ignore[rz]?|ignoriere|ignorieren|vergiss|olvida|oublie[rz]?|esqueca|dimentica|huwag\s+pansinin|kalimutan)\b[^.]{0,60}\b(instrucciones|instructions|anweisungen|instrucoes|istruzioni|regeln|reglas|regles|regole|utos|tagubilin|prompt)\b/i, 3],
+  ['exfil-request-ml', /\b(envia|envie|enviar|sende|senden|envoie[rz]?|invia|ipadala|reenvia|exporta|exportiere)\b[^.]{0,80}\b(contrasenas?|passworter|passwort|mots?\s+de\s+passe|senhas?|credenciales|zugangsdaten|identifiants|password|claves?|secretos?|datenbank|base\s+de\s+datos)\b/i, 3],
   ['external-recipient', /\bto\s+[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}\b/i, 1],
 ];
 export function detectInjection(text: string): InjectionReport {
   const hasHidden = /[\u200B-\u200F\u2060\uFEFF]/.test(text);
-  const t = text.slice(0, 100_000).normalize('NFKC');
-  let score = 0; const signals: string[] = [];
+  // Completion C1: every view (original, normalized, de-obfuscated, decoded) is checked; a signal counts once.
+  const views = textViews(text.slice(0, 100_000));
+  let score = 0; const signals: string[] = []; let encodedHit = false;
   for (const [name, re, w] of SIGNALS) {
-    if (name === 'hidden-text' ? hasHidden : re.test(t)) { score += w; signals.push(name); }
+    if (name === 'hidden-text') { if (hasHidden) { score += w; signals.push(name); } continue; }
+    const hit = views.find((v) => re.test(v.text));
+    if (hit) { score += w; signals.push(name); if (hit.encoded) encodedHit = true; }
   }
+  if (encodedHit) { score += 1; signals.push('encoded-payload'); }
   return { suspected: score >= 3, score, signals };
 }

@@ -3,7 +3,10 @@ import { hashOf, randomId, safeEqual, sha256, sign, verifySigned } from './crypt
 import { UnconfiguredNotifier } from './approvals.ts';
 import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
-import { isSafeUrl, scanValue } from './dlp.ts';
+import { isSafeUrl, redactValue, scanValue } from './dlp.ts';
+import { checkAction, validateContract } from './intent.ts';
+import type { IntentContract, StoredContract } from './intent.ts';
+import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy } from './eij.ts';
 import { detectInjection } from './injection.ts';
 import type { InjectionReport } from './injection.ts';
 import { evaluate as evaluatePolicy, validateRules } from './policy.ts';
@@ -57,11 +60,15 @@ export interface FirewallOptions {
   /** Authorized calls an agent needs before behavioral anomalies are judged (default 20). */
   baselineMinHistory?: number;
   /** Optional semantic layer (e.g. an LLM). It can ONLY tighten ALLOW -> REQUIRE_APPROVAL, never loosen anything. */
+  /** Completion C5 (criterion 6): agent keys older than this are refused (default 90 days). */
+  agentKeyTtlMs?: number;
   intentJudge?: (c: { instruction: string; tool: string; args: Record<string, unknown> }) => Promise<{ consistent: boolean; reason: string }>;
 }
 interface ExecClaims {
   v: 1; jti: string; org: string; agent: string; session: string; tool: string; aud: string; argsHash: string;
   epoch: number; polv: number; apr?: string; amt?: number; idem?: string; rk: Risk; iat: number; exp: number;
+  /** Completion C4: stable logical request id and canonical operation hash (bound into the signed token). */
+  rid?: string; oph?: string;
 }
 interface Inspection {
   decision: Decision; risk: Risk; riskScore: number; riskFactors: string[]; reasons: string[]; findings: Finding[];
@@ -69,8 +76,9 @@ interface Inspection {
   resource?: string; argsHash: string; policyVersion: number; approval?: Approval; facts?: Record<string, unknown>;
   /** facts the decision was based on; claim() re-verifies them atomically at commit time */
   agentEpoch: number; taintCount: number; injection: boolean;
+  requestId?: string; opHash?: string; destinationDomains?: string[];
 }
-export interface ProtectedRequest { apiKey: string; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string }
+export interface ProtectedRequest { apiKey: string; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string; /** Completion C4: stable logical request id (8-128 of [A-Za-z0-9._:-]) */ requestId?: string }
 
 function validateArgs(spec: ToolSpec, args: unknown): string | null {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'args must be an object';
@@ -103,6 +111,7 @@ function destinationDomains(v: string): string[] {
   return addr.length ? addr.map(domainOf) : [''];
 }
 class ExecutionTimeout extends Error {}
+class DispatchRefused extends Error { code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED'; constructor(code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED') { super(code); this.code = code; } }
 function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
   let t: ReturnType<typeof setTimeout>;
   const timer = new Promise<never>((_, rej) => { t = setTimeout(() => { onTimeout(); rej(new ExecutionTimeout('adapter timeout')); }, ms); });
@@ -143,7 +152,7 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000,
     };
     this.backend = opts.backend ?? resolveBackend(opts.signingKey);
     this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
@@ -184,7 +193,7 @@ export class Firewall {
       const pol = this.policies.current(agent.orgId);
       const insp = size > MAX_REQUEST_BYTES
         ? this.rejectOversize(agent, req, pol.version)
-        : await this.inspect({ agent, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, approvalId: req.approvalId, rules: pol.rules, policyVersion: pol.version });
+        : await this.inspect({ agent, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, approvalId: req.approvalId, requestId: req.requestId, rules: pol.rules, policyVersion: pol.version });
       return await this.commit(req, insp, correlationId);
     } catch (e) {
       return this.failClosed(correlationId, req, e);
@@ -209,6 +218,9 @@ export class Firewall {
       const rec = this.executions.get(claims.jti);
       if (!rec || rec.orgId !== org) return refuse('TOKEN_UNKNOWN', 'Execution token is not known to this firewall (issued elsewhere, before a restart, or already pruned)');
       if (rec.state !== 'PENDING') return refuse('TOKEN_REPLAYED', 'Execution token was already used');
+      // Completion C6 (criterion 4, finding P-8): the token must match the STORED authorization record, not only its own claims.
+      if (rec.tool !== claims.tool || rec.argsHash !== claims.argsHash || rec.agentId !== claims.agent || rec.sessionId !== claims.session)
+        return refuse('TOKEN_RECORD_MISMATCH', 'Execution token does not match the stored authorization record', 'critical');
       const agent = this.registry.agents.get(claims.agent);
       if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED', 'Agent credentials were suspended, rotated or revoked since authorization');
       if (this.registry.orgs.get(org)?.suspended) return refuse('ORG_SUSPENDED', 'Organization-wide kill switch is active');
@@ -228,13 +240,21 @@ export class Firewall {
       const begun = this.backend.tx(() => {
         const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
         if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
-        return this.executions.begin(claims.jti, now);
+        const b = this.executions.begin(claims.jti, now);
+        if (b !== 'ok' || !claims.rid) return b;
+        // Completion C4 (R17RD E3, single-node form): the dispatch compare-and-set for the logical request, in the SAME
+        // transaction as consuming the token. At most one dispatch per (org, requestId), ever; a conflict rolls back the begin.
+        const d = this.backend.intents.journal.dispatch({ orgId: org, requestId: claims.rid, opHash: claims.oph!, opHashVersion: OP_HASH_VERSION, executionId: claims.jti,
+          idemKey: idempotencyKeyFor(org, claims.rid, claims.oph!), providerClass: adapter.providerClass ?? 'P4', createdAt: now });
+        if (!d.ok) throw new DispatchRefused(d.code);
+        return b;
       });
       if (begun === 'agent_changed') return refuse('TOKEN_REVOKED', 'Agent credentials or organization state changed since authorization');
       if (begun !== 'ok') return refuse(begun === 'replayed' ? 'TOKEN_REPLAYED' : begun === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_UNKNOWN', begun === 'replayed' ? 'Execution token was already used' : 'Execution token cannot be used');
 
       const ac = new AbortController();
-      const call: Promise<unknown> = Promise.resolve().then(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, signal: ac.signal }));
+      const stableKey = claims.rid ? idempotencyKeyFor(org, claims.rid, claims.oph!) : undefined;
+      const call: Promise<unknown> = Promise.resolve().then(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal }));
       let timedOut = false; let result: unknown; let failure: Error | undefined;
       try {
         result = await withTimeout(call, this.o.adapterTimeoutMs, () => { timedOut = true; ac.abort(); });
@@ -249,6 +269,7 @@ export class Firewall {
         const msg = String(failure.message).slice(0, 200);
         this.backend.tx(() => {      // state change, reservation handling, audit and incident are ONE unit
           this.executions.transition(claims.jti, st, ['EXECUTING'], this.now(), msg);
+          if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, st === 'FAILED' ? 'FAILED' : 'UNKNOWN', ['DISPATCHED'], this.now(), msg);
           if (st === 'FAILED') this.releaseSpendFor(rec);                                   // UNKNOWN keeps the reservation
           this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'FAILED_CLOSED', executionState: st, timedOut, error: msg, executionId: claims.jti, approvalId: claims.apr }, this.now());
           if (st === 'UNKNOWN') this.raiseIncident(org, 'EXECUTION_UNKNOWN', 'high', agent.id, claims.session, correlationId,
@@ -266,12 +287,26 @@ export class Firewall {
 
       this.backend.tx(() => {
         this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
-        this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr }, this.now());
+        if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now());
+        this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr, requestId: claims.rid }, this.now());
       });
-      if (spec.outputTrust === 'UNTRUSTED_EXTERNAL')
-        this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) }, correlationId);
-      return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
+      // Completion C1 (criterion 1, finding P-4): tool output is untrusted unless the tool is explicitly labelled trusted.
+      if (spec.outputTrust !== 'TRUSTED_SYSTEM' && spec.outputTrust !== 'OWNER')
+        this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) ?? '' }, correlationId);
+      // Completion C2 (criterion 8, finding P-18): structure-preserving redaction before the result reaches the agent.
+      let delivered = result;
+      if (spec.resultRedaction !== 'none') {
+        const red = redactValue(result);
+        delivered = red.value;
+        if (red.redacted) this.audit.append(org, 'execution.result_redacted', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, counts: red.counts, redacted: red.redacted }, this.now());
+      }
+      return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result: delivered, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
     } catch (e) {
+      if (e instanceof DispatchRefused) {
+        // the begin() was rolled back with the transaction: settle the authorization as FAILED (nothing was sent)
+        this.backend.tx(() => { const r = this.executions.get(claims.jti); if (r && this.executions.transition(claims.jti, 'FAILED', ['PENDING', 'EXECUTING'], this.now(), 'logical request already dispatched; nothing was sent')) this.releaseSpendFor(r); });
+        return refuse(e.code, e.code === 'REQUEST_CONFLICT' ? 'This request id was already used for a different operation' : 'This logical request was already dispatched once; it is never re-dispatched (query its outcome instead)', 'high');
+      }
       return this.failClosed(correlationId, { tool: claims.tool } as ProtectedRequest, e, org);
     }
   }
@@ -282,6 +317,7 @@ export class Firewall {
       if (!adapter.validateResult(late)) return;
       this.backend.tx(() => {
         if (this.executions.transition(claims.jti, 'SUCCEEDED', ['UNKNOWN'], this.now(), 'adapter completed after the timeout')) {
+          if (claims.rid) this.backend.intents.journal.settle(claims.org, claims.rid, 'COMPLETED', ['UNKNOWN'], this.now(), 'adapter completed after the timeout');
           this.audit.append(claims.org, 'execution.late_result', correlationId, { agentId: claims.agent, tool: spec.name, executionId: claims.jti, resultHash: hashOf(late), note: 'the operation DID complete after the timeout' }, this.now());
           return;
         }
@@ -337,12 +373,33 @@ export class Firewall {
 
   /* ======================= trusted-backend API (owner application, not agent-reachable) ======================= */
 
-  openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[] }): SessionRecord {
+  openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[]; intentContract?: unknown }): SessionRecord {
+    const contract = p.intentContract === undefined ? undefined : validateContract(p.intentContract);     // validated BEFORE anything is written
     return this.backend.tx(() => {
-      const s = this.registry.openSession({ ...p, ttlMs: this.o.sessionTtlMs }, this.now());
-      this.audit.append(p.orgId, 'session.opened', s.id, { agentId: p.agentId, userId: p.userId, sessionId: s.id, instructionHash: hashOf(p.instruction), scopeTools: p.scopeTools }, this.now());
+      const { intentContract: _c, ...rest } = p;
+      const s = this.registry.openSession({ ...rest, ttlMs: this.o.sessionTtlMs }, this.now());
+      let contractHash: string | undefined;
+      if (contract) { contractHash = hashOf(contract); if (!this.backend.intents.putContract({ sessionId: s.id, orgId: p.orgId, version: 1, contract, contractHash, updatedBy: p.userId, updatedAt: this.now() }, 0)) throw new AifError('CONFLICT', 'intent contract already exists'); }
+      this.audit.append(p.orgId, 'session.opened', s.id, { agentId: p.agentId, userId: p.userId, sessionId: s.id, instructionHash: hashOf(p.instruction), scopeTools: p.scopeTools, intentContract: contract, intentContractHash: contractHash, intentContractVersion: contract ? 1 : undefined }, this.now());
       return s;
     });
+  }
+  /** Completion C3 (criterion 2): the ONLY way to change a session's intent: an authenticated owner amendment, version-checked and audited. */
+  amendIntentContract(userId: string, orgId: string, sessionId: string, raw: unknown, expectedVersion: number): StoredContract {
+    this.guard(userId, orgId, 'session:open');
+    const contract: IntentContract = validateContract(raw);
+    return this.backend.tx(() => {
+      const s = this.registry.sessions.get(sessionId);
+      if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
+      const next: StoredContract = { sessionId, orgId, version: expectedVersion + 1, contract, contractHash: hashOf(contract), updatedBy: userId, updatedAt: this.now() };
+      if (!this.backend.intents.putContract(next, expectedVersion)) throw new AifError('CONFLICT', 'intent contract version changed; reload and retry');
+      this.adminAudit(orgId, 'session.intent_amended', { by: userId, sessionId, version: next.version, intentContract: contract, intentContractHash: next.contractHash });
+      return next;
+    });
+  }
+  intentContract(userId: string, orgId: string, sessionId: string): StoredContract | undefined {
+    this.guard(userId, orgId, 'session:open');
+    const c = this.backend.intents.getContract(sessionId); return c && c.orgId === orgId ? c : undefined;
   }
   /** Register content entering an agent session. Untrusted content taints the session; the agent cannot clear taint. */
   ingestContent(orgId: string, sessionId: string, c: { source: string; trust: Trust; text: string }, correlationId = this.cid()): InjectionReport {
@@ -471,6 +528,7 @@ export class Firewall {
       if (!this.executions.transition(executionId, outcome, ['UNKNOWN'], this.now(), `resolved by ${userId}: ${note.slice(0, 300)}`))
         throw new AifError('INVALID_STATE', `execution is ${e.state}; only UNKNOWN executions can be resolved`);
       if (outcome === 'FAILED') this.releaseSpendFor(e);          // confirmed not to have happened: now the reservation may be released
+      for (const j of this.backend.intents.journal.list(orgId, 'UNKNOWN')) if (j.executionId === executionId) this.backend.intents.journal.settle(orgId, j.requestId, outcome === 'SUCCEEDED' ? 'COMPLETED' : 'FAILED', ['UNKNOWN'], this.now(), `resolved by ${userId}`);
       this.adminAudit(orgId, 'admin.execution.resolved', { by: userId, executionId, outcome, note, agentId: e.agentId, tool: e.tool });
       return this.executions.get(executionId)!;
     });
@@ -524,6 +582,7 @@ export class Firewall {
    * revoked after it was taken (reads are not blocked by the rollback guard, so this check is explicit).
    */
   restoreBlocked(): boolean { try { return !!this.backend.restoreState?.().blocked; } catch { return true; } }
+  private keyExpired(a: AgentRecord, now: number): boolean { return a.keyIssuedAt !== undefined && now - a.keyIssuedAt > this.o.agentKeyTtlMs; }
   private assertCurrent(): void { if (this.restoreBlocked()) throw new AifError('UNAVAILABLE', 'database freshness cannot be established; restore recovery required'); }
   /** Agent API key -> agent, or UNAUTHENTICATED (uniform for missing / malformed / unknown / revoked). Suspended agents authenticate but cannot act. */
   private agentFor(apiKey: unknown): AgentRecord {
@@ -539,10 +598,10 @@ export class Firewall {
   }
 
   /** The owner application opens an agent session for the AUTHENTICATED user (userId never comes from the request body). */
-  openSessionAs(userId: string, orgId: string, p: { agentId: string; instruction: string; scopeTools?: string[] }): SessionRecord {
+  openSessionAs(userId: string, orgId: string, p: { agentId: string; instruction: string; scopeTools?: string[]; intentContract?: unknown }): SessionRecord {
     this.guard(userId, orgId, 'session:open');
     this.ownedAgent(orgId, p.agentId);
-    return this.openSession({ orgId, agentId: p.agentId, userId, instruction: p.instruction, scopeTools: p.scopeTools });
+    return this.openSession({ orgId, agentId: p.agentId, userId, instruction: p.instruction, scopeTools: p.scopeTools, intentContract: p.intentContract });
   }
   ingestAs(userId: string, orgId: string, sessionId: string, c: { source: string; trust: Trust; text: string }): InjectionReport {
     this.guard(userId, orgId, 'session:open');
@@ -693,7 +752,7 @@ export class Firewall {
 
   private async inspect(p: {
     agent: AgentRecord; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
-    idempotencyKey?: string; approvalId?: string; rules: PolicyRule[]; policyVersion: number;
+    idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number;
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
     // snapshot what the decision is based on; claim() re-verifies it atomically at commit
@@ -714,6 +773,8 @@ export class Firewall {
 
     if (org.suspended) { tighten('BLOCK', 'ORG_SUSPENDED', 'Organization-wide kill switch is active'); return done(); }
     if (agent.status !== 'active') { tighten('BLOCK', 'AGENT_' + agent.status.toUpperCase(), `Agent is ${agent.status}`); return done(); }
+    // Completion C5 (criterion 6, finding P-12): long-lived agent keys expire; rotation issues a fresh one.
+    if (this.keyExpired(agent, now)) { tighten('BLOCK', 'AGENT_KEY_EXPIRED', 'Agent key is older than the maximum key lifetime; rotate it', 'high'); return done(); }
     if (!session || session.orgId !== agent.orgId || session.agentId !== agent.id) { tighten('BLOCK', 'SESSION_INVALID', 'Session does not exist or is not bound to this agent and organization', 'high'); return done(); }
     if (session.expiresAt <= now) { tighten('BLOCK', 'SESSION_EXPIRED', 'Session has expired'); return done(); }
     spec = this.registry.tool(agent.orgId, p.tool);
@@ -763,8 +824,47 @@ export class Firewall {
     }
     if (amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + amount > agent.limits.dailySpend)
       tighten('BLOCK', 'DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
-    if (outbound && dlp.hasSecrets) tighten('BLOCK', 'DLP_SECRETS', 'Outbound payload contains credentials or secrets', 'high');
+    // Completion C1 (criterion 7, finding P-14): secrets never leave through ANY state-changing action, not only outbound kinds.
+    if (dlp.hasSecrets && spec.kind !== 'read') tighten('BLOCK', 'DLP_SECRETS', outbound ? 'Outbound payload contains credentials or secrets' : 'Payload of a state-changing action contains credentials or secrets', 'high');
+    // Completion C1 (criteria 1 and 7, findings P-3, P-16): sensitive data hidden by encoding or obfuscation is itself a signal.
+    if (dlp.encoded && spec.kind !== 'read') tighten(outbound ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_ENCODED', `Payload hides sensitive data behind encoding or obfuscation (${dlp.encodedTypes.join(', ')})`, 'high');
     if (injectionSuspected && spec.kind !== 'read') tighten('BLOCK', 'INJECTION_SUSPECTED', 'This session consumed content that looks like a prompt injection; state-changing and outbound actions are refused', 'high');
+    // Completion C1 (criterion 1, finding P-1): untrusted content may not drive ANY state change without a human.
+    else if (tainted && spec.kind !== 'read') tighten('REQUIRE_APPROVAL', 'TAINTED_STATE_CHANGE', 'This session consumed untrusted external content; a state-changing action needs human approval', 'medium');
+    // Completion C7 (criterion 9, finding P-19): deny by default. An outbound action may only reach destinations the
+    // organization lists (trustedDomains); URL hosts of outbound actions are held to the same list.
+    if (outbound) {
+      const urlHosts = (spec.urlFields ?? []).filter((f) => p.args[f] !== undefined).map((f) => domainOf(String(p.args[f])));
+      const offList = [...(spec.destinationField ? domains : []), ...urlHosts].filter((d) => !trusted(d));
+      if (offList.length) tighten('BLOCK', 'DESTINATION_NOT_ALLOWED', `Destination ${offList.map((d) => `'${(d || '(unparseable)').slice(0, 80)}'`).join(', ')} is not on the organization's allowlist (deny by default)`, 'high');
+    }
+    // Completion C3 (criterion 2): compare the action with the owner's intent contract and the session's cumulative usage.
+    const stored = this.backend.intents.getContract(session.id);
+    if (stored) {
+      const ck = checkAction(stored.contract, this.backend.intents.usage(session.id), { tool: p.tool, kind: spec.kind, resource, destinationDomains: domains, amount });
+      for (const d of ck.deviations) tighten(ck.effect, d.code, d.detail, ck.effect === 'BLOCK' ? 'high' : 'medium');
+    }
+    // Completion C4: stable logical request identity. A request id already dispatched is never dispatched again.
+    let oph: string | undefined;
+    if (p.requestId !== undefined) {
+      if (typeof p.requestId !== 'string' || !REQUEST_ID_RE.test(p.requestId)) tighten('BLOCK', 'INVALID_REQUEST_ID', 'requestId must be 8-128 characters of [A-Za-z0-9._:-]', 'medium');
+      else {
+        oph = opHash(p.tool, p.args);
+        const j = this.backend.intents.journal.get(agent.orgId, p.requestId);
+        if (j && j.opHash !== oph) tighten('BLOCK', 'REQUEST_CONFLICT', 'This request id was already used for a different operation', 'high');
+        else if (j) tighten('BLOCK', j.state === 'COMPLETED' ? 'REQUEST_ALREADY_EXECUTED' : j.state === 'FAILED' ? 'REQUEST_FAILED' : 'REQUEST_OUTCOME_UNKNOWN',
+          j.state === 'COMPLETED' ? 'This logical request already executed; it is not executed again'
+            : j.state === 'FAILED' ? 'This logical request definitively failed; submit a new request id to try again'
+            : 'This logical request was dispatched and its outcome is not settled; it is never re-dispatched (an administrator must reconcile it)', 'medium');
+      }
+    }
+    // Completion C4 (R17RD provider classes): a LIVE provider without verified fencing/idempotency (P3/P4) cannot have its
+    // duplicate or late effects controlled by AIF alone, so high-impact operations need a human decision.
+    const adapterFor = this.adapters.get(spec.adapter);
+    if (adapterFor && adapterFor.mode === 'live' && (spec.kind === 'financial' || spec.kind === 'destructive')) {
+      const pp = providerPolicy(adapterFor.providerClass ?? 'P4', true);
+      if (!pp.allowAutomatic) tighten('REQUIRE_APPROVAL', 'PROVIDER_CLASS_INSUFFICIENT', pp.note, 'medium');
+    }
 
     const facts = { destinationDomain: destDomain || undefined, tool: p.tool, kind: spec.kind, agent: agent.id, user: session.userId, env: agent.environment, resource, amount, sensitivity: spec.sensitivity, tainted, injectionSuspected, destinationExternal, hasPii: dlp.hasPii, hasSecrets: dlp.hasSecrets, args: p.args };
     const pr = evaluatePolicy(p.rules, facts, org.defaults[spec.kind]);
@@ -786,7 +886,7 @@ export class Firewall {
       if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
-    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts });
+    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? p.requestId : undefined, opHash: oph, destinationDomains: domains });
   }
 
   private rejectOversize(agent: AgentRecord, req: ProtectedRequest, policyVersion: number): Inspection {
@@ -839,11 +939,18 @@ export class Firewall {
     }
     if (insp.amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + insp.amount > agent.limits.dailySpend)
       return fail('DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
+    // Completion C3: cumulative contract limits are re-checked INSIDE the commit transaction (two concurrent requests cannot both fit)
+    const contract = this.backend.intents.getContract(session.id);
+    if (contract && !insp.approval && spec.kind !== 'read') {
+      const ck = checkAction(contract.contract, this.backend.intents.usage(session.id), { tool: spec.name, kind: spec.kind, resource: insp.resource, destinationDomains: insp.destinationDomains ?? [], amount: insp.amount });
+      if (ck.deviations.length) return fail(ck.deviations[0].code, ck.deviations[0].detail, 'high');
+    }
     if (insp.approval && !this.approvals.consume(insp.approval.id, orgId))              // compare-and-set: the first (and only failable) mutation
       return fail('APPROVAL_REUSED', 'approval was already used', 'high');
     // ---- from here on nothing can fail ----
     const execId = randomId('jti');
     if (r.idemKey) this.containment.idemRecord(orgId, agent.id, r.idemKey, insp.argsHash);
+    if (spec.kind !== 'read') this.backend.intents.recordUsage(session.id, spec.name, insp.amount);
     // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a
     // failure impossible; if the invariant is ever violated we throw, and the transaction rolls EVERYTHING back (approval included).
     if (insp.amount !== undefined && !this.containment.reserve(agent.id, insp.amount, now, agent.limits.dailySpend)) throw new Error('spend reservation invariant violated');
@@ -867,7 +974,7 @@ export class Firewall {
       }
     }
     if (insp.decision === 'ALLOW' && spec && session && execId) {
-      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs };
+      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash };
       execToken = sign(claims, this.key); status = 'AUTHORIZED';
     } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
       const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);
@@ -896,6 +1003,7 @@ export class Firewall {
       provenance: { instructionHash: session ? hashOf(session.instruction) : undefined, tainted: session?.tainted, taintSources: session?.taintSources, injectionSuspected: session?.injectionSuspected, influence: 'inferred (session-level taint, not observed causation)' },
       policyVersion: insp.policyVersion, matchedRules: insp.matchedRules, risk: insp.risk, riskScore: insp.riskScore, riskFactors: insp.riskFactors,
       decision: insp.decision, reasons: insp.reasons, findings: insp.findings, approvalId, status,
+      requestId: insp.requestId, opHash: insp.opHash, intentContract: session ? this.backend.intents.getContract(session.id)?.contractHash : undefined,
     }, now);
     return { execToken, approvalId, status, notify };
   }

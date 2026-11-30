@@ -34,6 +34,9 @@ export interface ToolSpec {
   reversible?: boolean;
   /** Name of an arg holding an array (length) or number that is the count of affected resources. */
   countField?: string;
+  /** Completion C2 (criterion 8): redaction of the result before it reaches the agent. Default 'mask'. 'none' must be a
+   *  deliberate registration choice (audited with the tool registration). */
+  resultRedaction?: 'mask' | 'none';
 }
 
 export interface OrgRecord {

@@ -177,6 +177,40 @@ export const MIGRATIONS: Migration[] = [
       scope TEXT PRIMARY KEY CHECK (length(scope) BETWEEN 3 AND 300),
       window_start INTEGER NOT NULL, attempts INTEGER NOT NULL CHECK (attempts >= 0), updated_at INTEGER NOT NULL
     ) STRICT;` },
+  { id: 6, name: 'completion: session intent contracts, session usage, execution intent journal', sql: `
+    CREATE TABLE session_contracts (
+      session_id TEXT PRIMARY KEY REFERENCES sessions(id), org_id TEXT NOT NULL,
+      version INTEGER NOT NULL CHECK (version >= 1), contract TEXT NOT NULL CHECK (json_valid(contract)),
+      contract_hash TEXT NOT NULL CHECK (length(contract_hash) = 64), updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TRIGGER session_contracts_identity BEFORE UPDATE ON session_contracts
+      WHEN NEW.session_id IS NOT OLD.session_id OR NEW.org_id IS NOT OLD.org_id OR NEW.version <> OLD.version + 1
+      BEGIN SELECT RAISE(ABORT, 'session contract identity is immutable and versions only increase by one'); END;
+    CREATE TRIGGER session_contracts_no_delete BEFORE DELETE ON session_contracts BEGIN SELECT RAISE(ABORT, 'session contracts are never deleted'); END;
+    CREATE TABLE session_usage (
+      session_id TEXT NOT NULL REFERENCES sessions(id), tool TEXT NOT NULL,
+      actions INTEGER NOT NULL CHECK (actions >= 0), amount_micro INTEGER NOT NULL CHECK (amount_micro >= 0),
+      PRIMARY KEY (session_id, tool)
+    ) STRICT;
+    CREATE TRIGGER session_usage_monotonic BEFORE UPDATE ON session_usage
+      WHEN NEW.actions < OLD.actions OR NEW.amount_micro < OLD.amount_micro
+      BEGIN SELECT RAISE(ABORT, 'session usage never decreases'); END;
+    CREATE TRIGGER session_usage_no_delete BEFORE DELETE ON session_usage BEGIN SELECT RAISE(ABORT, 'session usage is never deleted'); END;
+    CREATE TABLE intent_journal (
+      org_id TEXT NOT NULL, request_id TEXT NOT NULL CHECK (length(request_id) BETWEEN 8 AND 128),
+      op_hash TEXT NOT NULL CHECK (length(op_hash) = 64), op_hash_version INTEGER NOT NULL CHECK (op_hash_version >= 1),
+      state TEXT NOT NULL CHECK (state IN ('DISPATCHED','COMPLETED','FAILED','UNKNOWN')),
+      execution_id TEXT NOT NULL, idem_key TEXT NOT NULL CHECK (length(idem_key) = 64),
+      provider_class TEXT NOT NULL CHECK (provider_class IN ('P1','P2','P3','P4')),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, detail TEXT,
+      PRIMARY KEY (org_id, request_id)
+    ) STRICT;
+    CREATE TRIGGER intent_journal_transitions BEFORE UPDATE ON intent_journal
+      WHEN NEW.org_id IS NOT OLD.org_id OR NEW.request_id IS NOT OLD.request_id OR NEW.op_hash IS NOT OLD.op_hash
+        OR NEW.execution_id IS NOT OLD.execution_id OR NEW.idem_key IS NOT OLD.idem_key OR NEW.created_at IS NOT OLD.created_at
+        OR NOT ((OLD.state = 'DISPATCHED' AND NEW.state IN ('COMPLETED','FAILED','UNKNOWN')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('COMPLETED','FAILED')))
+      BEGIN SELECT RAISE(ABORT, 'illegal intent journal change: an entry is never re-dispatched or rewritten'); END;
+    CREATE TRIGGER intent_journal_no_delete BEFORE DELETE ON intent_journal BEGIN SELECT RAISE(ABORT, 'the intent journal is append-only'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

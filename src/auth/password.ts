@@ -80,7 +80,8 @@ export class PasswordHasher {
   /** Counters for tests and the status endpoint. */
   readonly stats = { derived: 0, refusedBusy: 0, timedOut: 0, failed: 0, peakInFlight: 0 };
   private workers: Worker[] = []; private idle: Worker[] = [];
-  private queue: Array<{ res: (w: Worker) => void; rej: (e: Error) => void }> = [];
+  /** Completion C8 (QR-NEW-2): each waiting caller carries its own deadline and timer; an entry is settled exactly once. */
+  private queue: Array<{ res: (w: Worker) => void; rej: (e: Error) => void; deadline: number; timer?: ReturnType<typeof setTimeout>; settled: boolean }> = [];
   private pending = new Map<number, Pending>();
   private seq = 0; private closed = false; private inFlight = 0;
   private size: number; private maxQueue: number; private timeoutMs: number;
@@ -105,29 +106,53 @@ export class PasswordHasher {
     w.on('exit', () => {
       this.workers = this.workers.filter((x) => x !== w); this.idle = this.idle.filter((x) => x !== w);
       for (const [id, p] of this.pending) if (p.w === w) { this.pending.delete(id); clearTimeout(p.timer); this.inFlight--; this.stats.failed++; p.reject(new AifError('KDF_FAILED', 'password hashing worker stopped')); }
-      const next = this.queue.shift(); if (next && !this.closed) { this.inFlight++; next.res(this.spawn()); }       // a waiting caller gets a fresh worker
+      if (this.closed) return;
+      const next = this.nextLive(); if (!next) return;                                           // a waiting caller gets a fresh worker
+      let fresh: Worker;
+      try { fresh = this.spawn(); } catch { this.stats.failed++; next.rej(new AifError('KDF_FAILED', 'password hashing worker unavailable')); return; }
+      this.inFlight++; next.res(fresh);
     });
     this.workers.push(w); return w;
   }
+  /** Removes and settles the next waiting caller whose deadline has not passed; expired ones are rejected on the way. */
+  private nextLive(): { res: (w: Worker) => void; rej: (e: Error) => void } | undefined {
+    for (let e = this.queue.shift(); e; e = this.queue.shift()) {
+      if (e.settled) continue;
+      e.settled = true; clearTimeout(e.timer);
+      if (Date.now() >= e.deadline) { this.stats.timedOut++; e.rej(new AifError('KDF_FAILED', 'password hashing deadline exceeded')); continue; }
+      return e;
+    }
+    return undefined;
+  }
   private release(w: Worker): void {
     this.inFlight--;
-    const next = this.queue.shift(); if (next) { this.inFlight++; next.res(w); return; }
+    const next = this.nextLive(); if (next) { this.inFlight++; next.res(w); return; }
     w.unref(); this.idle.push(w);                                                              // an idle pool never keeps the process alive
   }
-  private acquire(): Promise<Worker> {
+  private acquire(deadline: number): Promise<Worker> {
     if (this.closed) return Promise.reject(new AifError('UNAVAILABLE', 'password hasher closed'));
     const take = (w: Worker) => { this.inFlight++; this.stats.peakInFlight = Math.max(this.stats.peakInFlight, this.inFlight); return w; };
     const w = this.idle.pop(); if (w) return Promise.resolve(take(w));
     if (this.workers.length < this.size) return Promise.resolve(take(this.spawn()));
     if (this.queue.length >= this.maxQueue) { this.stats.refusedBusy++; return Promise.reject(new AifError('BUSY', 'too many concurrent password operations')); }
-    return new Promise((res, rej) => this.queue.push({ res: (x) => { this.stats.peakInFlight = Math.max(this.stats.peakInFlight, this.inFlight); res(x); }, rej }));
+    return new Promise((res, rej) => {
+      const e: (typeof this.queue)[number] = { res: (x) => { this.stats.peakInFlight = Math.max(this.stats.peakInFlight, this.inFlight); res(x); }, rej, deadline, settled: false };
+      // the deadline covers queueing: a caller still waiting at its deadline is refused THEN, not when a worker frees up
+      e.timer = setTimeout(() => {
+        if (e.settled) return;
+        e.settled = true; const i = this.queue.indexOf(e); if (i >= 0) this.queue.splice(i, 1);
+        this.stats.timedOut++; rej(new AifError('KDF_FAILED', 'password hashing deadline exceeded'));
+      }, Math.max(0, deadline - Date.now()));
+      this.queue.push(e);
+    });
   }
   private async derive(password: string, salt: Uint8Array, k: KdfParams, dkLen: number): Promise<Buffer> {
-    const started = Date.now();
-    const w = await this.acquire();
+    const deadline = Date.now() + this.timeoutMs;                                              // set at entry: includes queueing
+    const w = await this.acquire(deadline);
     const id = ++this.seq;
+    const left = deadline - Date.now();
+    if (left <= 0) { this.stats.timedOut++; this.release(w); throw new AifError('KDF_FAILED', 'password hashing deadline exceeded'); }   // return a healthy worker; never terminate it
     return new Promise<Buffer>((resolve, reject) => {
-      const left = Math.max(1, this.timeoutMs - (Date.now() - started));
       const timer = setTimeout(() => { this.stats.timedOut++; void w.terminate(); }, left);   // 'exit' rejects the call; the pool replaces the worker
       this.pending.set(id, { resolve, reject, w, timer }); w.ref();                           // a busy worker keeps the process alive until it answers
       w.postMessage({ id, password: new Uint8Array(Buffer.from(password, 'utf8')), salt: new Uint8Array(salt), t: k.t, m: k.m, p: k.p, dkLen });
@@ -161,7 +186,7 @@ export class PasswordHasher {
   needsRehash(stored: string): boolean { const ph = parsePhc(stored); return !ph || ph.params.m !== this.params.m || ph.params.t !== this.params.t || ph.params.p !== this.params.p || ph.hash.length !== HASH_BYTES; }
   async close(): Promise<void> {
     this.closed = true;
-    for (const q of this.queue.splice(0)) q.rej(new AifError('UNAVAILABLE', 'password hasher closed'));
+    for (const q of this.queue.splice(0)) { if (q.settled) continue; q.settled = true; clearTimeout(q.timer); q.rej(new AifError('UNAVAILABLE', 'password hasher closed')); }
     await Promise.all(this.workers.map((w) => w.terminate()));
   }
 }
