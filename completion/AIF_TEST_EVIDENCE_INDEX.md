@@ -20,6 +20,7 @@
 | E9 | SQLite-default subset | `npm run test:sqlite` | `fba2471` | 67 | **67 pass** | — |
 | E10 | New completion tests | `node --test test/completion/gateway-hardening.test.ts` | the HEAD of Session 1 | 18 | 18 pass | — |
 | E11 | Mutation check of the Session 1 controls | `scripts/mutate-s1.sh` (workspace root) | the HEAD of Session 1 | 16 mutants | **16 / 16 killed** after the tests for M8, M11 and M14 were added. In the first run M8, M11, M14 and M16 survived. M16's survival was a defective mutant (fixed) | focused test files only, not the full suite |
+| E13 | **Final full suite at the `completion-s1` code** | `node --test --test-timeout=120000 "test/**/*.test.ts"` | `4d5330a` (later commits change only `completion/` documents) | **375** | **375 pass, 0 fail** (312 s) | — |
 | E12 | Latency (preliminary) | `N=5000 node bench/bench.ts` on 7.4 (worktree `repo/aif-7.4-wt`) and on Session 1 | `567d55f` and the HEAD of Session 1 | 3 × 5000 each | full path p50 / p95 / p99: 7.4 = 0.133 / 0.242 / 0.338 ms; S1 = 0.312 / 0.530 / 2.079 ms | **not criterion-13 evidence**: single process; in-memory; limits raised to 1e9 by the bench; no maximum reported; zero-latency simulated adapters; the S1 path now includes redaction and taint ingestion |
 
 ## Test-change register (existing 7.4 tests changed in Session 1)
