@@ -51,7 +51,7 @@ test('migrations: upgrading an existing database keeps its data', () => {
   const p = tmpDb(); const db = new Db({ path: p }); assert.deepEqual(migrate(db, MIGRATIONS.slice(0, 1)).applied, [1]);
   db.run("INSERT INTO orgs (id,name,suspended,trusted_domains,defaults,risk_mapping) VALUES ('acme','Acme',0,'[]','{}','{}')");
   assert.equal(db.get("SELECT name FROM sqlite_master WHERE name='executions'"), undefined);
-  assert.deepEqual(migrate(db).applied, [2, 3, 4, 5]);                                                      // only the missing ones
+  assert.deepEqual(migrate(db).applied, [2, 3, 4, 5, 6]);                                                      // only the missing ones
   assert.equal(db.get<any>("SELECT name FROM orgs WHERE id='acme'")!.name, 'Acme');
   assert.ok(db.get("SELECT name FROM sqlite_master WHERE name='executions'") && db.get("SELECT name FROM sqlite_master WHERE name='execution_events'"));
   assert.equal(checkSchema(db).ok, true); db.close();
@@ -69,7 +69,7 @@ test('migrations: SIX processes starting against a FRESH database at the same in
   for (let round = 0; round < 6; round++) {
     const p = tmpDb(); const rs = await race(Array.from({ length: 6 }, () => ({ scenario: 'migrate', path: p })));
     assert.ok(rs.every((r) => !r.error), `round ${round}: ${JSON.stringify(rs.filter((r) => r.error))}`);          // before the fix this failed in ~2 of 3 rounds ("table orgs already exists")
-    assert.deepEqual(rs.flatMap((r) => r.applied).sort(), [1, 2, 3, 4, 5]);
+    assert.deepEqual(rs.flatMap((r) => r.applied).sort(), [1, 2, 3, 4, 5, 6]);
     const db = new Db({ path: p, readOnly: true }); assert.equal(checkSchema(db).ok, true); db.close();
   }
 });

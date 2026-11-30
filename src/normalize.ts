@@ -34,7 +34,8 @@ export function normalizeText(s: string): string {
 
 /** Collapses letter-separator-letter obfuscation ("i g n o r e", "i.g.n.o.r.e", "i-g-n-o-r-e") into words. */
 export function despace(s: string): string {
-  return s.replace(/\b(?:[A-Za-z0-9][ ._\-*|/\\]{1,3}){3,}[A-Za-z0-9]\b/g, (m) => m.replace(/[ ._\-*|/\\]/g, ''));
+  // a run of 2+ blanks is a word boundary in letter-spaced text ("I g n o r e  a l l"): collapse inside each chunk only
+  return s.split(/\s{2,}/).map((chunk) => chunk.replace(/\b(?:[A-Za-z0-9][ ._\-*|/\\]{1,3}){3,}[A-Za-z0-9]\b/g, (m) => m.replace(/[ ._\-*|/\\]/g, ''))).join(' ');
 }
 
 function printableRatio(s: string): number {
