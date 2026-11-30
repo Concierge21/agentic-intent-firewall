@@ -1,0 +1,142 @@
+import type { AuditEntry } from './audit.ts';
+import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from './approvals.ts';
+import type { ExecutionRecord, BeginResult } from './executions.ts';
+import type { PolicyVersion } from './policy.ts';
+import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, SessionRecord, ToolSpec, UserRecord } from './types.ts';
+
+/**
+ * Storage ports. The Firewall depends ONLY on these interfaces.
+ * Adapters: in-memory (default, zero dependencies, state lost on exit) and SQLite (src/sqlite, durable).
+ * No PostgreSQL adapter exists.
+ */
+export interface MapLike<T> { get(id: string): T | undefined; has(id: string): boolean }
+
+export interface DirectoryPort {
+  orgs: MapLike<OrgRecord>; users: MapLike<UserRecord>; agents: MapLike<AgentRecord>; sessions: MapLike<SessionRecord>;
+  createOrg(id: string, name: string, opts?: Partial<Pick<OrgRecord, 'trustedDomains' | 'defaults' | 'riskMapping'>>): OrgRecord;
+  addUser(orgId: string, id: string, role: Role): UserRecord;
+  assertCan(userId: string, orgId: string, perm: Permission): UserRecord;
+  registerTool(orgId: string, spec: ToolSpec): ToolSpec;
+  tool(orgId: string, name: string): ToolSpec | undefined;
+  registerAgent(orgId: string, p: { name: string; grants: AgentRecord['grants']; limits?: AgentRecord['limits']; environment?: string }): { agent: AgentRecord; apiKey: string };
+  rotateKey(agent: AgentRecord): string;
+  authenticate(apiKey: string): AgentRecord | null;
+  openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[]; ttlMs: number }, now: number): SessionRecord;
+  setAgentStatus(agentId: string, status: AgentRecord['status'], bumpEpoch: boolean): void;
+  setKeyIssuedAt(agentId: string, ts: number): void;
+  setOrgSuspended(orgId: string, on: boolean): void;
+  taintSession(sessionId: string, source: string, injection: boolean): void;
+  /** Batch 7.3 (read-only): every agent registered in `orgId`, any status. Never another organization's. */
+  listAgents(orgId: string): AgentRecord[];
+}
+
+export interface PolicyPort {
+  current(orgId: string): PolicyVersion;
+  publish(orgId: string, rules: unknown, changedBy: string, note: string, now: number): PolicyVersion;
+  history(orgId: string): PolicyVersion[];
+  verify(orgId: string): boolean;
+}
+
+export interface ApprovalPort {
+  create(b: BindingInput & { requestedBy: string; summary: Approval['summary'] }, now: number, ttlMs: number): Approval;
+  get(orgId: string, id: string): Approval | undefined;
+  list(orgId: string, status?: ApprovalStatus): Approval[];
+  decide(approvalId: string, approver: UserRecord, decision: 'APPROVED' | 'REJECTED', reason: string, now: number): Approval;
+  validate(orgId: string, id: string, cur: BindingInput, now: number): ApprovalCheck;
+  /** Atomic compare-and-set APPROVED -> CONSUMED. Exactly one caller - in any process - can ever get `true`. */
+  consume(id: string, orgId?: string): boolean;
+  revoke(orgId: string, id: string): boolean;
+  revokeOpen(orgId: string, agentId?: string): number;
+}
+
+export interface AuditPort {
+  append(orgId: string, type: string, correlationId: string, data: Record<string, unknown>, now: number): AuditEntry;
+  verify(orgId: string): { ok: boolean; checked: number; brokenAt?: number; reason?: string };
+  head(orgId: string): { seq: number; hash: string; sig: string } | null;
+  query(orgId: string, f?: { type?: string; agentId?: string; tool?: string; decision?: string; from?: number; to?: number; correlationId?: string }): AuditEntry[];
+  exportJsonl(orgId: string): string;
+  /** TEST ONLY. Returns entries for tamper simulation; on non-memory backends mutations are NOT persisted. */
+  _unsafeChain(orgId: string): AuditEntry[];
+}
+
+/** Execution ledger + replay guard. Every state change is a compare-and-set on the record's state. */
+export interface LedgerPort {
+  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>): void;
+  has(id: string): boolean;
+  get(id: string): ExecutionRecord | undefined;
+  list(orgId: string, state?: ExecState): ExecutionRecord[];
+  /** THE authority to call an adapter: PENDING -> EXECUTING, granted to exactly one caller across ALL processes. */
+  begin(id: string, now: number): BeginResult;
+  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string): boolean;
+  blocking(orgId: string, agentId: string, tool: string, argsHash: string): ExecutionRecord | undefined;
+  hasExpiredPending(now: number): boolean;
+  expirePending(now: number): ExecutionRecord[];
+  recoverStale(olderThan: number, now: number): ExecutionRecord[];
+  prune(now: number, retentionMs: number): number;
+}
+
+/** Spend reservations and idempotency keys (durable in the SQLite backend). */
+export interface SpendIdemPort {
+  spentToday(agentId: string, now: number): number;
+  /** Reserve atomically; with `limit`, the check and the increment are ONE step. false => nothing changed. */
+  reserve(agentId: string, amount: number, now: number, limit?: number): boolean;
+  release(agentId: string, amount: number, now: number): void;
+  idemLookup(orgId: string, agentId: string, key: string): string | undefined;
+  idemRecord(orgId: string, agentId: string, key: string, argsHash: string): void;
+}
+
+export interface IncidentPort { add(i: Incident): void; list(orgId: string): Incident[] }
+
+/* ---- Batch 3: administrator authentication state (tables admin_tokens = migration 4, admin_credentials + auth_throttle = migration 5) ---- */
+export interface AdminCredential { userId: string; orgId: string; passwordHash: string; createdAt: number; updatedAt: number; disabledAt?: number; disabledBy?: string }
+export interface AdminTokenRecord {
+  id: string; orgId: string; userId: string; tokenHash: string; label: string;
+  createdAt: number; expiresAt: number; revokedAt?: number; revokedBy?: string; lastUsedAt?: number;
+}
+export interface ThrottleScope { scope: string; max: number }
+export type ThrottleResult = { ok: true } | { ok: false; scope: string; retryAfterMs: number };
+/**
+ * Durable in the SQLite backend (shared by every process on the database); in-memory otherwise.
+ * Stores only HASHES: Argon2id PHC strings for passwords, HMAC-SHA256 hex for tokens. Never a raw password or token.
+ */
+export interface AuthPort {
+  credential(userId: string): AdminCredential | undefined;
+  /** Creates or replaces the password hash of a user of `orgId`. Refuses (CONFLICT) a disabled credential, NOT_FOUND for a user of another org. */
+  setPassword(orgId: string, userId: string, passwordHash: string, now: number): void;
+  /** Permanent. Returns false when there is no active credential. */
+  disableCredential(orgId: string, userId: string, by: string, now: number): boolean;
+  issueToken(t: Omit<AdminTokenRecord, 'revokedAt' | 'revokedBy' | 'lastUsedAt'>): void;
+  /** The token ONLY if unrevoked, unexpired at `now` and (with idleMs) used within idleMs: the conditions are part of the query. */
+  activeToken(id: string, now: number, idleMs?: number): AdminTokenRecord | undefined;
+  getToken(orgId: string, id: string): AdminTokenRecord | undefined;
+  /** Records last use (at most once per minIntervalMs, to keep reads cheap). */
+  touchToken(id: string, now: number, minIntervalMs: number): void;
+  revokeToken(orgId: string, id: string, by: string, now: number): boolean;
+  revokeUserTokens(orgId: string, userId: string, by: string, now: number): number;
+  listTokens(orgId: string, userId?: string): AdminTokenRecord[];
+  /** ONE atomic step: charges one attempt to EVERY scope, or (if any scope is exhausted in its window) to none. */
+  throttleTake(scopes: ThrottleScope[], windowMs: number, now: number): ThrottleResult;
+  /** After a successful login: the account's counter restarts; a source's counter gets the charged attempt back. */
+  throttleClear(scope: string, now: number): void;
+  throttleRefund(scope: string, now: number): void;
+  throttlePrune(now: number, windowMs: number): number;
+}
+
+export interface Backend {
+  kind: 'memory' | 'sqlite';
+  /** A read-only backend can inspect (verify audit, provenance, scorecards) but cannot enforce: every enforcement call fails closed. */
+  readOnly?: boolean;
+  registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
+  ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
+  /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
+  auth?: AuthPort;
+  /**
+   * Runs `fn` as ONE atomic unit. SQLite: a BEGIN IMMEDIATE transaction (nested calls become savepoints; any exception
+   * rolls back everything). Memory: just runs `fn` (synchronous, so atomic w.r.t. the event loop, but NO rollback).
+   * `fn` must be synchronous: a transaction must never span an `await`.
+   */
+  tx<T>(fn: () => T): T;
+  close(): void;
+  /** Rollback guard (SQLite file backends). `blocked` = the database cannot be proven current: every enforcement call fails closed. */
+  restoreState?(): { blocked: boolean; status: string; detail: string };
+}

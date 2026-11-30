@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+/**
+ * Operational tooling for the SQLite backend: migrate | status | verify | backup | restore | lockdown | anchor-status,
+ * and (Batch 3) administrator provisioning: bootstrap | add-admin | set-password | issue-token | revoke-tokens.
+ * Passwords are read from --password-file (mode 0600) or stdin, NEVER from the command line; a token is printed once.
+ * (The HTTP server is src/server-main.ts.) Config: AIF_DB_PATH, AIF_ANCHOR_DIR (REQUIRED here: the rollback anchor directory, outside the
+ * database directory and its backups), AIF_SIGNING_KEY_FILE (preferred) or AIF_SIGNING_KEY, AIF_DB_SYNC=FULL|NORMAL.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadSigningKey } from './config.ts';
+import { LATEST, RollbackGuard, backupDatabase, checkAnchorDir, openSqliteBackend, postRestoreLockdown, verifyDatabase } from './sqlite/index.ts';
+import { Db } from './sqlite/db.ts';
+import { Firewall } from './gateway.ts';
+import { AdminAuth, PasswordHasher } from './http/index.ts';
+import type { Role } from './types.ts';
+
+const [cmd, ...rest] = process.argv.slice(2);
+const flag = (n: string) => { const i = rest.indexOf('--' + n); return i >= 0 ? rest[i + 1] : undefined; };
+const has = (n: string) => rest.includes('--' + n);
+const dbPath = () => { const p = flag('db') ?? process.env.AIF_DB_PATH; if (!p) throw new Error('set AIF_DB_PATH (or --db <file>)'); return p; };
+const anchorDir = () => {
+  const d = process.env.AIF_ANCHOR_DIR;
+  if (!d) throw new Error('set AIF_ANCHOR_DIR: the rollback-anchor directory (outside the database directory, never backed up or restored together with the database)');
+  const dir = path.resolve(d);
+  if (path.dirname(path.resolve(dbPath())) === dir) throw new Error('AIF_ANCHOR_DIR must not be the database directory: a restore of that directory would roll the anchor back too');
+  return dir;
+};
+const sync = () => (process.env.AIF_DB_SYNC === 'NORMAL' ? 'NORMAL' : 'FULL') as 'FULL' | 'NORMAL';
+const out = (o: unknown) => console.log(JSON.stringify(o, null, 2));
+const need = (n: string) => { const v = flag(n); if (!v) throw new Error(`--${n} is required`); return v; };
+/** The password comes from --password-file (must not be group/world readable) or stdin; never from argv, never echoed. */
+async function readPassword(): Promise<string> {
+  const f = flag('password-file');
+  if (f) { const st = fs.statSync(f); if ((st.mode & 0o077) !== 0) throw new Error(`${f} is accessible by group/others; chmod 600 it`); return fs.readFileSync(f, 'utf8').replace(/\r?\n$/, ''); }
+  if (process.stdin.isTTY) process.stderr.write('password (input is not hidden; prefer --password-file): ');
+  const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+}
+const open = (recovery = false) => openSqliteBackend({ path: dbPath(), key: loadSigningKey(), synchronous: sync(), anchorDir: anchorDir(), recovery });
+
+async function main() {
+  switch (cmd) {
+    case 'migrate': { const b = open(); out({ schemaVersion: LATEST, freshness: b.restoreState().status, message: 'database is at the current schema' }); b.close(); break; }
+    case 'status':
+    case 'verify': {        // --allow-stale: check the integrity of an OLDER file (e.g. a backup) without failing on freshness
+      const v = verifyDatabase(dbPath(), loadSigningKey(), { anchorDir: anchorDir(), allowStale: has('allow-stale') }); out(v); process.exitCode = v.ok ? 0 : 2; break;
+    }
+    case 'anchor-status': {
+      const d = new Db({ path: dbPath(), readOnly: true }); const g = new RollbackGuard(d, { anchorDir: anchorDir() });
+      out({ dir: anchorDir(), dirProblem: checkAnchorDir(anchorDir(), false), report: g.report(), events: g.events() }); g.closeAnchor(); d.close(); break;
+    }
+    case 'backup': {
+      const dest = flag('to'); if (!dest) throw new Error('usage: backup --to <new file>');
+      if (path.dirname(path.resolve(dest)) === anchorDir()) throw new Error('do not write backups into the anchor directory');
+      const b = open();
+      const r = await backupDatabase(b.db, dest); b.close();
+      const v = verifyDatabase(dest, loadSigningKey(), { anchorDir: anchorDir() }); out({ backup: dest, bytes: r.bytes, verified: v.ok, report: v }); process.exitCode = v.ok ? 0 : 2; break;
+    }
+    case 'restore': {       // STOP every AIF process first. Copies the backup into place (atomic rename) and runs the lockdown in one step.
+      const from = flag('from'); if (!from) throw new Error('usage: restore --from <backup file>');
+      const integrity = verifyDatabase(from, loadSigningKey(), { anchorDir: anchorDir(), allowStale: true });
+      if (!integrity.ok) { out({ refused: 'the backup does not verify (integrity, schema or signatures)', report: integrity }); process.exitCode = 2; break; }
+      const target = dbPath(); const tmp = `${target}.restoring-${process.pid}`;
+      fs.copyFileSync(from, tmp); fs.chmodSync(tmp, 0o600);
+      const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+      for (const s of ['-wal', '-shm']) fs.rmSync(target + s, { force: true });
+      fs.renameSync(tmp, target);
+      const b = open(true); const before = b.restoreState();
+      const lock = postRestoreLockdown(b, Date.now()); const after = b.restoreState(); b.close();
+      out({ restored: target, from, freshnessBefore: before.status, lockdown: lock, freshnessAfter: after.status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' });
+      break;
+    }
+    case 'lockdown': {      // run on a database that was RESTORED / copied / is unanchored, before it serves anything
+      const b = open(true); const before = b.restoreState();
+      out({ freshnessBefore: before, lockdown: postRestoreLockdown(b, Date.now()), freshnessAfter: b.restoreState().status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' }); b.close(); break;
+    }
+    case 'bootstrap': case 'add-admin': case 'set-password': case 'issue-token': case 'revoke-tokens': {
+      const b = open(); const key = loadSigningKey(); const fw = new Firewall({ signingKey: key, backend: b });
+      const hasher = new PasswordHasher(); const auth = new AdminAuth(fw, key, { hasher });
+      try {
+        const org = need('org'), user = need('user');
+        if (cmd === 'bootstrap') { await auth.bootstrap({ orgId: org, orgName: flag('org-name') ?? org, userId: user, password: await readPassword() }); out({ bootstrapped: org, superAdmin: user, next: 'log in with POST /v1/auth/login' }); }
+        else if (cmd === 'add-admin') { await auth.addUserCli({ orgId: org, userId: user, role: need('role') as Role, password: await readPassword() }); out({ created: user, org, role: flag('role') }); }
+        else if (cmd === 'set-password') out({ passwordSet: user, tokensRevoked: await auth.setPasswordCli(org, user, await readPassword()) });
+        else if (cmd === 'issue-token') {
+          const days = Number(flag('ttl-days') ?? '30'); const t = auth.issueApiToken(org, user, flag('label') ?? 'cli', days * 86_400_000);
+          out({ token: t.token, tokenId: t.tokenId, expiresAt: new Date(t.expiresAt).toISOString(), warning: 'shown ONCE; only its hash is stored. Keep it in a secret manager; revoke with revoke-tokens or POST /v1/auth/tokens/<id>/revoke' });
+        } else out({ revoked: auth.revokeAllCli(org, user), user, org });
+      } finally { await hasher.close(); fw.close(); }
+      break;
+    }
+    default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;
+  }
+}
+main().catch((e) => { console.error('error:', e.message); process.exit(1); });

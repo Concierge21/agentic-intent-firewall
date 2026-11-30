@@ -1,0 +1,52 @@
+{
+ "createdBy": "Batch 2.1 code: /home/claude/b3/base/aif",
+ "key": "test-signing-key-0123456789abcdef",
+ "clock": 1760000000000,
+ "apiKey": "aifk.agt_bb95d2caa096.ftXhajbsFOwWhH40yhs1M_voyjyM4yecbuFxhYiCYfw",
+ "agentId": "agt_bb95d2caa096",
+ "sessionId": "ses_93caf5f3249b14ec",
+ "taintedSessionId": "ses_3a61d58632403276",
+ "consumedApprovalId": "apr_db4345d784c5c75d",
+ "pendingApprovalId": "apr_4dd41b0f50477621",
+ "spentToday": 800,
+ "executions": [
+  {
+   "state": "SUCCEEDED",
+   "idemKey": "k-750-paid",
+   "amount": 750
+  },
+  {
+   "state": "SUCCEEDED",
+   "idemKey": "k-20",
+   "amount": 20
+  },
+  {
+   "state": "UNKNOWN",
+   "idemKey": "k-unknown",
+   "amount": 30
+  },
+  {
+   "state": "SUCCEEDED"
+  }
+ ],
+ "lineage": "bd8cafa2550f30895cfafca1047d6a1b",
+ "migrations": [
+  1,
+  2,
+  3,
+  4
+ ],
+ "adminTokens": [
+  {
+   "id": "tok_fixture_active",
+   "user_id": "adminA",
+   "revoked_at": null
+  },
+  {
+   "id": "tok_fixture_revoked",
+   "user_id": "auditorA",
+   "revoked_at": 1760000000001
+  }
+ ],
+ "generation": 44
+}

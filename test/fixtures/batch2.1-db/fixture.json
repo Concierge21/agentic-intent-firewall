@@ -1,0 +1,38 @@
+{
+ "createdBy": "Batch 2.1 code: /home/claude/b22/base21/aif",
+ "key": "test-signing-key-0123456789abcdef",
+ "clock": 1760000000000,
+ "apiKey": "aifk.agt_61a8295648ff.nDWbx5ppqjIJ_01ZLSPcD8U6L0e4HoLWHNcJvhMrksE",
+ "agentId": "agt_61a8295648ff",
+ "sessionId": "ses_a4252fc9899d9d6a",
+ "taintedSessionId": "ses_283cd2da9afc65d0",
+ "consumedApprovalId": "apr_9e945326d0055697",
+ "pendingApprovalId": "apr_cd638cfbde36ccfb",
+ "spentToday": 800,
+ "executions": [
+  {
+   "state": "SUCCEEDED",
+   "idemKey": "k-750-paid",
+   "amount": 750
+  },
+  {
+   "state": "SUCCEEDED",
+   "idemKey": "k-20",
+   "amount": 20
+  },
+  {
+   "state": "UNKNOWN",
+   "idemKey": "k-unknown",
+   "amount": 30
+  },
+  {
+   "state": "SUCCEEDED"
+  }
+ ],
+ "lineage": "b30b56b528225563035bdbc822cffe1c",
+ "migrations": [
+  1,
+  2,
+  3
+ ]
+}

@@ -1,0 +1,428 @@
+import { hashOf, hmacHex, randomId, randomSecret, safeEqual, sha256 } from '../crypto.ts';
+import { redact } from '../audit.ts';
+import type { AuditEntry } from '../audit.ts';
+import { applyDecision, bindingOf, boundFields, checkApproval } from '../approvals.ts';
+import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from '../approvals.ts';
+import { TRANSITIONS } from '../executions.ts';
+import type { BeginResult, ExecutionRecord } from '../executions.ts';
+import { validateRules } from '../policy.ts';
+import type { PolicyVersion } from '../policy.ts';
+import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
+import { checkPasswordHash, checkTokenRecord } from '../auth-store.ts';
+import { PERMISSIONS, buildOrg, mintAgent, normalizeTool, parseAgentKey } from '../registry.ts';
+import { AifError } from '../types.ts';
+import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, SessionRecord, ToolSpec, UserRecord } from '../types.ts';
+import type { Db } from './db.ts';
+
+/*
+ * SECURITY NOTE ON SQL: every value reaches SQLite as a bound parameter. The only text interpolated into SQL is
+ * (a) constant table names inside this file, (b) a list of "?" placeholders whose COUNT depends on a fixed array
+ * length, and (c) fixed json_extract paths. No caller-supplied string is ever concatenated into a statement.
+ */
+type Row = Record<string, any>;
+const J = JSON.stringify, P = (s: any) => JSON.parse(s as string);
+const DAY = 86_400_000;
+const micro = (x: number) => Math.round(x * 1e6);                  // spend is tracked in integer micro-units: no float drift across reserve/release
+function deepFreeze<T>(o: T): T { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(deepFreeze); } return o; }
+
+/* ------------------------------------------------------------------ directory */
+const orgOf = (r: Row): OrgRecord => ({ id: r.id, name: r.name, suspended: r.suspended === 1, trustedDomains: P(r.trusted_domains), defaults: P(r.defaults), riskMapping: P(r.risk_mapping) });
+const agentOf = (r: Row): AgentRecord => ({ id: r.id, orgId: r.org_id, name: r.name, keyHash: r.key_hash, status: r.status, epoch: Number(r.epoch), grants: P(r.grants), limits: P(r.limits), environment: r.environment, keyIssuedAt: r.key_issued_at ?? undefined });
+const sessionOf = (r: Row): SessionRecord => ({ id: r.id, orgId: r.org_id, agentId: r.agent_id, userId: r.user_id, instruction: r.instruction, scopeTools: r.scope_tools ? P(r.scope_tools) : undefined, tainted: r.tainted === 1, injectionSuspected: r.injection_suspected === 1, taintSources: P(r.taint_sources), createdAt: Number(r.created_at), expiresAt: Number(r.expires_at) });
+
+export class SqliteRegistry implements DirectoryPort {
+  orgs: MapLike<OrgRecord>; users: MapLike<UserRecord>; agents: MapLike<AgentRecord>; sessions: MapLike<SessionRecord>;
+  private db: Db;
+  constructor(db: Db) {
+    this.db = db;
+    const mk = <T>(table: 'orgs' | 'users' | 'agents' | 'sessions', map: (r: Row) => T): MapLike<T> => ({
+      get: (id) => { const r = db.get<Row>(`SELECT * FROM ${table} WHERE id=?`, id); return r ? map(r) : undefined; },
+      has: (id) => db.get(`SELECT 1 AS x FROM ${table} WHERE id=?`, id) !== undefined,
+    });
+    this.orgs = mk('orgs', orgOf); this.agents = mk('agents', agentOf); this.sessions = mk('sessions', sessionOf);
+    this.users = mk<UserRecord>('users', (r) => ({ id: r.id, orgId: r.org_id, role: r.role as Role }));
+  }
+  createOrg(id: string, name: string, opts: Parameters<DirectoryPort['createOrg']>[2] = {}): OrgRecord {
+    if (this.orgs.has(id)) throw new AifError('CONFLICT', 'organization exists');
+    const o = buildOrg(id, name, opts);
+    this.db.run('INSERT INTO orgs (id,name,suspended,trusted_domains,defaults,risk_mapping) VALUES (?,?,0,?,?,?)', id, name, J(o.trustedDomains), J(o.defaults), J(o.riskMapping));
+    return o;
+  }
+  addUser(orgId: string, id: string, role: Role): UserRecord {
+    if (!this.orgs.has(orgId)) throw new AifError('NOT_FOUND', 'organization');
+    if (this.users.has(id)) throw new AifError('CONFLICT', 'user id taken');
+    this.db.run('INSERT INTO users (id, org_id, role) VALUES (?,?,?)', id, orgId, role);
+    return { id, orgId, role };
+  }
+  assertCan(userId: string, orgId: string, perm: Permission): UserRecord {
+    const u = this.users.get(userId);
+    if (!u || u.orgId !== orgId || !PERMISSIONS[u.role]?.has(perm)) throw new AifError('FORBIDDEN', `not permitted: ${perm}`);
+    return u;
+  }
+  registerTool(orgId: string, spec: ToolSpec): ToolSpec {
+    if (!this.orgs.has(orgId)) throw new AifError('NOT_FOUND', 'organization');
+    const s = normalizeTool(spec);
+    this.db.run('INSERT INTO tools (org_id,name,spec) VALUES (?,?,?) ON CONFLICT(org_id,name) DO UPDATE SET spec=excluded.spec', orgId, s.name, J(s));
+    return s;
+  }
+  tool(orgId: string, name: string): ToolSpec | undefined { const r = this.db.get<Row>('SELECT spec FROM tools WHERE org_id=? AND name=?', orgId, String(name)); return r ? P(r.spec) : undefined; }
+  registerAgent(orgId: string, p: Parameters<DirectoryPort['registerAgent']>[1]) {
+    for (const t of Object.keys(p.grants)) if (!this.tool(orgId, t)) throw new AifError('INVALID', `grant for unregistered tool '${t}'`);
+    const m = mintAgent(orgId, p);
+    this.db.run('INSERT INTO agents (id,org_id,name,key_hash,status,epoch,grants,limits,environment) VALUES (?,?,?,?,?,?,?,?,?)', m.agent.id, orgId, m.agent.name, m.agent.keyHash, 'active', 1, J(m.agent.grants), J(m.agent.limits), m.agent.environment);
+    return m;
+  }
+  rotateKey(agent: AgentRecord): string {
+    const secret = randomSecret();
+    if (this.db.run('UPDATE agents SET key_hash=?, epoch=epoch+1 WHERE id=?', sha256(secret), agent.id) !== 1) throw new AifError('NOT_FOUND', 'agent');
+    return `aifk.${agent.id}.${secret}`;
+  }
+  authenticate(apiKey: string): AgentRecord | null {
+    const k = parseAgentKey(apiKey); if (!k) return null;
+    const a = this.agents.get(k.id);
+    if (!a || a.status === 'revoked') return null;
+    return safeEqual(a.keyHash, sha256(k.secret)) ? a : null;
+  }
+  openSession(p: Parameters<DirectoryPort['openSession']>[0], now: number): SessionRecord {
+    const a = this.agents.get(p.agentId);
+    if (!a || a.orgId !== p.orgId) throw new AifError('NOT_FOUND', 'agent');
+    const s: SessionRecord = { id: randomId('ses', 8), orgId: p.orgId, agentId: p.agentId, userId: p.userId, instruction: p.instruction, scopeTools: p.scopeTools, tainted: false, injectionSuspected: false, taintSources: [], createdAt: now, expiresAt: now + p.ttlMs };
+    this.db.run('INSERT INTO sessions (id,org_id,agent_id,user_id,instruction,scope_tools,tainted,injection_suspected,taint_sources,created_at,expires_at) VALUES (?,?,?,?,?,?,0,0,?,?,?)', s.id, s.orgId, s.agentId, s.userId, s.instruction, s.scopeTools ? J(s.scopeTools) : null, '[]', now, s.expiresAt);
+    return s;
+  }
+  setAgentStatus(agentId: string, status: AgentRecord['status'], bumpEpoch: boolean): void {
+    if (this.db.run('UPDATE agents SET status=?, epoch=epoch+? WHERE id=?', status, bumpEpoch ? 1 : 0, agentId) !== 1) throw new AifError('NOT_FOUND', 'agent');
+  }
+  setKeyIssuedAt(agentId: string, ts: number): void { this.db.run('UPDATE agents SET key_issued_at=? WHERE id=?', ts, agentId); }
+  /** Batch 7.3 (read-only): the agents of one organization (uses idx_agents_org). */
+  listAgents(orgId: string): AgentRecord[] { return this.db.all<Row>('SELECT * FROM agents WHERE org_id=? ORDER BY id', orgId).map(agentOf); }
+  setOrgSuspended(orgId: string, on: boolean): void { if (this.db.run('UPDATE orgs SET suspended=? WHERE id=?', on, orgId) !== 1) throw new AifError('NOT_FOUND', 'organization'); }
+  taintSession(sessionId: string, source: string, injection: boolean): void {
+    // ONE statement: the append and the flag change are atomic even with concurrent writers
+    const n = this.db.run(`UPDATE sessions SET tainted=1, taint_sources=json_insert(taint_sources,'$[#]',?), injection_suspected=(injection_suspected OR ?) WHERE id=?`, source, injection, sessionId);
+    if (n !== 1) throw new AifError('NOT_FOUND', 'session');
+  }
+}
+
+/* ------------------------------------------------------------------ policies */
+export class SqlitePolicies implements PolicyPort {
+  private db: Db; private cache = new Map<string, PolicyVersion>();
+  constructor(db: Db) { this.db = db; }
+  private empty(orgId: string): PolicyVersion { return deepFreeze({ orgId, version: 0, rules: [], note: 'none', changedBy: 'system', ts: 0, prevHash: 'GENESIS', hash: 'GENESIS' }); }
+  private map(r: Row): PolicyVersion { return deepFreeze({ orgId: r.org_id, version: Number(r.version), rules: P(r.rules), note: r.note, changedBy: r.changed_by, ts: Number(r.ts), prevHash: r.prev_hash, hash: r.hash }); }
+  current(orgId: string): PolicyVersion {
+    const head = this.db.get<Row>('SELECT version, hash FROM policy_versions WHERE org_id=? ORDER BY version DESC LIMIT 1', orgId);
+    if (!head) return this.empty(orgId);
+    const c = this.cache.get(orgId);
+    if (c && c.hash === head.hash) return c;                       // a publish by ANOTHER process changes the head hash, so the cache cannot go stale
+    const v = this.map(this.db.get<Row>('SELECT * FROM policy_versions WHERE org_id=? AND version=?', orgId, head.version)!);
+    this.cache.set(orgId, v); return v;
+  }
+  publish(orgId: string, rules: unknown, changedBy: string, note: string, now: number): PolicyVersion {
+    const valid = validateRules(rules);
+    return this.db.tx(() => {
+      const last = this.db.get<Row>('SELECT version, hash FROM policy_versions WHERE org_id=? ORDER BY version DESC LIMIT 1', orgId);
+      const body = { orgId, version: last ? Number(last.version) + 1 : 1, rules: valid, note, changedBy, ts: now, prevHash: last ? last.hash : 'GENESIS' };
+      const hash = hashOf(body);
+      this.db.run('INSERT INTO policy_versions (org_id,version,rules,note,changed_by,ts,prev_hash,hash) VALUES (?,?,?,?,?,?,?,?)', orgId, body.version, J(valid), note, changedBy, now, body.prevHash, hash);
+      return deepFreeze({ ...body, hash });
+    });
+  }
+  history(orgId: string): PolicyVersion[] { return this.db.all<Row>('SELECT * FROM policy_versions WHERE org_id=? ORDER BY version', orgId).map((r) => this.map(r)); }
+  verify(orgId: string): boolean {
+    let prev = 'GENESIS';
+    for (const v of this.history(orgId)) { const { hash, ...body } = v; if (v.prevHash !== prev || hashOf(body) !== hash) return false; prev = hash; }
+    return true;
+  }
+}
+
+/* ------------------------------------------------------------------ approvals */
+const approvalOf = (r: Row): Approval => ({
+  id: r.id, orgId: r.org_id, agentId: r.agent_id, sessionId: r.session_id, requestedBy: r.requested_by, tool: r.tool, args: P(r.args),
+  policyVersion: Number(r.policy_version), dedupeKey: r.dedupe_key, bindingHash: r.binding_hash, status: r.status as ApprovalStatus,
+  createdAt: Number(r.created_at), expiresAt: Number(r.expires_at), decidedBy: r.decided_by ?? undefined, decidedAt: r.decided_at ?? undefined,
+  reason: r.reason ?? undefined, sig: r.sig ?? undefined, summary: P(r.summary),
+});
+export class SqliteApprovals implements ApprovalPort {
+  private db: Db; private key: Buffer | string;
+  constructor(db: Db, key: Buffer | string) { this.db = db; this.key = key; }
+  create(b: BindingInput & { requestedBy: string; summary: Approval['summary'] }, now: number, ttlMs: number): Approval {
+    return this.db.tx(() => {
+      const bound = boundFields(b); const dedupeKey = hashOf(bound);
+      this.db.run(`UPDATE approvals SET status='EXPIRED' WHERE dedupe_key=? AND status='PENDING' AND expires_at<=?`, dedupeKey, now);
+      const ex = this.db.get<Row>(`SELECT * FROM approvals WHERE dedupe_key=? AND status='PENDING'`, dedupeKey);
+      if (ex) return approvalOf(ex);
+      const expiresAt = now + ttlMs, id = randomId('apr', 8), bindingHash = bindingOf(bound, expiresAt);
+      this.db.run(`INSERT INTO approvals (id,org_id,agent_id,session_id,requested_by,tool,args,policy_version,dedupe_key,binding_hash,status,created_at,expires_at,summary) VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?)`,
+        id, b.orgId, b.agentId, b.sessionId, b.requestedBy, b.tool, J(b.args), b.policyVersion, dedupeKey, bindingHash, now, expiresAt, J(b.summary));
+      return approvalOf(this.db.get<Row>('SELECT * FROM approvals WHERE id=?', id)!);
+    });
+  }
+  get(orgId: string, id: string): Approval | undefined { const r = this.db.get<Row>('SELECT * FROM approvals WHERE id=? AND org_id=?', id, orgId); return r ? approvalOf(r) : undefined; }
+  list(orgId: string, status?: ApprovalStatus): Approval[] {
+    const rows = status ? this.db.all<Row>('SELECT * FROM approvals WHERE org_id=? AND status=? ORDER BY created_at, rowid', orgId, status) : this.db.all<Row>('SELECT * FROM approvals WHERE org_id=? ORDER BY created_at, rowid', orgId);
+    return rows.map(approvalOf);
+  }
+  decide(approvalId: string, approver: UserRecord, decision: 'APPROVED' | 'REJECTED', reason: string, now: number): Approval {
+    return this.db.tx(() => {
+      const r = this.db.get<Row>('SELECT * FROM approvals WHERE id=?', approvalId);
+      if (!r || r.org_id !== approver.orgId) throw new AifError('NOT_FOUND', 'approval');
+      const a = approvalOf(r);
+      applyDecision(this.key, a, approver, decision, reason, now);          // the SAME pure rules as the in-memory store
+      // compare-and-set: two approvers racing (even in different processes) => exactly one UPDATE changes a row
+      const n = this.db.run(`UPDATE approvals SET status=?, decided_by=?, decided_at=?, reason=?, sig=? WHERE id=? AND status='PENDING'`, a.status, a.decidedBy, a.decidedAt, a.reason, a.sig, approvalId);
+      if (n !== 1) throw new AifError('INVALID_STATE', 'approval was decided concurrently');
+      return a;
+    });
+  }
+  validate(orgId: string, id: string, cur: BindingInput, now: number): ApprovalCheck {
+    const a = this.get(orgId, id);
+    const r = checkApproval(this.key, a, cur, now);
+    if (!r.ok && r.expire && a) this.db.run(`UPDATE approvals SET status='EXPIRED' WHERE id=? AND status='APPROVED'`, id);
+    return r;
+  }
+  /** Compare-and-set. SQLite serializes writers, so of any number of processes exactly one UPDATE changes the row. */
+  consume(id: string, orgId?: string): boolean {
+    return orgId === undefined
+      ? this.db.run(`UPDATE approvals SET status='CONSUMED' WHERE id=? AND status='APPROVED'`, id) === 1
+      : this.db.run(`UPDATE approvals SET status='CONSUMED' WHERE id=? AND org_id=? AND status='APPROVED'`, id, orgId) === 1;
+  }
+  revoke(orgId: string, id: string): boolean { return this.db.run(`UPDATE approvals SET status='REVOKED' WHERE id=? AND org_id=? AND status IN ('PENDING','APPROVED')`, id, orgId) === 1; }
+  revokeOpen(orgId: string, agentId?: string): number {
+    return agentId
+      ? this.db.run(`UPDATE approvals SET status='REVOKED' WHERE org_id=? AND agent_id=? AND status IN ('PENDING','APPROVED')`, orgId, agentId)
+      : this.db.run(`UPDATE approvals SET status='REVOKED' WHERE org_id=? AND status IN ('PENDING','APPROVED')`, orgId);
+  }
+}
+
+/* ------------------------------------------------------------------ audit */
+const entryOf = (r: Row): AuditEntry => ({ seq: Number(r.seq), ts: Number(r.ts), orgId: r.org_id, type: r.type, correlationId: r.correlation_id, data: P(r.data), prevHash: r.prev_hash, hash: r.hash, sig: r.sig });
+export class SqliteAudit implements AuditPort {
+  private db: Db; private key: Buffer | string;
+  constructor(db: Db, key: Buffer | string) { this.db = db; this.key = key; }
+  append(orgId: string, type: string, correlationId: string, data: Record<string, unknown>, now: number): AuditEntry {
+    return this.db.tx(() => {     // read-last + insert under the write lock: concurrent processes cannot fork the chain
+      const last = this.db.get<Row>('SELECT seq, hash FROM audit WHERE org_id=? ORDER BY seq DESC LIMIT 1', orgId);
+      const body = { seq: last ? Number(last.seq) + 1 : 0, ts: now, orgId, type, correlationId, data: redact(data) as Record<string, unknown>, prevHash: last ? last.hash : 'GENESIS' };
+      const hash = hashOf(body); const sig = hmacHex(this.key, hash);
+      this.db.run('INSERT INTO audit (org_id,seq,ts,type,correlation_id,data,prev_hash,hash,sig) VALUES (?,?,?,?,?,?,?,?,?)', orgId, body.seq, now, type, correlationId, J(body.data), body.prevHash, hash, sig);
+      return { ...body, hash, sig };
+    });
+  }
+  verify(orgId: string) {
+    let prev = 'GENESIS', i = 0;
+    for (const r of this.db.all<Row>('SELECT * FROM audit WHERE org_id=? ORDER BY seq', orgId)) {
+      const e = entryOf(r); const { hash, sig, ...body } = e;
+      if (e.seq !== i) return { ok: false, checked: i, brokenAt: i, reason: 'missing entry (sequence gap)' };
+      if (e.prevHash !== prev) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'broken hash link' };
+      if (hashOf(body) !== hash) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'entry content altered' };
+      if (!safeEqual(sig, hmacHex(this.key, hash))) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'invalid signature' };
+      prev = hash; i++;
+    }
+    return { ok: true, checked: i };
+  }
+  head(orgId: string) { const r = this.db.get<Row>('SELECT seq, hash, sig FROM audit WHERE org_id=? ORDER BY seq DESC LIMIT 1', orgId); return r ? { seq: Number(r.seq), hash: r.hash, sig: r.sig } : null; }
+  query(orgId: string, f: Parameters<AuditPort['query']>[1] = {}): AuditEntry[] {
+    const w: string[] = ['org_id=?']; const p: any[] = [orgId];
+    if (f.type) { w.push('type=?'); p.push(f.type); }
+    if (f.correlationId) { w.push('correlation_id=?'); p.push(f.correlationId); }
+    if (f.from !== undefined) { w.push('ts>=?'); p.push(f.from); }
+    if (f.to !== undefined) { w.push('ts<=?'); p.push(f.to); }
+    if (f.agentId) { w.push(`json_extract(data,'$.agentId')=?`); p.push(f.agentId); }
+    if (f.tool) { w.push(`json_extract(data,'$.tool')=?`); p.push(f.tool); }
+    if (f.decision) { w.push(`json_extract(data,'$.decision')=?`); p.push(f.decision); }
+    return this.db.all<Row>(`SELECT * FROM audit WHERE ${w.join(' AND ')} ORDER BY seq`, ...p).map(entryOf);
+  }
+  exportJsonl(orgId: string): string { return this.query(orgId).map((e) => JSON.stringify(e)).join('\n'); }
+  _unsafeChain(orgId: string): AuditEntry[] { return this.query(orgId); }
+}
+
+/* ------------------------------------------------------------------ execution ledger / replay guard */
+export class SqliteLedger implements LedgerPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  private event(id: string, state: ExecState, at: number, detail?: string): void {
+    this.db.run('INSERT INTO execution_events (exec_id, seq, state, at, detail) VALUES (?, (SELECT COALESCE(MAX(seq)+1, 0) FROM execution_events WHERE exec_id=?), ?, ?, ?)', id, id, state, at, detail);
+  }
+  private rec(r: Row): ExecutionRecord {
+    const history = this.db.all<Row>('SELECT state, at, detail FROM execution_events WHERE exec_id=? ORDER BY seq', r.id).map((e) => ({ state: e.state as ExecState, at: Number(e.at), ...(e.detail !== null ? { detail: e.detail as string } : {}) }));
+    return {
+      id: r.id, orgId: r.org_id, agentId: r.agent_id, sessionId: r.session_id, tool: r.tool, argsHash: r.args_hash, sideEffecting: r.side_effecting === 1,
+      amount: r.amount ?? undefined, idemKey: r.idem_key ?? undefined, approvalId: r.approval_id ?? undefined, correlationId: r.correlation_id, state: r.state as ExecState,
+      authorizedAt: Number(r.authorized_at), expiresAt: Number(r.expires_at), startedAt: r.started_at ?? undefined, finishedAt: r.finished_at ?? undefined, detail: r.detail ?? undefined, history,
+    };
+  }
+  open(r: Parameters<LedgerPort['open']>[0]): void {
+    this.db.tx(() => {
+      this.db.run(`INSERT INTO executions (id,org_id,agent_id,session_id,tool,args_hash,side_effecting,amount,idem_key,approval_id,correlation_id,state,authorized_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)`,
+        r.id, r.orgId, r.agentId, r.sessionId, r.tool, r.argsHash, r.sideEffecting, r.amount, r.idemKey, r.approvalId, r.correlationId, r.authorizedAt, r.expiresAt);
+      this.event(r.id, 'PENDING', r.authorizedAt);
+    });
+  }
+  has(id: string): boolean { return this.db.get('SELECT 1 AS x FROM executions WHERE id=?', id) !== undefined; }
+  get(id: string): ExecutionRecord | undefined { const r = this.db.get<Row>('SELECT * FROM executions WHERE id=?', id); return r ? this.rec(r) : undefined; }
+  list(orgId: string, state?: ExecState): ExecutionRecord[] {
+    const rows = state ? this.db.all<Row>('SELECT * FROM executions WHERE org_id=? AND state=? ORDER BY authorized_at, rowid', orgId, state) : this.db.all<Row>('SELECT * FROM executions WHERE org_id=? ORDER BY authorized_at, rowid', orgId);
+    return rows.map((r) => this.rec(r));
+  }
+  /**
+   * THE authority to call an adapter. One UPDATE ... WHERE state='PENDING' AND not expired: of N concurrent callers, in any
+   * number of processes, SQLite lets exactly one change the row; every other caller sees 0 changes and learns why.
+   */
+  begin(id: string, now: number): BeginResult {
+    return this.db.tx(() => {
+      if (this.db.run(`UPDATE executions SET state='EXECUTING', started_at=? WHERE id=? AND state='PENDING' AND expires_at>?`, now, id, now) === 1) { this.event(id, 'EXECUTING', now); return 'ok' as const; }
+      const r = this.db.get<Row>('SELECT state FROM executions WHERE id=?', id);
+      if (!r) return 'unknown_token' as const;
+      return r.state !== 'PENDING' ? 'replayed' as const : 'expired' as const;
+    });
+  }
+  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string): boolean {
+    return this.db.tx(() => {
+      const r = this.db.get<Row>('SELECT state FROM executions WHERE id=?', id);
+      if (!r || !from.includes(r.state as ExecState)) return false;
+      if (!TRANSITIONS[r.state as ExecState].includes(to)) throw new Error(`illegal execution transition ${r.state} -> ${to}`);
+      const terminal = to === 'SUCCEEDED' || to === 'FAILED';
+      // compare-and-set on the state we just read
+      const n = this.db.run(`UPDATE executions SET state=?, finished_at=CASE WHEN ? THEN ? ELSE finished_at END, started_at=CASE WHEN ? = 'EXECUTING' THEN ? ELSE started_at END, detail=COALESCE(?, detail) WHERE id=? AND state=?`, to, terminal, now, to, now, detail, id, r.state);
+      if (n !== 1) return false;
+      this.event(id, to, now, detail); return true;
+    });
+  }
+  blocking(orgId: string, agentId: string, tool: string, argsHash: string): ExecutionRecord | undefined {
+    const r = this.db.get<Row>(`SELECT * FROM executions WHERE org_id=? AND agent_id=? AND tool=? AND args_hash=? AND side_effecting=1 AND state IN ('PENDING','EXECUTING','UNKNOWN') ORDER BY (state='UNKNOWN') DESC, rowid LIMIT 1`, orgId, agentId, tool, argsHash);
+    return r ? this.rec(r) : undefined;
+  }
+  hasExpiredPending(now: number): boolean { return this.db.get(`SELECT 1 AS x FROM executions WHERE state='PENDING' AND expires_at<=? LIMIT 1`, now) !== undefined; }
+  expirePending(now: number): ExecutionRecord[] {
+    return this.db.tx(() => {
+      const out: ExecutionRecord[] = [];
+      for (const r of this.db.all<Row>(`SELECT id FROM executions WHERE state='PENDING' AND expires_at<=? ORDER BY expires_at, rowid LIMIT 500`, now))
+        if (this.db.run(`UPDATE executions SET state='FAILED', finished_at=?, detail='authorization expired unused' WHERE id=? AND state='PENDING'`, now, r.id) === 1) {
+          this.event(r.id, 'FAILED', now, 'authorization expired unused'); out.push(this.get(r.id)!);
+        }
+      return out;
+    });
+  }
+  recoverStale(olderThan: number, now: number): ExecutionRecord[] {
+    return this.db.tx(() => {
+      const out: ExecutionRecord[] = [];
+      for (const r of this.db.all<Row>(`SELECT id FROM executions WHERE state='EXECUTING' AND started_at<? ORDER BY started_at, rowid LIMIT 500`, olderThan)) {
+        const d = 'recovered: execution was interrupted before its outcome was recorded';
+        if (this.db.run(`UPDATE executions SET state='UNKNOWN', detail=? WHERE id=? AND state='EXECUTING'`, d, r.id) === 1) { this.event(r.id, 'UNKNOWN', now, d); out.push(this.get(r.id)!); }
+      }
+      return out;
+    });
+  }
+  prune(now: number, retentionMs: number): number { return this.db.run(`DELETE FROM executions WHERE state IN ('SUCCEEDED','FAILED') AND finished_at < ?`, now - retentionMs); }
+}
+
+/* ------------------------------------------------------------------ spend reservations + idempotency keys */
+export class SqliteSpendIdem implements SpendIdemPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  // B4-F6: read as REAL: node:sqlite refuses to return an INTEGER above 2^53 as a number, which made every later decision for the agent fail
+  spentToday(agentId: string, now: number): number { const r = this.db.get<Row>('SELECT CAST(micro AS REAL) AS micro FROM spend WHERE agent_id=? AND day=?', agentId, Math.floor(now / DAY)); return r ? Number(r.micro) / 1e6 : 0; }
+  reserve(agentId: string, amount: number, now: number, limit?: number): boolean {
+    const day = Math.floor(now / DAY), m = micro(amount);
+    return this.db.tx(() => {
+      this.db.run('INSERT OR IGNORE INTO spend (agent_id, day, micro) VALUES (?,?,0)', agentId, day);
+      // the limit check and the increment are ONE statement: there is no window in which two reservations can both fit
+      const n = limit !== undefined
+        ? this.db.run('UPDATE spend SET micro = micro + ? WHERE agent_id=? AND day=? AND micro + ? <= ?', m, agentId, day, m, micro(limit))
+        : this.db.run('UPDATE spend SET micro = micro + ? WHERE agent_id=? AND day=?', m, agentId, day);
+      return n === 1;
+    });
+  }
+  release(agentId: string, amount: number, now: number): void { this.db.run('UPDATE spend SET micro = MAX(0, micro - ?) WHERE agent_id=? AND day=?', micro(amount), agentId, Math.floor(now / DAY)); }
+  idemLookup(orgId: string, agentId: string, key: string): string | undefined { return this.db.get<Row>('SELECT args_hash FROM idempotency WHERE org_id=? AND agent_id=? AND key=?', orgId, agentId, key)?.args_hash; }
+  /** Strict INSERT: a duplicate key violates the PRIMARY KEY and throws, which rolls the whole commit back (uniqueness enforced by the database). */
+  idemRecord(orgId: string, agentId: string, key: string, argsHash: string): void { this.db.run('INSERT INTO idempotency (org_id,agent_id,key,args_hash,created_at) VALUES (?,?,?,?,?)', orgId, agentId, key, argsHash, Date.now()); }
+}
+
+/* ------------------------------------------------------------------ incidents */
+export class SqliteIncidents implements IncidentPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  add(i: Incident): void {
+    this.db.run('INSERT INTO incidents (id,org_id,category,severity,agent_id,session_id,correlation_id,summary,containment,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', i.id, i.orgId, i.category, i.severity, i.agentId, i.sessionId, i.correlationId, i.summary, J(i.containment), i.status, i.createdAt);
+  }
+  list(orgId: string): Incident[] {
+    return this.db.all<Row>('SELECT * FROM incidents WHERE org_id=? ORDER BY created_at, rowid', orgId).map((r) => ({
+      id: r.id, orgId: r.org_id, category: r.category, severity: r.severity, agentId: r.agent_id ?? undefined, sessionId: r.session_id ?? undefined,
+      correlationId: r.correlation_id, summary: r.summary, containment: P(r.containment), status: r.status, createdAt: Number(r.created_at),
+    }));
+  }
+}
+
+/* ------------------------------------------------------------------ administrator authentication (Batch 3; migrations 4 + 5) */
+const credOf = (r: Row): AdminCredential => ({ userId: r.user_id, orgId: r.org_id, passwordHash: r.password_hash, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at), disabledAt: r.disabled_at ?? undefined, disabledBy: r.disabled_by ?? undefined });
+const tokOf = (r: Row): AdminTokenRecord => ({ id: r.id, orgId: r.org_id, userId: r.user_id, tokenHash: r.token_hash, label: r.label, createdAt: Number(r.created_at), expiresAt: Number(r.expires_at), revokedAt: r.revoked_at ?? undefined, revokedBy: r.revoked_by ?? undefined, lastUsedAt: r.last_used_at ?? undefined });
+
+export class SqliteAuth implements AuthPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  credential(userId: string): AdminCredential | undefined { const r = this.db.get<Row>('SELECT * FROM admin_credentials WHERE user_id=?', String(userId)); return r ? credOf(r) : undefined; }
+  setPassword(orgId: string, userId: string, passwordHash: string, now: number): void {
+    checkPasswordHash(passwordHash);
+    this.db.tx(() => {
+      const u = this.db.get<Row>('SELECT org_id FROM users WHERE id=?', userId);
+      if (!u || u.org_id !== orgId) throw new AifError('NOT_FOUND', 'user');
+      const c = this.db.get<Row>('SELECT disabled_at, created_at FROM admin_credentials WHERE user_id=?', userId);
+      if (c && c.disabled_at !== null) throw new AifError('CONFLICT', 'credential is disabled');
+      if (c) this.db.run('UPDATE admin_credentials SET password_hash=?, updated_at=MAX(?, created_at) WHERE user_id=? AND org_id=? AND disabled_at IS NULL', passwordHash, now, userId, orgId);
+      else this.db.run('INSERT INTO admin_credentials (user_id, org_id, password_hash, created_at, updated_at) VALUES (?,?,?,?,?)', userId, orgId, passwordHash, now, now);
+    });
+  }
+  disableCredential(orgId: string, userId: string, by: string, now: number): boolean {
+    return this.db.run('UPDATE admin_credentials SET disabled_at=MAX(?, created_at), disabled_by=? WHERE user_id=? AND org_id=? AND disabled_at IS NULL', now, by, userId, orgId) === 1;
+  }
+  issueToken(t: Omit<AdminTokenRecord, 'revokedAt' | 'revokedBy' | 'lastUsedAt'>): void {
+    checkTokenRecord(t);
+    try { this.db.run('INSERT INTO admin_tokens (id, org_id, user_id, token_hash, label, created_at, expires_at) VALUES (?,?,?,?,?,?,?)', t.id, t.orgId, t.userId, t.tokenHash, t.label, t.createdAt, t.expiresAt); }
+    catch (e) { if (/FOREIGN KEY/.test(String((e as Error).message))) throw new AifError('NOT_FOUND', 'user'); throw e; }
+  }
+  activeToken(id: string, now: number, idleMs?: number): AdminTokenRecord | undefined {
+    // revocation, expiry and idle timeout are conditions OF THE QUERY: a row that fails any of them is never returned
+    const r = idleMs === undefined
+      ? this.db.get<Row>('SELECT * FROM admin_tokens WHERE id=? AND revoked_at IS NULL AND expires_at > ?', String(id), now)
+      : this.db.get<Row>('SELECT * FROM admin_tokens WHERE id=? AND revoked_at IS NULL AND expires_at > ? AND COALESCE(last_used_at, created_at) > ?', String(id), now, now - idleMs);
+    return r ? tokOf(r) : undefined;
+  }
+  getToken(orgId: string, id: string): AdminTokenRecord | undefined { const r = this.db.get<Row>('SELECT * FROM admin_tokens WHERE id=? AND org_id=?', String(id), orgId); return r ? tokOf(r) : undefined; }
+  touchToken(id: string, now: number, minIntervalMs: number): void {
+    // cheap read first: a write (and its rollback-anchor I/O) only when the stored value is older than minIntervalMs
+    const r = this.db.get<Row>('SELECT last_used_at FROM admin_tokens WHERE id=? AND revoked_at IS NULL', id);
+    if (!r || (r.last_used_at !== null && Number(r.last_used_at) > now - minIntervalMs)) return;
+    this.db.run('UPDATE admin_tokens SET last_used_at=? WHERE id=? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at <= ?)', now, id, now - minIntervalMs);
+  }
+  revokeToken(orgId: string, id: string, by: string, now: number): boolean {
+    return this.db.run('UPDATE admin_tokens SET revoked_at=MAX(?, created_at), revoked_by=? WHERE id=? AND org_id=? AND revoked_at IS NULL', now, by, String(id), orgId) === 1;
+  }
+  revokeUserTokens(orgId: string, userId: string, by: string, now: number): number {
+    return this.db.run('UPDATE admin_tokens SET revoked_at=MAX(?, created_at), revoked_by=? WHERE org_id=? AND user_id=? AND revoked_at IS NULL', now, by, orgId, userId);
+  }
+  listTokens(orgId: string, userId?: string): AdminTokenRecord[] {
+    return (userId === undefined
+      ? this.db.all<Row>('SELECT * FROM admin_tokens WHERE org_id=? ORDER BY created_at, id', orgId)
+      : this.db.all<Row>('SELECT * FROM admin_tokens WHERE org_id=? AND user_id=? ORDER BY created_at, id', orgId, userId)).map(tokOf);
+  }
+  throttleTake(scopes: ThrottleScope[], windowMs: number, now: number): ThrottleResult {
+    // BEGIN IMMEDIATE: the read and the increments of every scope are ONE unit under the database write lock, so concurrent
+    // attempts in ANY process are serialized and the limit cannot be overshot.
+    return this.db.tx(() => {
+      const cur = scopes.map((s) => {
+        const r = this.db.get<Row>('SELECT window_start, attempts FROM auth_throttle WHERE scope=?', s.scope);
+        return !r || Number(r.window_start) + windowMs <= now ? { windowStart: now, attempts: 0 } : { windowStart: Number(r.window_start), attempts: Number(r.attempts) };
+      });
+      for (let i = 0; i < scopes.length; i++)
+        if (cur[i].attempts >= scopes[i].max) return { ok: false as const, scope: scopes[i].scope, retryAfterMs: Math.max(1, cur[i].windowStart + windowMs - now) };
+      scopes.forEach((s, i) => this.db.run('INSERT INTO auth_throttle (scope, window_start, attempts, updated_at) VALUES (?,?,?,?) ON CONFLICT(scope) DO UPDATE SET window_start=excluded.window_start, attempts=excluded.attempts, updated_at=excluded.updated_at',
+        s.scope, cur[i].windowStart, cur[i].attempts + 1, now));
+      return { ok: true as const };
+    });
+  }
+  throttleClear(scope: string, _now: number): void { this.db.run('DELETE FROM auth_throttle WHERE scope=?', scope); }
+  throttleRefund(scope: string, now: number): void { this.db.run('UPDATE auth_throttle SET attempts=attempts-1, updated_at=? WHERE scope=? AND attempts > 0', now, scope); }
+  throttlePrune(now: number, windowMs: number): number { return this.db.run('DELETE FROM auth_throttle WHERE window_start <= ?', now - windowMs); }
+}

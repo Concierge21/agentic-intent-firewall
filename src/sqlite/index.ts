@@ -1,0 +1,125 @@
+import fs from 'node:fs';
+import { backup } from 'node:sqlite';
+import type { Backend } from '../ports.ts';
+import { Db } from './db.ts';
+import { LATEST, checkSchema, migrate } from './migrations.ts';
+import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteIncidents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
+import { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir } from './anchor.ts';
+import type { FreshnessReport } from './anchor.ts';
+
+export { Db, publishNewDatabaseFile, ensureWal } from './db.ts';
+export { MIGRATIONS, LATEST, migrate, checkSchema } from './migrations.ts';
+export { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir, checkAnchorDir, readLineage } from './anchor.ts';
+export type { Freshness, FreshnessReport } from './anchor.ts';
+export interface SqliteBackend extends Backend { db: Db; guard?: RollbackGuard; restoreState(): FreshnessReport }
+
+export interface OpenOptions {
+  path: string; key: Buffer | string; synchronous?: 'FULL' | 'NORMAL'; readOnly?: boolean; busyTimeoutMs?: number;
+  /** Directory of rollback anchors (default: $AIF_ANCHOR_DIR, else ~/.aif/anchors). Must NOT be backed up/restored with the database. */
+  anchorDir?: string;
+  /**
+   * Open a database whose freshness cannot be established (restored, copied, unanchored, anchor missing/corrupt) so that
+   * an operator can run postRestoreLockdown(). Enforcement on it stays refused until that recovery has completed.
+   * Without this flag such a database is refused at open (RestoreRecoveryRequired).
+   */
+  recovery?: boolean;
+}
+
+/**
+ * Persistent backend on node:sqlite (EXPERIMENTAL in Node 22: the API may change and Node prints an ExperimentalWarning).
+ * Opening applies pending migrations (unless readOnly). Several processes on the same host may open the same file:
+ * WAL + BEGIN IMMEDIATE serialize their writes, and all security-critical state is read fresh inside each transaction.
+ * Import this module ONLY when you want SQLite: `src/index.ts` never loads node:sqlite, so in-memory mode stays dependency-free.
+ */
+export function openSqliteBackend(o: OpenOptions): SqliteBackend {
+  const db = new Db({ path: o.path, synchronous: o.synchronous, readOnly: o.readOnly, busyTimeoutMs: o.busyTimeoutMs });
+  let guard: RollbackGuard | undefined;
+  try {
+    if (o.path === ':memory:') { if (!o.readOnly) migrate(db); }                      // nothing on disk to roll back
+    else if (o.readOnly) {
+      const c = checkSchema(db); if (!c.ok) throw new Error('schema check failed: ' + c.problems.join('; '));
+      guard = new RollbackGuard(db, { anchorDir: o.anchorDir ?? defaultAnchorDir(), busyTimeoutMs: o.busyTimeoutMs });   // report only; a read-only handle never enforces
+    } else {
+      guard = new RollbackGuard(db, { anchorDir: o.anchorDir ?? defaultAnchorDir(), busyTimeoutMs: o.busyTimeoutMs });
+      let rep = guard.report();
+      if (rep.status === 'NEW') { migrate(db); guard.initNew(); rep = guard.report(); }
+      if (rep.status === 'FRESH') { db.guard = guard; migrate(db); }                   // migrations on an anchored database are guarded writes
+      else {
+        if (!o.recovery) throw new RestoreRecoveryRequired(rep);
+        migrate(db); db.guard = guard;                                                   // recovery mode: every normal write is refused by the guard
+      }
+    }
+  } catch (e) { guard?.closeAnchor(); db.close(); throw e; }
+  const fresh: FreshnessReport = { status: 'FRESH', blocked: false, detail: 'in-memory database (no file to roll back)' };
+  return {
+    kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
+    registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key),
+    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db),
+    tx: (fn) => db.tx(fn), close: () => db.close(),
+    restoreState: () => (guard ? guard.report() : fresh),
+  };
+}
+/** Factory for `setDefaultBackend`: every new Firewall in the process gets its own private in-memory SQLite database. */
+export const sqliteMemoryFactory = (key: Buffer | string): Backend => openSqliteBackend({ path: ':memory:', key });
+
+/** Online, consistent snapshot using SQLite's backup API (safe while the service is running). Refuses to overwrite. */
+export async function backupDatabase(db: Db, dest: string): Promise<{ bytes: number }> {
+  if (fs.existsSync(dest)) throw new Error('backup destination already exists; refusing to overwrite');
+  await backup(db.raw, dest);
+  fs.chmodSync(dest, 0o600);
+  return { bytes: fs.statSync(dest).size };
+}
+
+export interface VerifyReport {
+  ok: boolean; integrity: string;
+  /** Rollback check against the anchor. A database that is not FRESH fails verification unless allowStale is set (for backup files). */
+  freshness: FreshnessReport; schema: { ok: boolean; problems: string[]; latest: number; pending: number[] };
+  orgs: Array<{ orgId: string; auditOk: boolean; auditEntries: number; auditHead?: string; policyOk: boolean; reason?: string }>;
+  executions: { unknown: number; executing: number; pending: number };
+}
+/** Verifies a database or backup WITHOUT modifying it: SQLite integrity, migration checksums, every org's audit chain and policy chain. */
+export function verifyDatabase(path: string, key: Buffer | string, opts: { anchorDir?: string; allowStale?: boolean } = {}): VerifyReport {
+  const b = new Db({ path, readOnly: true });
+  const g = new RollbackGuard(b, { anchorDir: opts.anchorDir ?? defaultAnchorDir() });
+  try {
+    const integrity = String((b.get<Record<string, any>>('PRAGMA integrity_check') ?? {}).integrity_check ?? 'unknown');
+    const schema = checkSchema(b);
+    // An OLDER schema (some trailing migrations not yet applied, nothing edited or unknown) is what a backup taken before an
+    // upgrade looks like: acceptable with allowStale (it is migrated on restore), never as the current database.
+    const pending = schema.problems.length > 0 && schema.problems.every((x) => /^migration \d+ not applied$/.test(x)) && !schema.problems.includes('migration 1 not applied')
+      ? schema.problems.map((x) => Number(x.split(' ')[1])) : [];
+    const schemaUsable = schema.ok || pending.length > 0;
+    const audit = new SqliteAudit(b, key), policies = new SqlitePolicies(b);
+    const orgIds = schemaUsable ? b.all<Record<string, any>>('SELECT DISTINCT org_id FROM audit UNION SELECT id FROM orgs').map((r) => String(r.org_id ?? r.id)) : [];
+    const orgs = orgIds.map((orgId) => { const v = audit.verify(orgId); return { orgId, auditOk: v.ok, auditEntries: v.checked, auditHead: audit.head(orgId)?.hash, policyOk: policies.verify(orgId), reason: v.reason }; });
+    const n = (s: string) => schemaUsable ? Number(b.get<Record<string, any>>(`SELECT COUNT(*) AS n FROM executions WHERE state=?`, s)?.n ?? 0) : 0;
+    const freshness = g.report();
+    return { ok: integrity === 'ok' && (schema.ok || (!!opts.allowStale && pending.length > 0)) && orgs.every((o) => o.auditOk && o.policyOk) && (opts.allowStale || freshness.status === 'FRESH'), integrity, freshness, schema: { ...schema, latest: LATEST, pending }, orgs, executions: { unknown: n('UNKNOWN'), executing: n('EXECUTING'), pending: n('PENDING') } };
+  } finally { g.closeAnchor(); b.close(); }
+}
+
+/**
+ * MANDATORY after restoring an OLDER backup. A restored database has forgotten everything that happened after the backup:
+ * approvals consumed since then are APPROVED again, idempotency keys are gone, spend is understated, executions are missing.
+ * This puts every organization behind the kill switch, revokes every open approval, expires every unused authorization and
+ * marks interrupted executions UNKNOWN, all in one transaction, and records it in each org's audit chain.
+ * An operator must then reconcile downstream systems for the gap period before lifting each kill switch.
+ */
+export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs: number; approvalsRevoked: number; pendingExpired: number; executingToUnknown: number; adminTokensRevoked: number } {
+  const db = backend.db;
+  const run = <T>(fn: () => T): T => (db.guard ? db.recoveryTx(fn, 'restore.lockdown', { at: now }) : db.tx(fn));   // re-anchors THIS file as the authoritative state
+  return run(() => {
+    const orgs = db.all<Record<string, any>>('SELECT id FROM orgs').map((r) => String(r.id));
+    let approvalsRevoked = 0;
+    for (const o of orgs) { backend.registry.setOrgSuspended(o, true); approvalsRevoked += backend.approvals.revokeOpen(o); }
+    const pendingExpired = backend.ledger.expirePending(Number.MAX_SAFE_INTEGER).length;
+    const executing = backend.ledger.recoverStale(Number.MAX_SAFE_INTEGER, now);
+    // Batch 3: an older copy has also forgotten every admin-token revocation made after it was taken, so EVERY admin token
+    // (login session or CLI token) is revoked: everyone must authenticate again. (Password changes and credential disabling made
+    // after the backup are forgotten too and are NOT undone here: see HANDOFF, restore procedure.)
+    const hasTokens = db.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='admin_tokens'") !== undefined;
+    const adminTokensRevoked = hasTokens ? db.run("UPDATE admin_tokens SET revoked_at=MAX(?, created_at), revoked_by='system:restore-lockdown' WHERE revoked_at IS NULL", now) : 0;
+    for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked. Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked }, now);
+    return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked };
+  });
+}

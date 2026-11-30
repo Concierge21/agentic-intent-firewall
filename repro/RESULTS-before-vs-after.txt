@@ -1,0 +1,30 @@
+######## aif-baseline ########
+core under test: /home/claude/aif-baseline
+R1  VULNERABLE one human approval, 6 concurrent submissions
+      -> payments executed: 6 (must be 1)
+R2  VULNERABLE same idempotency key, 6 concurrent submissions
+      -> payments executed: 6 (must be 1)
+R3  VULNERABLE daily limit 100, 6 concurrent refunds of 60
+      -> total paid: 360 (limit 100; exactly one payment of 60 is correct)
+R4  VULNERABLE timeout, then retry with a NEW key (daily limit 100, refund 60)
+      -> first=FAILED_CLOSED, retry=FAILED_CLOSED; completed at provider: 2 payments totalling 120
+R5  OK         one execution token, 6 concurrent executes
+      -> payments executed: 1 (must be 1)
+R6  VULNERABLE unused authorization (token expired, never executed) vs daily limit 100
+      -> next refund of 60 -> DENIED DAILY_SPEND_LIMIT
+SUMMARY: 5 of 6 reproductions show the flaw
+######## aif ########
+core under test: /home/claude/aif
+R1  OK         one human approval, 6 concurrent submissions
+      -> payments executed: 1 (must be 1)
+R2  OK         same idempotency key, 6 concurrent submissions
+      -> payments executed: 1 (must be 1)
+R3  OK         daily limit 100, 6 concurrent refunds of 60
+      -> total paid: 60 (limit 100; exactly one payment of 60 is correct)
+R4  OK         timeout, then retry with a NEW key (daily limit 100, refund 60)
+      -> first=FAILED_CLOSED, retry=DENIED; completed at provider: 1 payments totalling 60
+R5  OK         one execution token, 6 concurrent executes
+      -> payments executed: 1 (must be 1)
+R6  OK         unused authorization (token expired, never executed) vs daily limit 100
+      -> next refund of 60 -> EXECUTED
+SUMMARY: 0 of 6 reproductions show the flaw

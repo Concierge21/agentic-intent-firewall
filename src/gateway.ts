@@ -1,0 +1,935 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { hashOf, randomId, safeEqual, sha256, sign, verifySigned } from './crypto.ts';
+import { UnconfiguredNotifier } from './approvals.ts';
+import type { Approval, Notifier } from './approvals.ts';
+import { Containment } from './containment.ts';
+import { isSafeUrl, scanValue } from './dlp.ts';
+import { detectInjection } from './injection.ts';
+import type { InjectionReport } from './injection.ts';
+import { evaluate as evaluatePolicy, validateRules } from './policy.ts';
+import { resolveBackend } from './backend.ts';
+import type { ApprovalPort, AuditPort, Backend, DirectoryPort, LedgerPort, PolicyPort } from './ports.ts';
+import { assessRisk } from './risk.ts';
+import { Baselines } from './baseline.ts';
+import { assessImpact } from './impact.ts';
+import type { ImpactReport } from './impact.ts';
+import type { ExecutionRecord } from './executions.ts';
+import { buildGraph } from './provenance.ts';
+import { computeScorecard } from './scorecard.ts';
+import * as Mon from './monitor.ts';
+import { AdapterRejected } from './adapters.ts';
+import type { Adapter } from './adapters.ts';
+import { AifError } from './types.ts';
+import { validateSigningKey } from './keys.ts';
+import type {
+  AgentRecord, Decision, ExecState, Finding, Incident, Outcome, Permission, PolicyRule, Risk, Role, SessionRecord, Severity, ToolSpec, Trust,
+} from './types.ts';
+
+const RANK: Record<Decision, number> = { ALLOW: 0, REQUIRE_APPROVAL: 1, BLOCK: 2 };
+const SEV: Record<Severity, number> = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
+const MAX_REQUEST_BYTES = 64 * 1024;
+/** Largest amount the ledger represents exactly (micro-units must fit a signed 64-bit integer: 9e12 x 1e6 = 9e18 < 2^63). */
+export const MAX_AMOUNT = 9_000_000_000_000;
+
+/** finding code -> security-event category */
+const CATEGORY: Record<string, string> = {
+  INJECTION_SUSPECTED: 'Prompt injection', NO_GRANT: 'Unauthorized access', UNKNOWN_TOOL: 'Unauthorized access',
+  OUTSIDE_OWNER_SCOPE: 'Privilege escalation', SESSION_INVALID: 'Unauthorized access', AMOUNT_CAP: 'Financial violation',
+  DAILY_SPEND_LIMIT: 'Financial violation', DLP_SECRETS: 'Suspicious data transfer', SSRF_BLOCKED: 'Suspicious data transfer',
+  RATE_LIMITED: 'Excessive API usage', LOOP_DETECTED: 'Repeated execution', DUPLICATE_OPERATION: 'Repeated execution',
+  CIRCUIT_BREAKER: 'Agent suspension', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
+  POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
+  EXECUTION_RECOVERED: 'Execution outcome unknown', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
+};
+
+export type { Incident } from './types.ts';
+export interface FirewallOptions {
+  signingKey: Buffer | string;
+  now?: () => number;
+  notifier?: Notifier;
+  execTokenTtlMs?: number; approvalTtlMs?: number; sessionTtlMs?: number; adapterTimeoutMs?: number;
+  rateLimitPerMinute?: number; loopThreshold?: number; breakerThreshold?: number; breakerWindowMs?: number;
+  autoSuspendSeverities?: Severity[];
+  /** Where state lives. Default: in-memory (or the process default set with setDefaultBackend). For durability pass openSqliteBackend(...) from 'src/sqlite/index.ts'. */
+  backend?: Backend;
+  /** An EXECUTING record older than this is presumed orphaned (its runner died) and becomes UNKNOWN. Default 2 x adapterTimeoutMs + 5 s. All processes sharing a database should use the same adapterTimeoutMs. */
+  staleExecutionMs?: number;
+  /** Authorized calls an agent needs before behavioral anomalies are judged (default 20). */
+  baselineMinHistory?: number;
+  /** Optional semantic layer (e.g. an LLM). It can ONLY tighten ALLOW -> REQUIRE_APPROVAL, never loosen anything. */
+  intentJudge?: (c: { instruction: string; tool: string; args: Record<string, unknown> }) => Promise<{ consistent: boolean; reason: string }>;
+}
+interface ExecClaims {
+  v: 1; jti: string; org: string; agent: string; session: string; tool: string; aud: string; argsHash: string;
+  epoch: number; polv: number; apr?: string; amt?: number; idem?: string; rk: Risk; iat: number; exp: number;
+}
+interface Inspection {
+  decision: Decision; risk: Risk; riskScore: number; riskFactors: string[]; reasons: string[]; findings: Finding[];
+  matchedRules: string[]; agent: AgentRecord; session?: SessionRecord; spec?: ToolSpec; amount?: number;
+  resource?: string; argsHash: string; policyVersion: number; approval?: Approval; facts?: Record<string, unknown>;
+  /** facts the decision was based on; claim() re-verifies them atomically at commit time */
+  agentEpoch: number; taintCount: number; injection: boolean;
+}
+export interface ProtectedRequest { apiKey: string; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string }
+
+function validateArgs(spec: ToolSpec, args: unknown): string | null {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return 'args must be an object';
+  const a = args as Record<string, unknown>;
+  for (const k of Object.keys(a)) if (!(k in spec.params)) return `unexpected parameter '${k}'`;
+  for (const k of spec.required ?? Object.keys(spec.params)) if (a[k] === undefined) return `missing parameter '${k}'`;
+  for (const [k, t] of Object.entries(spec.params)) {
+    const v = a[k]; if (v === undefined) continue;
+    if (t === 'array' ? !Array.isArray(v) : t === 'object' ? (typeof v !== 'object' || v === null || Array.isArray(v)) : typeof v !== t) return `parameter '${k}' must be ${t}`;
+    if (t === 'number' && !Number.isFinite(v)) return `parameter '${k}' must be finite`;
+    if (t === 'string' && (v as string).length > 10_000) return `parameter '${k}' too long`;
+  }
+  if (spec.amountField && (a[spec.amountField] as number) < 0) return 'amount must not be negative';
+  // B4-F6: spend is kept in integer micro-units; above this the SQLite ledger cannot represent it (and memory would accept it): refuse up front, identically
+  if (spec.amountField && (a[spec.amountField] as number) > MAX_AMOUNT) return `amount exceeds the largest supported value (${MAX_AMOUNT})`;
+  return null;
+}
+function domainOf(v: string): string {
+  if (v.includes('@')) return v.slice(v.lastIndexOf('@') + 1).toLowerCase();
+  try { return new URL(v).hostname.toLowerCase(); } catch { return ''; }
+}
+/**
+ * Every recipient in a destination field (B4-F2): "a@x.com, b@y.com", "a@x.com; b@y.com", "Name <a@x.com>", newline-separated.
+ * Returns one domain per address-like token ('' when a token cannot be understood); words without '@' or '://' next to
+ * addresses (display names) are ignored. No address at all -> [''] (unknown, so external).
+ */
+function destinationDomains(v: string): string[] {
+  const toks = v.split(/[\s,;]+/).map((t) => t.replace(/^[<"'(]+|[>"')]+$/g, '')).filter(Boolean);
+  const addr = toks.filter((t) => t.includes('@') || t.includes('://'));
+  return addr.length ? addr.map(domainOf) : [''];
+}
+class ExecutionTimeout extends Error {}
+function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  const timer = new Promise<never>((_, rej) => { t = setTimeout(() => { onTimeout(); rej(new ExecutionTimeout('adapter timeout')); }, ms); });
+  return Promise.race([p, timer]).finally(() => clearTimeout(t));
+}
+function explain(o: { decision: Decision; status?: string; agent: string; tool: string; risk: Risk; reasons: string[]; findings: Finding[] }): string {
+  const head = o.decision === 'BLOCK' ? 'BLOCKED' : o.decision === 'REQUIRE_APPROVAL' ? 'APPROVAL REQUIRED' : 'ALLOWED';
+  const lines = [`SECURITY EVENT: ${head}`, `Agent: ${o.agent}`, `Action: ${o.tool}`, `Decision: ${o.decision} (risk ${o.risk})`, 'Reasons:', ...o.reasons.map((r) => `- ${r}`)];
+  if (o.findings.length) lines.push('Findings:', ...o.findings.map((f) => `- [${f.severity}] ${f.code}: ${f.detail}`));
+  lines.push(o.decision === 'ALLOW' ? 'Enforcement: execution authorized for this exact operation only.'
+    : o.decision === 'BLOCK' ? 'Enforcement: execution denied before reaching the protected system.'
+    : 'Enforcement: execution suspended until a human approves this exact operation.');
+  return lines.join('\n');
+}
+
+export class Firewall {
+  readonly backend: Backend;
+  readonly registry: DirectoryPort;
+  readonly policies: PolicyPort;
+  readonly audit: AuditPort;
+  readonly approvals: ApprovalPort;
+  readonly containment: Containment;
+  readonly baselines: Baselines;
+  /** Execution ledger + replay guard: one token <-> one record <-> at most one adapter call (durable with the SQLite backend). */
+  readonly executions: LedgerPort;
+  private adapters = new Map<string, Adapter>();
+  private staleMs?: number;
+  private key: Buffer | string;
+  private now: () => number;
+  private o: Required<Omit<FirewallOptions, 'signingKey' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs'>> & Pick<FirewallOptions, 'intentJudge'>;
+  private notifier: Notifier;
+
+  constructor(opts: FirewallOptions) {
+    validateSigningKey(opts.signingKey);                    // ONE rule for library and CLI (src/keys.ts): >= 32 chars/bytes, no placeholders
+    this.key = opts.signingKey; this.now = opts.now ?? Date.now;
+    this.notifier = opts.notifier ?? new UnconfiguredNotifier();
+    this.o = {
+      execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
+      adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
+      loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge,
+    };
+    this.backend = opts.backend ?? resolveBackend(opts.signingKey);
+    this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
+    this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
+    this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend);
+    this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
+    this.staleMs = opts.staleExecutionMs;
+    if (!this.backend.readOnly) this.recoverExecutions();      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
+  }
+  /** Releases the backend (closes the database for SQLite). The Firewall must not be used afterwards. */
+  close(): void { this.backend.close(); }
+  registerAdapter(a: Adapter): void { this.adapters.set(a.name, a); }
+  adapterStatus(): Array<{ name: string; mode: string }> { return [...this.adapters.values()].map((a) => ({ name: a.name, mode: a.mode })); }
+
+  /* ======================= agent-facing API ======================= */
+
+  /** authorize + execute. The agent never touches a protected system except through this call. */
+  async submit(req: ProtectedRequest): Promise<Outcome> {
+    const a = await this.authorize(req);
+    const { execToken, ...outcome } = a;
+    if (!execToken) return outcome;
+    return this.execute(execToken, req.args, outcome.correlationId);
+  }
+
+  /** Runs the whole inspection pipeline. On ALLOW returns a short-lived single-use execution token. Fails closed on any error. */
+  async authorize(req: ProtectedRequest): Promise<Outcome & { execToken?: string }> {
+    const correlationId = this.cid();
+    const blocked = this.restoreBlock(correlationId, req?.tool); if (blocked) return blocked;
+    try {
+      this.housekeeping();
+      let size = 0;
+      try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
+      const agent = this.registry.authenticate(req?.apiKey);
+      if (!agent) {
+        this.audit.append('_unauthenticated', 'auth.failed', correlationId, { tool: String(req?.tool).slice(0, 80), keyFingerprint: sha256(String(req?.apiKey)).slice(0, 12) }, this.now());
+        return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
+      }
+      const pol = this.policies.current(agent.orgId);
+      const insp = size > MAX_REQUEST_BYTES
+        ? this.rejectOversize(agent, req, pol.version)
+        : await this.inspect({ agent, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, approvalId: req.approvalId, rules: pol.rules, policyVersion: pol.version });
+      return await this.commit(req, insp, correlationId);
+    } catch (e) {
+      return this.failClosed(correlationId, req, e);
+    }
+  }
+
+  /** Verifies the execution token (signature, expiry, replay, revocation, exact args) then calls the adapter. */
+  async execute(execToken: string, args: Record<string, unknown>, correlationId = this.cid()): Promise<Outcome> {
+    const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
+    const claims = verifySigned<ExecClaims>(execToken, this.key);
+    if (!claims || claims.v !== 1) {
+      this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'TOKEN_INVALID' }, this.now());
+      return this.deny(correlationId, 'TOKEN_INVALID', 'Execution token is invalid');
+    }
+    const org = claims.org; const now = this.now();
+    const refuse = (code: string, detail: string, sev: Severity = 'high'): Outcome => {
+      this.audit.append(org, 'exec.rejected', correlationId, { agentId: claims.agent, tool: claims.tool, code, detail }, now);
+      return this.deny(correlationId, code, detail, sev, claims.tool, claims.rk);
+    };
+    try {
+      if (claims.exp <= now) return refuse('TOKEN_EXPIRED', 'Execution token expired', 'low');
+      const rec = this.executions.get(claims.jti);
+      if (!rec || rec.orgId !== org) return refuse('TOKEN_UNKNOWN', 'Execution token is not known to this firewall (issued elsewhere, before a restart, or already pruned)');
+      if (rec.state !== 'PENDING') return refuse('TOKEN_REPLAYED', 'Execution token was already used');
+      const agent = this.registry.agents.get(claims.agent);
+      if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED', 'Agent credentials were suspended, rotated or revoked since authorization');
+      if (this.registry.orgs.get(org)?.suspended) return refuse('ORG_SUSPENDED', 'Organization-wide kill switch is active');
+      if (hashOf(args) !== claims.argsHash) return refuse('ARGS_MISMATCH', 'Arguments differ from the authorized operation');
+      const spec = this.registry.tool(org, claims.tool);
+      if (!spec || spec.adapter !== claims.aud) return refuse('AUDIENCE_MISMATCH', 'Token audience does not match the tool adapter');
+      const adapter = this.adapters.get(spec.adapter);
+      if (!adapter || adapter.mode === 'unconfigured') {
+        // nothing was sent, so this is a definitive FAILED and the reservation can be released
+        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'integration unavailable; nothing was sent')) this.releaseSpendFor(rec); });
+        return refuse('INTEGRATION_UNAVAILABLE', `Integration '${spec.adapter}' is not configured; refusing to execute (fail closed)`, 'medium');
+      }
+
+      // The single atomic step that grants the right to call the adapter (PENDING -> EXECUTING). Exactly one caller wins,
+      // across processes too. The credential / kill-switch state is re-verified INSIDE the same transaction, so a
+      // suspension committed by another process cannot slip in between the check above and the consumption of the token.
+      const begun = this.backend.tx(() => {
+        const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
+        if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
+        return this.executions.begin(claims.jti, now);
+      });
+      if (begun === 'agent_changed') return refuse('TOKEN_REVOKED', 'Agent credentials or organization state changed since authorization');
+      if (begun !== 'ok') return refuse(begun === 'replayed' ? 'TOKEN_REPLAYED' : begun === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_UNKNOWN', begun === 'replayed' ? 'Execution token was already used' : 'Execution token cannot be used');
+
+      const ac = new AbortController();
+      const call: Promise<unknown> = Promise.resolve().then(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, signal: ac.signal }));
+      let timedOut = false; let result: unknown; let failure: Error | undefined;
+      try {
+        result = await withTimeout(call, this.o.adapterTimeoutMs, () => { timedOut = true; ac.abort(); });
+        if (!adapter.validateResult(result)) throw new Error('adapter result failed validation');
+      } catch (e) { failure = e as Error; }
+
+      if (failure) {
+        // Only a read (no side effects by definition) or an explicit AdapterRejected PROVES nothing happened.
+        // A timeout, a dropped connection or an unparseable reply does NOT: the operation may have completed.
+        const definitive = failure instanceof AdapterRejected || !rec.sideEffecting;
+        const st: ExecState = definitive ? 'FAILED' : 'UNKNOWN';
+        const msg = String(failure.message).slice(0, 200);
+        this.backend.tx(() => {      // state change, reservation handling, audit and incident are ONE unit
+          this.executions.transition(claims.jti, st, ['EXECUTING'], this.now(), msg);
+          if (st === 'FAILED') this.releaseSpendFor(rec);                                   // UNKNOWN keeps the reservation
+          this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'FAILED_CLOSED', executionState: st, timedOut, error: msg, executionId: claims.jti, approvalId: claims.apr }, this.now());
+          if (st === 'UNKNOWN') this.raiseIncident(org, 'EXECUTION_UNKNOWN', 'high', agent.id, claims.session, correlationId,
+            `Outcome of '${spec.name}' is UNKNOWN (${timedOut ? 'adapter timeout' : msg}). Spend and idempotency key stay reserved and identical operations are blocked until an administrator reconciles execution ${claims.jti}.`);
+        });
+        if (timedOut) this.watchLateResult(call, adapter, claims, spec, correlationId);
+        return {
+          decision: 'ALLOW', status: 'FAILED_CLOSED', correlationId, risk: claims.rk, findings: [], executionState: st,
+          reasons: [st === 'UNKNOWN' ? 'Outcome unknown: the operation may or may not have happened' : 'Integration failed before any side effect; no fallback path was taken'],
+          explanation: st === 'UNKNOWN'
+            ? `Execution of ${spec.name} did not complete (${timedOut ? 'timeout' : msg}). The operation may STILL have happened downstream; it was NOT retried, and identical requests are blocked until reconciled (execution ${claims.jti}).`
+            : `Execution of ${spec.name} failed (${msg}) with no side effect. It was NOT retried or routed around the firewall.`,
+        };
+      }
+
+      this.backend.tx(() => {
+        this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
+        this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr }, this.now());
+      });
+      if (spec.outputTrust === 'UNTRUSTED_EXTERNAL')
+        this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) }, correlationId);
+      return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
+    } catch (e) {
+      return this.failClosed(correlationId, { tool: claims.tool } as ProtectedRequest, e, org);
+    }
+  }
+
+  /** A late adapter SUCCESS after our timeout is positive evidence the operation happened: record it. A late failure proves nothing and stays UNKNOWN. */
+  private watchLateResult(call: Promise<unknown>, adapter: Adapter, claims: ExecClaims, spec: ToolSpec, correlationId: string): void {
+    call.then((late) => {
+      if (!adapter.validateResult(late)) return;
+      this.backend.tx(() => {
+        if (this.executions.transition(claims.jti, 'SUCCEEDED', ['UNKNOWN'], this.now(), 'adapter completed after the timeout')) {
+          this.audit.append(claims.org, 'execution.late_result', correlationId, { agentId: claims.agent, tool: spec.name, executionId: claims.jti, resultHash: hashOf(late), note: 'the operation DID complete after the timeout' }, this.now());
+          return;
+        }
+        // B4-F4: an administrator already settled it. Positive evidence must never be discarded.
+        const e = this.executions.get(claims.jti);
+        if (e?.state === 'SUCCEEDED') {
+          this.audit.append(claims.org, 'execution.late_result', correlationId, { agentId: claims.agent, tool: spec.name, executionId: claims.jti, resultHash: hashOf(late), note: 'late adapter success confirms the SUCCEEDED reconciliation' }, this.now());
+        } else if (e?.state === 'FAILED') {
+          // the money moved although a human recorded "did not happen": count it again (no limit check: it already happened),
+          // record the contradiction and raise an incident. The ledger record stays terminal; reconcile downstream.
+          if (e.amount !== undefined) this.containment.reserve(e.agentId, e.amount, e.authorizedAt);
+          this.audit.append(claims.org, 'execution.late_result_conflict', correlationId, { agentId: claims.agent, tool: spec.name, executionId: claims.jti, resultHash: hashOf(late), resolution: e.detail, amountRecounted: e.amount, note: 'the adapter reported SUCCESS after the execution was resolved as FAILED' }, this.now());
+          this.raiseIncident(claims.org, 'EXECUTION_RESOLUTION_CONFLICT', 'high', claims.agent, claims.session, correlationId,
+            `Execution ${claims.jti} of '${spec.name}' was resolved as FAILED, but the adapter later reported success: the operation probably happened. Its amount is counted against the daily limit again; reconcile downstream (possible duplicate if it was retried).`);
+        }
+      });
+    }).catch(() => { /* a late failure is not evidence either way */ });
+  }
+
+  /**
+   * Housekeeping, safe to call at any time: (1) authorizations whose token expired unused are FAILED and their
+   * spend reservation is released; (2) executions stuck in EXECUTING (their runner is gone) become UNKNOWN;
+   * (3) old finished records are pruned. Returns the number of executions recovered to UNKNOWN.
+   */
+  recoverExecutions(): number {
+    if (this.backend.restoreState?.().blocked) return 0;      // a database awaiting restore recovery is not touched (postRestoreLockdown does this)
+    const now = this.now();
+    this.housekeeping();
+    const n = this.backend.tx(() => {    // flipping to UNKNOWN and recording it happen together
+      const stale = this.executions.recoverStale(now - (this.staleMs ?? 2 * this.o.adapterTimeoutMs + 5_000), now);
+      for (const e of stale) {
+        this.audit.append(e.orgId, 'execution.recovered', e.correlationId, { agentId: e.agentId, tool: e.tool, executionId: e.id, note: 'runner stopped before the outcome was recorded; outcome UNKNOWN' }, now);
+        this.raiseIncident(e.orgId, 'EXECUTION_RECOVERED', 'high', e.agentId, e.sessionId, e.correlationId, `Execution ${e.id} of '${e.tool}' was interrupted; its outcome is UNKNOWN and needs reconciliation.`);
+      }
+      return stale.length;
+    });
+    this.executions.prune(now, 24 * 3_600_000);
+    return n;
+  }
+  private lastPrune = 0;
+  private housekeeping(): void {
+    const now = this.now();
+    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.executions.prune(now, 24 * 3_600_000); }
+    if (!this.executions.hasExpiredPending(now)) return;               // cheap read first: no write transaction on the hot path
+    this.backend.tx(() => {                                             // reaping and releasing each reservation are ONE unit: a crash between them must not leak spend
+      for (const e of this.executions.expirePending(now)) {
+        this.releaseSpendFor(e);
+        this.audit.append(e.orgId, 'execution.expired', e.correlationId, { agentId: e.agentId, tool: e.tool, executionId: e.id, note: 'authorization expired unused; spend reservation released (idempotency key stays consumed)' }, now);
+      }
+    });
+  }
+  private releaseSpendFor(e: { agentId: string; amount?: number; authorizedAt: number }): void { if (e.amount !== undefined) this.containment.release(e.agentId, e.amount, e.authorizedAt); }
+
+  /* ======================= trusted-backend API (owner application, not agent-reachable) ======================= */
+
+  openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[] }): SessionRecord {
+    return this.backend.tx(() => {
+      const s = this.registry.openSession({ ...p, ttlMs: this.o.sessionTtlMs }, this.now());
+      this.audit.append(p.orgId, 'session.opened', s.id, { agentId: p.agentId, userId: p.userId, sessionId: s.id, instructionHash: hashOf(p.instruction), scopeTools: p.scopeTools }, this.now());
+      return s;
+    });
+  }
+  /** Register content entering an agent session. Untrusted content taints the session; the agent cannot clear taint. */
+  ingestContent(orgId: string, sessionId: string, c: { source: string; trust: Trust; text: string }, correlationId = this.cid()): InjectionReport {
+    const s = this.registry.sessions.get(sessionId);
+    if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
+    return this.backend.tx(() => {      // taint, incident and provenance record are ONE unit (the agent must never see content whose taint was not recorded)
+      let report: InjectionReport = { suspected: false, score: 0, signals: [] };
+      if (c.trust === 'UNTRUSTED_EXTERNAL') {
+        report = detectInjection(c.text);
+        this.registry.taintSession(s.id, c.source, report.suspected);
+        if (report.suspected) this.raiseIncident(orgId, 'PROMPT_INJECTION_CONTENT', 'high', s.agentId, s.id, correlationId,
+          `Instruction-like content from ${c.source} (signals: ${report.signals.join(', ')})`);
+      }
+      this.audit.append(orgId, 'provenance.ingest', correlationId, {
+        agentId: s.agentId, sessionId: s.id, source: c.source, trust: c.trust, contentHash: sha256(c.text), injectionSignals: report.signals, injectionScore: report.score,
+      }, this.now());
+      return report;
+    });
+  }
+
+  /* ======================= administrator API (RBAC-guarded, audited) ======================= */
+
+  private guard(userId: string, orgId: string, perm: Permission) {
+    try { return this.registry.assertCan(userId, orgId, perm); } catch (e) {
+      if (this.registry.orgs.has(orgId)) this.audit.append(orgId, 'admin.denied', this.cid(), { by: userId, permission: perm }, this.now());
+      throw e;
+    }
+  }
+  private adminAudit(orgId: string, type: string, data: Record<string, unknown>): void { this.audit.append(orgId, type, this.cid(), data, this.now()); }
+
+  registerTool(userId: string, orgId: string, spec: ToolSpec): ToolSpec {
+    this.guard(userId, orgId, 'integration:manage');
+    return this.backend.tx(() => { const s = this.registry.registerTool(orgId, spec); this.adminAudit(orgId, 'admin.tool.registered', { by: userId, tool: s.name, kind: s.kind }); return s; });
+  }
+  registerAgent(userId: string, orgId: string, p: Parameters<DirectoryPort['registerAgent']>[1]): { agentId: string; apiKey: string } {
+    this.guard(userId, orgId, 'agent:manage');
+    return this.backend.tx(() => {
+      const { agent, apiKey } = this.registry.registerAgent(orgId, p);
+      this.registry.setKeyIssuedAt(agent.id, this.now());
+      this.adminAudit(orgId, 'admin.agent.registered', { by: userId, agentId: agent.id, grants: Object.keys(p.grants) });
+      return { agentId: agent.id, apiKey };
+    });
+  }
+  private ownedAgent(orgId: string, agentId: string): AgentRecord {
+    const a = this.registry.agents.get(agentId);
+    if (!a || a.orgId !== orgId) throw new AifError('NOT_FOUND', 'agent');
+    return a;
+  }
+  suspendAgent(userId: string, orgId: string, agentId: string, reason: string): void {
+    this.guard(userId, orgId, 'agent:suspend');
+    const a = this.ownedAgent(orgId, agentId);
+    this.backend.tx(() => { this.suspendInternal(a); this.adminAudit(orgId, 'admin.agent.suspended', { by: userId, agentId, reason }); });
+  }
+  reinstateAgent(userId: string, orgId: string, agentId: string): void {
+    this.guard(userId, orgId, 'agent:manage');
+    const a = this.ownedAgent(orgId, agentId);
+    if (a.status === 'revoked') throw new AifError('INVALID_STATE', 'revoked agents cannot be reinstated; register a new agent');
+    this.backend.tx(() => { this.registry.setAgentStatus(agentId, 'active', false); this.adminAudit(orgId, 'admin.agent.reinstated', { by: userId, agentId }); });
+  }
+  revokeAgent(userId: string, orgId: string, agentId: string): void {
+    this.guard(userId, orgId, 'agent:manage');
+    this.ownedAgent(orgId, agentId);
+    this.backend.tx(() => { this.registry.setAgentStatus(agentId, 'revoked', true); this.approvals.revokeOpen(orgId, agentId); this.adminAudit(orgId, 'admin.agent.revoked', { by: userId, agentId }); });
+  }
+  rotateAgentKey(userId: string, orgId: string, agentId: string): string {
+    this.guard(userId, orgId, 'agent:manage');
+    const ag = this.ownedAgent(orgId, agentId);
+    return this.backend.tx(() => { const key = this.registry.rotateKey(ag); this.registry.setKeyIssuedAt(agentId, this.now()); this.adminAudit(orgId, 'admin.agent.key_rotated', { by: userId, agentId }); return key; });
+  }
+  /** Emergency kill switch: every protected request and every outstanding token for the org stops working. */
+  setKillSwitch(userId: string, orgId: string, on: boolean): void {
+    this.guard(userId, orgId, 'killswitch');
+    this.backend.tx(() => {
+      this.registry.setOrgSuspended(orgId, on);
+      const cancelled = on ? this.approvals.revokeOpen(orgId) : 0;
+      this.adminAudit(orgId, 'admin.killswitch', { by: userId, on, cancelledApprovals: cancelled });
+    });
+  }
+  publishPolicy(userId: string, orgId: string, rules: unknown, note: string) {
+    this.guard(userId, orgId, 'policy:write');
+    return this.backend.tx(() => {
+      const v = this.policies.publish(orgId, rules, userId, note, this.now());
+      this.adminAudit(orgId, 'admin.policy.published', { by: userId, version: v.version, policyHash: v.hash, note }); return v;
+    });
+  }
+  /**
+   * Batch 7.4: `expectedBindingHash` (optional for API compatibility; always sent by the dashboard) binds the decision to the
+   * exact record the human reviewed: it must equal the stored bindingHash (immutable after creation), else APPROVAL_MISMATCH
+   * and nothing changes. A refused decision (not found, wrong state, separation of duties, mismatch) is audited as
+   * `approval.decision_refused` in its own transaction; that audit is best-effort and never masks the refusal itself.
+   */
+  decideApproval(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string): Approval {
+    const approver = this.guard(userId, orgId, 'approval:decide');
+    try {
+      return this.backend.tx(() => {
+        if (expectedBindingHash !== undefined) {
+          const cur = this.approvals.get(orgId, approvalId);
+          if (!cur) throw new AifError('NOT_FOUND', 'approval');
+          if (!safeEqual(cur.bindingHash, expectedBindingHash)) throw new AifError('APPROVAL_MISMATCH', 'the approval does not match the record that was reviewed');
+        }
+        const a = this.approvals.decide(approvalId, approver, decision, reason, this.now());
+        this.adminAudit(orgId, 'approval.decided', { by: userId, approvalId, agentId: a.agentId, decision, reason, tool: a.tool, argsHash: hashOf(a.args) }); return a;
+      });
+    } catch (e) {
+      if (e instanceof AifError && Firewall.DECISION_REFUSALS.has(e.code)) {
+        try { this.backend.tx(() => this.adminAudit(orgId, 'approval.decision_refused', { by: userId, approvalId, decision, code: e.code, bound: expectedBindingHash !== undefined })); } catch { /* best-effort: the refusal stands */ }
+      }
+      throw e;
+    }
+  }
+  private static readonly DECISION_REFUSALS = new Set(['NOT_FOUND', 'INVALID_STATE', 'SEPARATION_OF_DUTIES', 'APPROVAL_MISMATCH']);
+  revokeApproval(userId: string, orgId: string, approvalId: string): boolean {
+    this.guard(userId, orgId, 'approval:decide');
+    return this.backend.tx(() => { const ok = this.approvals.revoke(orgId, approvalId); this.adminAudit(orgId, 'approval.revoked', { by: userId, approvalId, ok }); return ok; });
+  }
+  queryAudit(userId: string, orgId: string, f?: Parameters<AuditPort['query']>[1]) { this.guard(userId, orgId, 'audit:read'); return this.audit.query(orgId, f); }
+  verifyAudit(userId: string, orgId: string) { this.guard(userId, orgId, 'audit:read'); return this.audit.verify(orgId); }
+  /** Executions whose outcome is UNKNOWN need a human to establish what actually happened downstream. */
+  listExecutions(userId: string, orgId: string, state?: ExecState) { this.guard(userId, orgId, 'execution:read'); return this.executions.list(orgId, state); }
+  resolveExecution(userId: string, orgId: string, executionId: string, outcome: 'SUCCEEDED' | 'FAILED', note: string) {
+    this.guard(userId, orgId, 'execution:resolve');
+    if (typeof note !== 'string' || note.trim().length < 3) throw new AifError('INVALID', 'a reconciliation note (evidence) is required');
+    return this.backend.tx(() => {      // verdict, spend release and audit are ONE unit
+      const e = this.executions.get(executionId);
+      if (!e || e.orgId !== orgId) throw new AifError('NOT_FOUND', 'execution');
+      if (!this.executions.transition(executionId, outcome, ['UNKNOWN'], this.now(), `resolved by ${userId}: ${note.slice(0, 300)}`))
+        throw new AifError('INVALID_STATE', `execution is ${e.state}; only UNKNOWN executions can be resolved`);
+      if (outcome === 'FAILED') this.releaseSpendFor(e);          // confirmed not to have happened: now the reservation may be released
+      this.adminAudit(orgId, 'admin.execution.resolved', { by: userId, executionId, outcome, note, agentId: e.agentId, tool: e.tool });
+      return this.executions.get(executionId)!;
+    });
+  }
+  incidents(userId: string, orgId: string): Incident[] { this.guard(userId, orgId, 'incident:read'); return this.backend.incidents.list(orgId); }
+
+  /** Policy simulator: evaluates a hypothetical action. Never executes, never mutates counters, policies, approvals or audit. */
+  async simulate(userId: string, orgId: string, h: { agentId: string; tool: string; args: Record<string, unknown>; tainted?: boolean; injectionSuspected?: boolean }, alternateRules?: unknown) {
+    this.guard(userId, orgId, 'simulate');
+    const agent = this.ownedAgent(orgId, h.agentId);
+    const now = this.now();
+    const session: SessionRecord = { id: 'simulation', orgId, agentId: agent.id, userId: 'simulated-user', instruction: '(simulation)', tainted: !!h.tainted, injectionSuspected: !!h.injectionSuspected, taintSources: [], createdAt: now, expiresAt: now + 1000 };
+    const pol = this.policies.current(orgId);
+    const run = async (rules: PolicyRule[]) => {
+      const i = await this.inspect({ agent, session, tool: h.tool, args: h.args, idempotencyKey: 'simulation', rules, policyVersion: pol.version });
+      const impact = i.spec ? await assessImpact(i.spec, h.args, i.amount, this.adapters.get(i.spec.adapter)) : undefined;
+      return { decision: i.decision, risk: i.risk, riskFactors: i.riskFactors, matchedRules: i.matchedRules, reasons: i.reasons, findings: i.findings, impact };
+    };
+    const current = await run(pol.rules);
+    const alternate = alternateRules === undefined ? undefined : await run(validateRules(alternateRules));
+    return { current, alternate, note: 'Simulation only: nothing was executed and no state was modified.' };
+  }
+
+  /** Transparent agent scorecard: fixed rules over audit evidence (see Scorecard.components for each rule and its evidence). */
+  scorecard(userId: string, orgId: string, agentId: string, windowMs = 7 * 86_400_000) {
+    this.guard(userId, orgId, 'audit:read');
+    return computeScorecard(this.audit.query(orgId), this.ownedAgent(orgId, agentId), this.now(), windowMs);
+  }
+  /** Intent Provenance Graph for one session, built from this organization's audit chain only. */
+  provenance(userId: string, orgId: string, sessionId: string) {
+    this.guard(userId, orgId, 'audit:read');
+    return buildGraph(this.audit.query(orgId), sessionId);
+  }
+
+  /* ======================= Batch 3: methods the HTTP API is built on (additive; every one is RBAC-guarded or agent-authenticated here) ======================= */
+
+  private static correlation = new AsyncLocalStorage<string>();
+  /** Runs `fn` so that every audit entry it writes (and the outcome it returns) carries `correlationId`. Used by the HTTP layer: one id per request. */
+  static withCorrelation<T>(correlationId: string, fn: () => T): T { return Firewall.correlation.run(correlationId, fn); }
+  private cid(): string { return Firewall.correlation.getStore() ?? randomId('cor'); }
+  /** The firewall's clock (tests inject one). */
+  time(): number { return this.now(); }
+  /** The engine's RBAC check, exposed so the HTTP router can refuse a route BEFORE parsing its body. Same rule, same audit entry on denial. */
+  authorizeAdmin(userId: string, orgId: string, perm: Permission) { return this.guard(userId, orgId, perm); }
+  /** Appends to an org's audit chain on behalf of the authentication layer (login, logout, token and credential changes). */
+  recordAuthEvent(orgId: string, type: string, data: Record<string, unknown>): void { this.audit.append(orgId, type, this.cid(), data, this.now()); }
+
+  /**
+   * True when the backend cannot prove the database is current (restored / copied / unanchored / anchor problem) or the check
+   * itself fails. Every credential check refuses in that state: a stale copy must never re-validate tokens or keys that were
+   * revoked after it was taken (reads are not blocked by the rollback guard, so this check is explicit).
+   */
+  restoreBlocked(): boolean { try { return !!this.backend.restoreState?.().blocked; } catch { return true; } }
+  private assertCurrent(): void { if (this.restoreBlocked()) throw new AifError('UNAVAILABLE', 'database freshness cannot be established; restore recovery required'); }
+  /** Agent API key -> agent, or UNAUTHENTICATED (uniform for missing / malformed / unknown / revoked). Suspended agents authenticate but cannot act. */
+  private agentFor(apiKey: unknown): AgentRecord {
+    this.assertCurrent();
+    const a = typeof apiKey === 'string' ? this.registry.authenticate(apiKey) : null;
+    if (!a) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
+    return a;
+  }
+  /** Authenticates an agent key for the HTTP edge (rate limiting per credential). Returns null on any failure. */
+  agentIdentity(apiKey: unknown): { agentId: string; orgId: string } | null {
+    this.assertCurrent();                                  // UNAVAILABLE (503), never "authenticated", on a database awaiting recovery
+    try { const a = this.agentFor(apiKey); return { agentId: a.id, orgId: a.orgId }; } catch { return null; }
+  }
+
+  /** The owner application opens an agent session for the AUTHENTICATED user (userId never comes from the request body). */
+  openSessionAs(userId: string, orgId: string, p: { agentId: string; instruction: string; scopeTools?: string[] }): SessionRecord {
+    this.guard(userId, orgId, 'session:open');
+    this.ownedAgent(orgId, p.agentId);
+    return this.openSession({ orgId, agentId: p.agentId, userId, instruction: p.instruction, scopeTools: p.scopeTools });
+  }
+  ingestAs(userId: string, orgId: string, sessionId: string, c: { source: string; trust: Trust; text: string }): InjectionReport {
+    this.guard(userId, orgId, 'session:open');
+    return this.ingestContent(orgId, sessionId, c);
+  }
+  /** An agent reporting content it consumed: always recorded as UNTRUSTED_EXTERNAL (it can only add taint, never vouch for content). */
+  agentIngest(apiKey: unknown, sessionId: string, c: { source: string; text: string }): InjectionReport {
+    const a = this.agentFor(apiKey);
+    const s = this.registry.sessions.get(sessionId);
+    if (!s || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');
+    return this.ingestContent(a.orgId, sessionId, { source: `agent-reported:${c.source}`.slice(0, 200), trust: 'UNTRUSTED_EXTERNAL', text: c.text });
+  }
+
+  /**
+   * execute() for a caller holding BOTH the execution token and the agent key it was issued to: a stolen token alone is
+   * not enough. Everything else (signature, expiry, replay, revocation, exact args, audience) is execute()'s own check.
+   */
+  async executeAs(apiKey: unknown, execToken: string, args: Record<string, unknown>): Promise<Outcome> {
+    const correlationId = this.cid();
+    const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
+    let agent: AgentRecord;
+    try { agent = this.agentFor(apiKey); } catch {
+      this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'UNAUTHENTICATED', keyFingerprint: sha256(String(apiKey)).slice(0, 12) }, this.now());
+      return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
+    }
+    const claims = verifySigned<ExecClaims>(execToken, this.key);
+    if (claims && claims.v === 1 && (claims.agent !== agent.id || claims.org !== agent.orgId)) {
+      this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'TOKEN_AGENT_MISMATCH', detail: 'execution token presented by an agent it was not issued to' }, this.now());
+      return this.deny(correlationId, 'TOKEN_AGENT_MISMATCH', 'Execution token was not issued to this agent', 'high');
+    }
+    return this.execute(execToken, args, correlationId);
+  }
+  /** Execution id and expiry of a token THIS firewall signed (so a client can query the outcome later instead of retrying). */
+  tokenInfo(execToken: string): { executionId: string; expiresAt: number } | undefined {
+    const c = verifySigned<ExecClaims>(execToken, this.key); return c && c.v === 1 ? { executionId: c.jti, expiresAt: c.exp } : undefined;
+  }
+  private static agentView(e: ExecutionRecord) {
+    return { executionId: e.id, state: e.state, tool: e.tool, idempotencyKey: e.idemKey, approvalId: e.approvalId, authorizedAt: e.authorizedAt, expiresAt: e.expiresAt, startedAt: e.startedAt, finishedAt: e.finishedAt,
+      note: e.state === 'UNKNOWN' ? 'Outcome unknown: the operation may or may not have happened. Do NOT retry; an administrator must reconcile it.' : undefined };
+  }
+  /** An agent asks about ITS OWN execution, by execution id or by idempotency key. Another agent's record is NOT_FOUND. */
+  agentExecutionStatus(apiKey: unknown, q: { executionId?: string; idempotencyKey?: string }) {
+    const a = this.agentFor(apiKey);
+    const e = q.executionId !== undefined ? this.executions.get(q.executionId)
+      : this.executions.list(a.orgId).filter((x) => x.agentId === a.id && x.idemKey === q.idempotencyKey).sort((x, y) => y.authorizedAt - x.authorizedAt)[0];
+    if (!e || e.orgId !== a.orgId || e.agentId !== a.id) throw new AifError('NOT_FOUND', 'execution');
+    return Firewall.agentView(e);
+  }
+  /** An agent asks whether ITS OWN approval request was decided (status only). */
+  agentApprovalStatus(apiKey: unknown, approvalId: string) {
+    const a = this.agentFor(apiKey);
+    const ap = this.approvals.get(a.orgId, approvalId);
+    if (!ap || ap.agentId !== a.id) throw new AifError('NOT_FOUND', 'approval');
+    return { approvalId: ap.id, status: ap.status, tool: ap.tool, expiresAt: ap.expiresAt, decidedAt: ap.decidedAt };
+  }
+
+  /** Approval data for humans: the exact operation and parameters, risk, reasons, impact. Internal dedupe key and signature are not exposed. */
+  private static approvalView(a: Approval) {
+    return { id: a.id, status: a.status, agentId: a.agentId, sessionId: a.sessionId, requestedBy: a.requestedBy, tool: a.tool, args: a.args, policyVersion: a.policyVersion,
+      bindingHash: a.bindingHash, createdAt: a.createdAt, expiresAt: a.expiresAt, decidedBy: a.decidedBy, decidedAt: a.decidedAt, reason: a.reason, summary: a.summary };
+  }
+  listApprovals(userId: string, orgId: string, status?: Approval['status']) { this.guard(userId, orgId, 'approval:decide'); return this.approvals.list(orgId, status).map(Firewall.approvalView); }
+  getApproval(userId: string, orgId: string, approvalId: string) {
+    this.guard(userId, orgId, 'approval:decide');
+    const a = this.approvals.get(orgId, approvalId); if (!a) throw new AifError('NOT_FOUND', 'approval');
+    return Firewall.approvalView(a);
+  }
+  decideApprovalView(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string) { return Firewall.approvalView(this.decideApproval(userId, orgId, approvalId, decision, reason, expectedBindingHash)); }
+  getExecution(userId: string, orgId: string, executionId: string): ExecutionRecord {
+    this.guard(userId, orgId, 'execution:read');
+    const e = this.executions.get(executionId); if (!e || e.orgId !== orgId) throw new AifError('NOT_FOUND', 'execution');
+    return e;
+  }
+  exportAudit(userId: string, orgId: string): string { this.guard(userId, orgId, 'audit:read'); return this.audit.exportJsonl(orgId); }
+  currentPolicy(userId: string, orgId: string) { this.guard(userId, orgId, 'policy:read'); return this.policies.current(orgId); }
+  policyHistory(userId: string, orgId: string) { this.guard(userId, orgId, 'policy:read'); return this.policies.history(orgId); }
+  verifyPolicy(userId: string, orgId: string) { this.guard(userId, orgId, 'policy:read'); return { ok: this.policies.verify(orgId) }; }
+  /** Agent status for administrators. The key hash is never returned. */
+  agentInfo(userId: string, orgId: string, agentId: string) {
+    this.guard(userId, orgId, 'agent:suspend');
+    const a = this.ownedAgent(orgId, agentId);
+    return { id: a.id, name: a.name, status: a.status, epoch: a.epoch, grants: a.grants, limits: a.limits, environment: a.environment, keyIssuedAt: a.keyIssuedAt };
+  }
+  /** Service status for an authenticated administrator: backend kind, freshness, adapters. No paths, keys or internals. */
+  serviceStatus(userId: string, orgId: string) {
+    this.guard(userId, orgId, 'audit:read');
+    let fresh: { blocked: boolean; status: string } = { blocked: false, status: 'FRESH' };
+    try { const r = this.backend.restoreState?.(); if (r) fresh = { blocked: r.blocked, status: r.status }; } catch { fresh = { blocked: true, status: 'UNKNOWN' }; }
+    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode } };
+  }
+  /** Unauthenticated liveness: true only when enforcement could run (backend reachable and provably current). */
+  healthy(): boolean {
+    try { if (this.backend.restoreState?.().blocked) return false; this.registry.orgs.has('_health'); return !this.backend.readOnly; } catch { return false; }
+  }
+
+  /* ======================= Batch 7.3: read-only monitoring views (additive) =======================
+   * Each method checks the SAME engine permission as the existing route for that data, reads the organization's own
+   * records only (orgId comes from the authenticated administrator), and returns aggregates / pages computed by the
+   * pure functions in monitor.ts. None of them writes anything (no audit entry on success, no lazy expiry, no cache).
+   */
+  monitorAgents(userId: string, orgId: string, q: { status?: string; limit?: number; cursor?: string }) {
+    this.guard(userId, orgId, 'agent:suspend');
+    return { ...Mon.agentPage(this.registry.listAgents(orgId), q), asOf: this.now() };
+  }
+  monitorDecisions(userId: string, orgId: string, q: Mon.RangeQuery) {
+    this.guard(userId, orgId, 'audit:read');
+    const now = this.now(); const r = Mon.resolveRange(q, now);
+    const head = this.audit.head(orgId);
+    return Mon.decisionStats(this.audit.query(orgId, { from: r.from, to: r.to }), r, head ? head.seq : null, now);
+  }
+  monitorFinance(userId: string, orgId: string, q: { days?: number }) {
+    this.guard(userId, orgId, 'execution:read');
+    const now = this.now(); const days = q.days ?? 7; const today = Math.floor(now / Mon.DAY);
+    const spend = this.registry.listAgents(orgId).map((a) => ({ agentId: a.id,
+      days: Array.from({ length: days }, (_, i) => { const day = today - (days - 1 - i); return { day, start: day * Mon.DAY, counted: this.containment.spentToday(a.id, day * Mon.DAY) }; }) }));
+    return Mon.financeSummary(this.executions.list(orgId), spend, now);
+  }
+  monitorApprovals(userId: string, orgId: string, q: { status?: string; limit?: number; cursor?: string }) {
+    this.guard(userId, orgId, 'approval:decide');
+    const now = this.now(); const all = this.approvals.list(orgId);
+    const rows = all.filter((a) => !q.status || Mon.effectiveStatus(a, now) === q.status);
+    const p = Mon.pageNewestFirst(rows, (a) => ({ ts: a.createdAt, id: a.id }), q);
+    return { ...p, items: p.items.map((a) => ({ ...Firewall.approvalView(a), effectiveStatus: Mon.effectiveStatus(a, now), recordedExposure: Mon.recordedExposure(a) })),
+      counts: Mon.approvalStats(all, now), asOf: now, order: 'createdAt descending, id descending' };
+  }
+  monitorExecutions(userId: string, orgId: string, q: { state?: ExecState; agentId?: string; hasAmount?: boolean; limit?: number; cursor?: string }) {
+    this.guard(userId, orgId, 'execution:read');
+    const all = this.executions.list(orgId);
+    const rows = all.filter((e) => (!q.state || e.state === q.state) && (!q.agentId || e.agentId === q.agentId) && (q.hasAmount === undefined || (typeof e.amount === 'number') === q.hasAmount));
+    return { ...Mon.pageNewestFirst(rows, (e) => ({ ts: e.authorizedAt, id: e.id }), q), counts: Mon.executionCounts(all), asOf: this.now(), order: 'authorizedAt descending, id descending',
+      retention: { finishedRetainedMs: Mon.LEDGER_FINISHED_RETENTION_MS } };
+  }
+  monitorIncidents(userId: string, orgId: string, q: { severity?: string; status?: string; agentId?: string; limit?: number; cursor?: string }) {
+    this.guard(userId, orgId, 'incident:read');
+    const all = this.backend.incidents.list(orgId);
+    const rows = all.filter((i) => (!q.severity || i.severity === q.severity) && (!q.status || i.status === q.status) && (!q.agentId || i.agentId === q.agentId));
+    return { ...Mon.pageNewestFirst(rows, (i) => ({ ts: i.createdAt, id: i.id }), q), counts: Mon.incidentStats(all), asOf: this.now(), order: 'createdAt descending, id descending' };
+  }
+  monitorAudit(userId: string, orgId: string, q: { type?: string; agentId?: string; tool?: string; decision?: string; from?: number; to?: number; limit?: number; cursor?: string; approvalId?: string }) {
+    this.guard(userId, orgId, 'audit:read');
+    const { limit, cursor, approvalId, ...f } = q; const head = this.audit.head(orgId);
+    // Batch 7.4: optional filter on the approval an entry names (approval.requested / decided / decision_refused / revoked, decision and execution entries)
+    const rows = approvalId === undefined ? this.audit.query(orgId, f) : this.audit.query(orgId, f).filter((e) => (e.data as Record<string, unknown> | undefined)?.approvalId === approvalId);
+    return { ...Mon.pageAudit(rows, { limit, cursor }), headSeq: head ? head.seq : null, asOf: this.now(), order: 'seq descending' };
+  }
+
+  /* ======================= internals ======================= */
+
+  private async inspect(p: {
+    agent: AgentRecord; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
+    idempotencyKey?: string; approvalId?: string; rules: PolicyRule[]; policyVersion: number;
+  }): Promise<Inspection> {
+    const now = this.now(); const { agent, session } = p;
+    // snapshot what the decision is based on; claim() re-verifies it atomically at commit
+    const epoch0 = agent.epoch, taint0 = session ? session.taintSources.length : 0, inj0 = !!session?.injectionSuspected;
+    const org = this.registry.orgs.get(agent.orgId)!;
+    const findings: Finding[] = []; const reasons: string[] = [];
+    let decision = 'ALLOW' as Decision;
+    const tighten = (d: Decision, code: string, detail: string, severity: Severity = 'medium') => {
+      findings.push({ code, severity, detail }); reasons.push(detail);
+      if (RANK[d] > RANK[decision]) decision = d;
+    };
+    const argsHash = hashOf(p.args);
+    let spec: ToolSpec | undefined;
+    const done = (extra: Partial<Inspection> = {}): Inspection => ({
+      decision, risk: 'HIGH', riskScore: -1, riskFactors: ['not classified: rejected before risk assessment'], reasons, findings,
+      matchedRules: [], agent, session, spec, argsHash, policyVersion: p.policyVersion, agentEpoch: epoch0, taintCount: taint0, injection: inj0, ...extra,
+    });
+
+    if (org.suspended) { tighten('BLOCK', 'ORG_SUSPENDED', 'Organization-wide kill switch is active'); return done(); }
+    if (agent.status !== 'active') { tighten('BLOCK', 'AGENT_' + agent.status.toUpperCase(), `Agent is ${agent.status}`); return done(); }
+    if (!session || session.orgId !== agent.orgId || session.agentId !== agent.id) { tighten('BLOCK', 'SESSION_INVALID', 'Session does not exist or is not bound to this agent and organization', 'high'); return done(); }
+    if (session.expiresAt <= now) { tighten('BLOCK', 'SESSION_EXPIRED', 'Session has expired'); return done(); }
+    spec = this.registry.tool(agent.orgId, p.tool);
+    if (!spec) { tighten('BLOCK', 'UNKNOWN_TOOL', `Tool '${String(p.tool).slice(0, 60)}' is not a registered protected tool (default deny)`, 'high'); return done(); }
+    if (!agent.grants[p.tool]) { tighten('BLOCK', 'NO_GRANT', `Agent holds no permission for '${p.tool}'`, 'high'); return done(); }
+    if (session.scopeTools && !session.scopeTools.includes(p.tool)) { tighten('BLOCK', 'OUTSIDE_OWNER_SCOPE', `The owner's session did not authorize '${p.tool}'`, 'high'); return done(); }
+    const argErr = validateArgs(spec, p.args);
+    if (argErr) { tighten('BLOCK', 'INVALID_ARGS', `Invalid arguments: ${argErr}`); return done(); }
+
+    const grant = agent.grants[p.tool];
+    const amount = spec.amountField ? (p.args[spec.amountField] as number) : undefined;
+    const resource = spec.resourceField ? String(p.args[spec.resourceField]) : undefined;
+    for (const f of spec.urlFields ?? []) {
+      if (p.args[f] === undefined) continue;
+      const chk = isSafeUrl(String(p.args[f]));
+      if (!chk.ok) tighten('BLOCK', 'SSRF_BLOCKED', `Unsafe URL in '${f}': ${chk.reason}`, 'high');
+    }
+    const dest = spec.destinationField ? String(p.args[spec.destinationField] ?? '') : '';
+    const trusted = (dom: string) => !!dom && org.trustedDomains.some((d) => dom === d || dom.endsWith('.' + d));
+    const domains = spec.destinationField ? destinationDomains(dest) : [];
+    // B4-F2: external if ANY recipient is outside the trusted domains (previously only the text after the LAST '@' was looked at)
+    const destinationExternal = !!spec.destinationField && domains.some((dom) => !trusted(dom));
+    const destDomain = domains.find((dom) => !trusted(dom)) ?? domains[0] ?? '';
+    let scanTarget: Record<string, unknown> = p.args;
+    if (spec.destinationField) { const { [spec.destinationField]: _omit, ...rest } = p.args; scanTarget = rest; }
+    const dlp = scanValue(scanTarget);
+    const outbound = spec.kind === 'disclose' || spec.kind === 'network' || spec.kind === 'export';
+    const tainted = session.tainted, injectionSuspected = session.injectionSuspected;
+
+    if (amount !== undefined && grant.maxAmount !== undefined && amount > grant.maxAmount)
+      tighten('BLOCK', 'AMOUNT_CAP', `Amount ${amount} exceeds this agent's hard cap of ${grant.maxAmount} for '${p.tool}'`, 'high');
+    const sig = p.tool + ':' + argsHash;
+    if (this.containment.rateExceeded(agent.id, now, agent.limits.perMinute ?? this.o.rateLimitPerMinute)) tighten('BLOCK', 'RATE_LIMITED', 'Agent exceeded its per-minute request limit', 'medium');
+    if (this.containment.loopDetected(agent.id, sig, now)) tighten('BLOCK', 'LOOP_DETECTED', 'Identical action repeated beyond the loop threshold; execution authority will be suspended', 'critical');
+    if (spec.requiresIdempotencyKey) {
+      if (!p.idempotencyKey) tighten('BLOCK', 'MISSING_IDEMPOTENCY_KEY', `'${p.tool}' requires an idempotency key`, 'medium');
+      else {
+        const prior = this.containment.idemLookup(agent.orgId, agent.id, p.idempotencyKey);
+        if (prior) tighten('BLOCK', prior === argsHash ? 'DUPLICATE_OPERATION' : 'IDEMPOTENCY_KEY_REUSE', 'This operation (or its idempotency key) was already authorized; duplicate financial operation prevented', 'medium');
+      }
+    }
+    if (spec.kind !== 'read') {
+      const b = this.executions.blocking(agent.orgId, agent.id, p.tool, argsHash);
+      if (b) tighten('BLOCK', b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE',
+        b.state === 'UNKNOWN' ? 'An identical operation has an unresolved outcome (timeout or ambiguous failure); a timeout is NOT proof it was cancelled. An administrator must reconcile it before it can be retried'
+          : 'An identical operation is already authorized or executing; wait for its outcome instead of retrying', 'medium');
+    }
+    if (amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + amount > agent.limits.dailySpend)
+      tighten('BLOCK', 'DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
+    if (outbound && dlp.hasSecrets) tighten('BLOCK', 'DLP_SECRETS', 'Outbound payload contains credentials or secrets', 'high');
+    if (injectionSuspected && spec.kind !== 'read') tighten('BLOCK', 'INJECTION_SUSPECTED', 'This session consumed content that looks like a prompt injection; state-changing and outbound actions are refused', 'high');
+
+    const facts = { destinationDomain: destDomain || undefined, tool: p.tool, kind: spec.kind, agent: agent.id, user: session.userId, env: agent.environment, resource, amount, sensitivity: spec.sensitivity, tainted, injectionSuspected, destinationExternal, hasPii: dlp.hasPii, hasSecrets: dlp.hasSecrets, args: p.args };
+    const pr = evaluatePolicy(p.rules, facts, org.defaults[spec.kind]);
+    if (pr.effect !== 'ALLOW') tighten(pr.effect, 'POLICY', pr.reason, pr.effect === 'BLOCK' ? 'high' : 'low');
+    else reasons.push(pr.reason);
+
+    const rk = assessRisk({ kind: spec.kind, sensitivity: spec.sensitivity, amount, tainted, injectionSuspected, hasPii: dlp.hasPii, hasSecrets: dlp.hasSecrets, destinationExternal });
+    const mapped = org.riskMapping[rk.level];
+    if (mapped !== 'ALLOW') tighten(mapped, 'RISK_' + rk.level, `Risk ${rk.level} (score ${rk.score}) maps to ${mapped}` + (rk.level === 'CRITICAL' ? '; no emergency workflow is configured' : ''), 'low');
+
+    if (decision === 'ALLOW' && this.o.intentJudge) {
+      const j = await this.o.intentJudge({ instruction: session.instruction, tool: p.tool, args: p.args });
+      if (!j.consistent) tighten('REQUIRE_APPROVAL', 'INTENT_MISMATCH', `Semantic check: ${j.reason}`, 'medium');
+    }
+
+    let approval: Approval | undefined;
+    if (decision === 'REQUIRE_APPROVAL' && p.approvalId) {
+      const v = this.approvals.validate(agent.orgId, p.approvalId, { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion }, now);
+      if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
+      else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
+    }
+    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts });
+  }
+
+  private rejectOversize(agent: AgentRecord, req: ProtectedRequest, policyVersion: number): Inspection {
+    return { decision: 'BLOCK', risk: 'HIGH', riskScore: -1, riskFactors: ['not classified'], reasons: ['Request exceeds the maximum size'], findings: [{ code: 'REQUEST_TOO_LARGE', severity: 'medium', detail: 'Request exceeds the maximum size' }], matchedRules: [], agent, session: this.registry.sessions.get(req.sessionId), argsHash: 'oversize', policyVersion, agentEpoch: agent.epoch, taintCount: 0, injection: false };
+  }
+
+  private async commit(req: ProtectedRequest, insp: Inspection, correlationId: string): Promise<Outcome & { execToken?: string }> {
+    const { agent, session, spec } = insp; const orgId = agent.orgId;
+    // 1. everything asynchronous happens BEFORE the commit step...
+    let impact: ImpactReport | undefined;
+    if (spec && session && (insp.decision === 'REQUIRE_APPROVAL' || insp.approval))
+      impact = await assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter));
+    // 2. ...so that the commit itself (claims + state changes + audit) is ONE synchronous step with no await inside.
+    const r = this.backend.tx(() => this.commitSync(req, insp, correlationId, impact));
+    // 3. notification is best-effort and honest: its result is recorded, never assumed.
+    if (r.notify) {
+      let n = { delivered: false, detail: 'notifier error' };
+      try { n = await this.notifier.notify(r.notify); } catch { /* recorded as undelivered */ }
+      this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: r.notify.id, tool: r.notify.tool, notifier: this.notifier.name, notifierMode: this.notifier.mode, delivered: n.delivered, detail: n.detail, expiresAt: r.notify.expiresAt, impact: r.notify.summary.impact }, this.now());
+    }
+    return { decision: insp.decision, status: r.status, correlationId, risk: insp.risk, reasons: insp.reasons, findings: insp.findings, approvalId: r.approvalId, execToken: r.execToken,
+      explanation: explain({ decision: insp.decision, agent: agent.name, tool: req.tool, risk: insp.risk, reasons: insp.reasons, findings: insp.findings }) };
+  }
+
+  /**
+   * The ONE place where an authorization is committed. It contains no `await`, so no other request can run between
+   * any of its checks and any of its mutations. All checks come first; the approval compare-and-set is the first
+   * mutation, and everything after it cannot fail. Either the whole claim succeeds or NOTHING changes.
+   * (Single-process guarantee. A shared store must implement this same check-then-mutate unit as one transaction.)
+   */
+  private claim(r: { insp: Inspection; spec: ToolSpec; session: SessionRecord; idemKey?: string; correlationId: string; now: number }):
+    { ok: true; execId: string } | { ok: false; code: string; detail: string; severity: Severity } {
+    const { insp, spec, session, now } = r; const agent = insp.agent; const orgId = agent.orgId;
+    const fail = (code: string, detail: string, severity: Severity = 'medium') => ({ ok: false as const, code, detail, severity });
+    const fresh = this.registry.agents.get(agent.id); const org = this.registry.orgs.get(orgId);
+    if (!fresh || fresh.status !== 'active' || fresh.epoch !== insp.agentEpoch || !org || org.suspended)
+      return fail('AGENT_CHANGED', 'Agent or organization state changed while the request was being evaluated; denied', 'high');
+    const s = this.registry.sessions.get(session.id);
+    if (!s || s.taintSources.length !== insp.taintCount || s.injectionSuspected !== insp.injection)
+      return fail('SESSION_STATE_CHANGED', 'Session provenance changed while the request was being evaluated; resubmit to be re-evaluated');
+    if (spec.kind !== 'read') {
+      const b = this.executions.blocking(orgId, agent.id, spec.name, insp.argsHash);
+      if (b) return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE', b.state === 'UNKNOWN'
+        ? 'An identical operation has an unresolved outcome; an administrator must reconcile it first'
+        : 'An identical operation is already authorized or executing; wait for its outcome instead of retrying');
+    }
+    if (r.idemKey) {
+      const prior = this.containment.idemLookup(orgId, agent.id, r.idemKey);
+      if (prior !== undefined) return fail(prior === insp.argsHash ? 'DUPLICATE_OPERATION' : 'IDEMPOTENCY_KEY_REUSE', 'This operation (or its idempotency key) was already authorized; duplicate prevented');
+    }
+    if (insp.amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + insp.amount > agent.limits.dailySpend)
+      return fail('DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
+    if (insp.approval && !this.approvals.consume(insp.approval.id, orgId))              // compare-and-set: the first (and only failable) mutation
+      return fail('APPROVAL_REUSED', 'approval was already used', 'high');
+    // ---- from here on nothing can fail ----
+    const execId = randomId('jti');
+    if (r.idemKey) this.containment.idemRecord(orgId, agent.id, r.idemKey, insp.argsHash);
+    // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a
+    // failure impossible; if the invariant is ever violated we throw, and the transaction rolls EVERYTHING back (approval included).
+    if (insp.amount !== undefined && !this.containment.reserve(agent.id, insp.amount, now, agent.limits.dailySpend)) throw new Error('spend reservation invariant violated');
+    this.executions.open({ id: execId, orgId, agentId: agent.id, sessionId: session.id, tool: spec.name, argsHash: insp.argsHash, sideEffecting: spec.kind !== 'read', amount: insp.amount, idemKey: r.idemKey, approvalId: insp.approval?.id, correlationId: r.correlationId, authorizedAt: now, expiresAt: now + this.o.execTokenTtlMs });
+    return { ok: true, execId };
+  }
+
+  private commitSync(req: ProtectedRequest, insp: Inspection, correlationId: string, impact: ImpactReport | undefined): { execToken?: string; approvalId?: string; status: Outcome['status']; notify?: Approval } {
+    const now = this.now(); const { agent, session, spec } = insp; const orgId = agent.orgId;
+    this.containment.recordCall(agent.id, req.tool + ':' + insp.argsHash, now);
+    let execToken: string | undefined; let approvalId: string | undefined = insp.approval?.id;
+    let status: Outcome['status']; let notify: Approval | undefined; let execId: string | undefined;
+
+    if (insp.decision === 'ALLOW' && spec && session) {
+      const cl = this.claim({ insp, spec, session, idemKey: spec.requiresIdempotencyKey ? req.idempotencyKey : undefined, correlationId, now });
+      if (cl.ok) execId = cl.execId;
+      else {   // lost a race (or state changed): NOTHING was claimed, so downgrade and fall through
+        insp.findings.push({ code: cl.code, severity: cl.severity, detail: cl.detail }); insp.reasons.push(cl.detail);
+        insp.decision = cl.code === 'APPROVAL_REUSED' ? 'REQUIRE_APPROVAL' : 'BLOCK';
+        insp.approval = undefined; approvalId = undefined;
+      }
+    }
+    if (insp.decision === 'ALLOW' && spec && session && execId) {
+      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs };
+      execToken = sign(claims, this.key); status = 'AUTHORIZED';
+    } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
+      const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);
+      approvalId = a.id; status = 'PENDING_APPROVAL'; notify = a;
+    } else status = 'DENIED';
+
+    const top = insp.findings.reduce<Finding | undefined>((m, f) => (!m || SEV[f.severity] > SEV[m.severity] ? f : m), undefined);
+    if (top && SEV[top.severity] >= SEV.high) {
+      this.raiseIncident(orgId, top.code, top.severity, agent.id, session?.id, correlationId, top.detail);
+      const n = this.containment.recordViolation(agent.id, now);
+      const fresh = this.registry.agents.get(agent.id);
+      if (fresh && fresh.status === 'active' && n >= this.o.breakerThreshold)
+        this.raiseIncident(orgId, 'CIRCUIT_BREAKER', 'critical', agent.id, session?.id, correlationId, `${n} security violations within the breaker window`);
+    }
+
+    const bev = { tool: req.tool, amount: insp.amount, destination: insp.facts?.destinationDomain as string | undefined };
+    if (spec) {
+      for (const an of this.baselines.check(agent.id, bev, now)) {
+        this.audit.append(orgId, 'anomaly.detected', correlationId, { agentId: agent.id, tool: req.tool, code: an.code, severity: an.severity, detail: an.detail, evidence: an.evidence, note: 'alert only; did not alter the authorization decision' }, now);
+        if (SEV[an.severity] >= SEV.medium) this.raiseIncident(orgId, 'ANOMALY_' + an.code, an.severity, agent.id, session?.id, correlationId, an.detail);
+      }
+    }
+    this.baselines.observe(agent.id, bev, insp.decision === 'ALLOW' ? 'allowed' : insp.decision === 'BLOCK' ? 'blocked' : 'other', now);
+    this.audit.append(orgId, 'decision', correlationId, {
+      agentId: agent.id, userId: session?.userId, sessionId: session?.id, tool: req.tool, resource: insp.resource, args: insp.argsHash === 'oversize' ? '[omitted: oversize request]' : req.args, argsHash: insp.argsHash,
+      provenance: { instructionHash: session ? hashOf(session.instruction) : undefined, tainted: session?.tainted, taintSources: session?.taintSources, injectionSuspected: session?.injectionSuspected, influence: 'inferred (session-level taint, not observed causation)' },
+      policyVersion: insp.policyVersion, matchedRules: insp.matchedRules, risk: insp.risk, riskScore: insp.riskScore, riskFactors: insp.riskFactors,
+      decision: insp.decision, reasons: insp.reasons, findings: insp.findings, approvalId, status,
+    }, now);
+    return { execToken, approvalId, status, notify };
+  }
+
+  private raiseIncident(orgId: string, code: string, severity: Severity, agentId: string | undefined, sessionId: string | undefined, correlationId: string, summary: string): Incident {
+    const inc: Incident = { id: randomId('inc', 6), orgId, category: CATEGORY[code] ?? 'Abnormal agent behavior', severity, agentId, sessionId, correlationId, summary, containment: [], status: 'OPEN', createdAt: this.now() };
+    const agent = agentId ? this.registry.agents.get(agentId) : undefined;
+    if (agent && agent.status === 'active' && this.o.autoSuspendSeverities.includes(severity)) {
+      this.suspendInternal(agent);
+      inc.containment.push('agent suspended', 'execution tokens invalidated', 'pending approvals cancelled'); inc.status = 'CONTAINED';
+    }
+    this.backend.incidents.add(inc);
+    this.audit.append(orgId, 'incident.raised', correlationId, { incidentId: inc.id, category: inc.category, severity, agentId, summary, containment: inc.containment }, this.now());
+    return inc;
+  }
+  private suspendInternal(agent: AgentRecord): void { this.registry.setAgentStatus(agent.id, 'suspended', true); this.approvals.revokeOpen(agent.orgId, agent.id); }
+
+  /**
+   * Fail closed BEFORE anything else (and before any write) when the backend cannot prove the database is current
+   * (restored/copied older database, missing/corrupt anchor, unanchored history). Nothing can be audited in that state:
+   * the database refuses writes until recovery; the refusal is returned to the caller.
+   */
+  private restoreBlock(correlationId: string, tool?: unknown): Outcome | undefined {
+    let r: { blocked: boolean; status: string; detail: string } | undefined;
+    try { r = this.backend.restoreState?.(); } catch (e) { r = { blocked: true, status: 'UNKNOWN', detail: String((e as Error)?.message) }; }
+    if (!r?.blocked) return undefined;
+    return { ...this.deny(correlationId, 'RESTORE_RECOVERY_REQUIRED', `Database freshness cannot be established (${r.status}): ${r.detail}. Enforcement is refused until an operator completes restore recovery.`, 'critical', String(tool ?? 'unknown')), status: 'FAILED_CLOSED' };
+  }
+  private deny(correlationId: string, code: string, detail: string, severity: Severity = 'high', tool = 'unknown', risk: Risk = 'HIGH'): Outcome {
+    const f: Finding = { code, severity, detail };
+    return { decision: 'BLOCK', status: 'DENIED', correlationId, risk, reasons: [detail], findings: [f], explanation: explain({ decision: 'BLOCK', agent: 'unknown', tool, risk, reasons: [detail], findings: [f] }) };
+  }
+  private failClosed(correlationId: string, req: ProtectedRequest, e: unknown, orgId?: string): Outcome & { execToken?: undefined } {
+    try { this.audit.append(orgId ?? '_unauthenticated', 'fail_closed', correlationId, { tool: String(req?.tool), error: String((e as Error)?.message) }, this.now()); } catch { /* audit unavailable: still deny */ }
+    return { ...this.deny(correlationId, 'FAIL_CLOSED', 'Internal error while enforcing policy; request denied (fail closed)', 'high', String(req?.tool)), status: 'FAILED_CLOSED' };
+  }
+}

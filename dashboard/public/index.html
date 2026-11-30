@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIF Command Center</title>
+<meta name="description" content="Agentic Intent Firewall — Command Center (visual preview, demo data).">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z' fill='%2336d6e7'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./styles.css">
+<style>.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg-0);z-index:200}
+.boot .spin{width:34px;height:34px;border-radius:50%;border:3px solid #1a2440;border-top-color:#36d6e7;animation:bsp .8s linear infinite}@keyframes bsp{to{transform:rotate(360deg)}}</style>
+</head>
+<body>
+<div class="boot" id="boot"><div class="spin"></div></div>
+<noscript><div style="padding:40px;color:#aebad6;font-family:sans-serif">The AIF Command Center requires JavaScript to render its interactive views.</div></noscript>
+<script src="./boot.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

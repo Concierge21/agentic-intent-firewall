@@ -1,0 +1,22 @@
+
+ "backend": "memory",
+ "agent known": false,
+ "session taint kept": false,
+ "approval kept": "GONE",
+ "audit entries": "1 (was 22)",
+ "ledger records": "0 (was 3)",
+ "spent today": 0,
+ "duplicate payment retry (same key)": "DENIED UNAUTHENTICATED",
+ "used token replayed": "DENIED TOKEN_UNKNOWN"
+
+
+ "backend": "sqlite",
+ "agent known": true,
+ "session taint kept": true,
+ "approval kept": "APPROVED",
+ "audit entries": "25 (was 22)",
+ "ledger records": "3 (was 3)",
+ "spent today": 60,
+ "duplicate payment retry (same key)": "DENIED DUPLICATE_OPERATION",
+ "used token replayed": "DENIED TOKEN_REPLAYED"
+

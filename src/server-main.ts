@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+/**
+ * Runs the AIF HTTP API on the SQLite backend.
+ *   AIF_DB_PATH            database file (required)
+ *   AIF_ANCHOR_DIR         rollback-anchor directory, outside the database directory (required)
+ *   AIF_SIGNING_KEY_FILE   signing key file, mode 0600 (preferred) - or AIF_SIGNING_KEY
+ *   AIF_HTTP_HOST          default 127.0.0.1 (loopback: put a TLS-terminating reverse proxy in front; see HANDOFF)
+ *   AIF_HTTP_PORT          default 8787
+ *   AIF_TRUST_PROXY        comma-separated proxy peer addresses whose X-Forwarded-For is used (default: none)
+ *   AIF_CORS_ORIGINS       comma-separated exact origins (default: none)
+ *   AIF_HSTS=1             send Strict-Transport-Security (only if every client reaches the API over HTTPS)
+ *   AIF_DB_SYNC            FULL (default) | NORMAL
+ * No adapter is registered by this program: every tool reports INTEGRATION_UNAVAILABLE until an embedding application
+ * registers real adapters (Batch 5). It never simulates a successful external action.
+ */
+import path from 'node:path';
+import { loadSigningKey } from './config.ts';
+import { Firewall } from './gateway.ts';
+import { openSqliteBackend } from './sqlite/index.ts';
+import { AdminAuth, PasswordHasher, createApi } from './http/index.ts';
+
+const env = process.env;
+const need = (k: string) => { const v = env[k]; if (!v) { console.error(`error: set ${k}`); process.exit(1); } return v; };
+const dbPath = need('AIF_DB_PATH'); const anchorDir = path.resolve(need('AIF_ANCHOR_DIR'));
+if (path.dirname(path.resolve(dbPath)) === anchorDir) { console.error('error: AIF_ANCHOR_DIR must not be the database directory'); process.exit(1); }
+let key: string; let backend: ReturnType<typeof openSqliteBackend>;
+try {
+  key = loadSigningKey();
+  backend = openSqliteBackend({ path: dbPath, key, anchorDir, synchronous: env.AIF_DB_SYNC === 'NORMAL' ? 'NORMAL' : 'FULL' });   // refuses a database that cannot be proven current
+} catch (e) {
+  // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
+  console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
+}
+const fw = new Firewall({ signingKey: key, backend });
+const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
+const auth = new AdminAuth(fw, key, { hasher });
+const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
+const api = createApi({ fw, auth, trustProxy: list(env.AIF_TRUST_PROXY), corsOrigins: list(env.AIF_CORS_ORIGINS), hsts: env.AIF_HSTS === '1',
+  log: (e) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n') });
+const host = env.AIF_HTTP_HOST ?? '127.0.0.1'; const port = Number(env.AIF_HTTP_PORT ?? 8787);
+const addr = await api.listen(port, host);
+process.stderr.write(JSON.stringify({ event: 'listening', host: addr.address, port: addr.port, tls: false, note: 'terminate TLS at a reverse proxy' }) + '\n');
+let stopping = false;
+for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => {
+  if (stopping) return; stopping = true;
+  process.stderr.write(JSON.stringify({ event: 'shutdown', signal: sig }) + '\n');
+  api.close({ drainMs: 30_000 }).then(() => process.exit(0), () => process.exit(1));
+});
