@@ -20,7 +20,7 @@ for (const [name, mk] of both) {
   test(`[B4-F4][${name}] a late provider success that contradicts an administrator's FAILED reconciliation is never discarded: audited, incident raised, the spend counted again`, async () => {
     const w = mk({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 40 } });
     let finish!: (v: unknown) => void; const late = new Promise((r) => (finish = r));
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => late } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => late } as any);
     const s = w.session();
     assert.equal((await w.refund(s.id, 80, 'late-1')).executionState, 'UNKNOWN');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-1')!.id;
@@ -41,7 +41,7 @@ for (const [name, mk] of both) {
   test(`[${name}] a late success after a SUCCEEDED reconciliation is recorded as confirmation and changes no money`, async () => {
     const w = mk({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 40 } });
     let finish!: (v: unknown) => void; const late = new Promise((r) => (finish = r));
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => late } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => late } as any);
     const s = w.session(); await w.refund(s.id, 30, 'late-s');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-s')!.id;
     w.fw.resolveExecution(w.A.admin, 'orgA', id, 'SUCCEEDED', 'provider dashboard shows the refund');
@@ -53,7 +53,7 @@ for (const [name, mk] of both) {
   test(`[${name}] an uncontested late success settles UNKNOWN as SUCCEEDED (positive evidence), keeps the spend and is audited once`, async () => {
     const w = mk({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 40 } });
     let finish!: (v: unknown) => void; const late = new Promise((r) => (finish = r));
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => late } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => late } as any);
     const s = w.session(); assert.equal((await w.refund(s.id, 25, 'late-u')).executionState, 'UNKNOWN');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-u')!.id;
     finish({ refunded: 25 }); await tick();
@@ -74,9 +74,9 @@ for (const [name, mk] of both) {
 
   test(`[${name}] failures DURING the external call (timeout, connection reset, invalid reply) keep UNKNOWN, the reservation and the idempotency key, and block identical retries`, async () => {
     for (const [label, adapter] of [
-      ['timeout', { name: 'pay', mode: 'live', validateResult: () => true, execute: () => new Promise(() => {}) }],
-      ['reset', { name: 'pay', mode: 'live', validateResult: () => true, execute: async () => { throw new Error('ECONNRESET'); } }],
-      ['invalid', { name: 'pay', mode: 'live', validateResult: () => false, execute: async () => ({ weird: true }) }],
+      ['timeout', { name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => new Promise(() => {}) }],
+      ['reset', { name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async () => { throw new Error('ECONNRESET'); } }],
+      ['invalid', { name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => false, execute: async () => ({ weird: true }) }],
     ] as const) {
       const w = mk({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 40 } }); const s = w.session();
       w.fw.registerAdapter(adapter as any);
@@ -92,7 +92,7 @@ for (const [name, mk] of both) {
 
   test(`[${name}] the reconciliation itself is atomic: if releasing the reservation fails, the verdict is not recorded either`, async () => {
     const w = mk({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 40 } });
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
     const s = w.session(); await w.refund(s.id, 50, 'atom-1');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'atom-1')!.id;
     const spend = w.fw.backend.spend as any; const orig = spend.release;
@@ -142,7 +142,7 @@ test('provider guarantees vs AIF guarantees (mock provider with a durable ledger
   for (const mode of ['A-durable-idempotency', 'B-no-idempotency'] as const) {
     const w = world({ limits: { dailySpend: 1000 }, fw: { adapterTimeoutMs: 40 } }); const s = w.session();
     let respond = false;
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async (_t: string, a: any) => {
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async (_t: string, a: any) => {
       const businessKey = `refund:customer-${a.customer_id}:order-77`;
       if (mode === 'A-durable-idempotency') { if (!ledgerA.some((x) => x.key === businessKey)) ledgerA.push({ key: businessKey, amount: a.amount }); }
       else ledgerB.push({ amount: a.amount });

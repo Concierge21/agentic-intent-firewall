@@ -92,7 +92,7 @@ export const codesOf = (r: Res) => (r.json?.data?.findings ?? []).map((f: any) =
 export function gatedPay() {
   let release!: () => void; const gate = new Promise<void>((r) => (release = r));
   const calls: unknown[] = [];
-  const a = { name: 'pay', mode: 'live' as const, validateResult: () => true, execute: async (_t: string, args: any) => { calls.push(args); await gate; return { refunded: args.amount }; } };
+  const a = { name: 'pay', mode: 'live' as const, providerClass: 'P2' as const, validateResult: () => true, execute: async (_t: string, args: any) => { calls.push(args); await gate; return { refunded: args.amount }; } };
   return { adapter: a, release: () => release(), calls };
 }
 export { SimulatedAdapter };

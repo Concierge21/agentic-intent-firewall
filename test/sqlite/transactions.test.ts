@@ -55,7 +55,7 @@ test('if recording the outcome fails AFTER the payment ran, the result is withhe
 });
 test('if the database becomes unavailable while the adapter runs, the outcome is withheld, the token is spent, and recovery reports UNKNOWN', async () => {
   const w = fileWorld({ limits: { dailySpend: 100 } }, 50); const s = w.session(); const blocker = new Db({ path: w.path });
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async (_t: string, a: any) => { blocker.exec('BEGIN IMMEDIATE'); return { refunded: a.amount }; } } as any);   // another connection grabs the write lock mid-call
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async (_t: string, a: any) => { blocker.exec('BEGIN IMMEDIATE'); return { refunded: a.amount }; } } as any);   // another connection grabs the write lock mid-call
   const a = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 60 }, idempotencyKey: 'k1' });
   const r = await w.fw.execute(a.execToken!, { customer_id: 7, amount: 60 });
   assert.equal(r.status, 'FAILED_CLOSED'); assert.equal(r.result, undefined);

@@ -16,7 +16,7 @@ try { backend = openSqliteBackend({ path: cfg.path, key: cfg.key, anchorDir: cfg
 catch (e) { process.stdout.write('REFUSED ' + JSON.stringify(String((e as Error).message).slice(0, 200)) + '\n'); process.exit(3); }
 const fw = new Firewall({ signingKey: cfg.key, backend, adapterTimeoutMs: cfg.adapterTimeoutMs ?? 10_000, staleExecutionMs: cfg.staleExecutionMs });
 const pay = {
-  name: 'pay', mode: 'live' as const, validateResult: () => true,
+  name: 'pay', mode: 'live' as const, providerClass: 'P2' as const, validateResult: () => true,
   execute: async (_tool: string, args: any, ctx: any) => {
     fs.appendFileSync(cfg.ledgerFile, JSON.stringify({ pid: process.pid, executionId: ctx.executionId, amount: args.amount }) + '\n');
     if (cfg.payHang) await new Promise(() => {});

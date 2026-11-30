@@ -25,7 +25,7 @@ const reopen = (w: FW, o: Record<string, unknown> = {}, key: string = SECRET) =>
   for (const a of [w.crm, w.mail, w.pay, w.net]) fw.registerAdapter(a);
   return fw;
 };
-const hang = (w: FW) => w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
+const hang = (w: FW) => w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
 
 test('restart: policies, agents, taint, incidents, ledger, approvals, spend, idempotency, replay protection and the audit chain all survive', async () => {
   const w = fileWorld({ limits: { dailySpend: 100 } }); const s = w.session(), s2 = w.session();

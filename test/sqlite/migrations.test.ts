@@ -6,13 +6,14 @@ import { SECRET } from '../helpers.ts';
 import { race, tmpDb } from './mp.ts';
 
 test('migrations: shipped migrations are FROZEN (editing one changes its checksum and fails this test)', () => {
-  assert.deepEqual(MIGRATIONS.map((m) => m.id), [1, 2, 3, 4, 5]);                     // migration 4 added with the owner's authorization (Batch 2.1 closure)
+  assert.deepEqual(MIGRATIONS.map((m) => m.id), [1, 2, 3, 4, 5, 6]);                   // migration 4 added with the owner's authorization (Batch 2.1 closure)
   assert.deepEqual(MIGRATIONS.map(checksum), [          // pinned when these migrations first shipped (Batch 2). Never edit them: add migration 4+.
     '9e7cfa211d547474593abbcd2391ade73b843cef8bb32ae3bb9096bfcd8d9b17',
     '29c81fde8405ef1707a5f79bfac7c25af4739fa3a5eafe6d56a1110ec213cd4b',
     '62e9741a091f9d735f6e82772f02cfbf01b5db0988730faa88b8d06e972de455',
     '5807ded06af8b09f5abd4c7d8a3f047320a1174296dbcdbdb22dfda261000415',   // 4: admin_tokens (pinned when it shipped)
     '117bbf17905b04bebf0bdcb51fb170fddd8b2531de99f116d0aaac8e622df472',   // 5: admin_credentials + auth_throttle (Batch 3, owner-authorized)
+    'b127713629be5a984acafb36e28fe51ef402f8a320179cbce1f3e91373120a56',   // 6: completion session 1 (intent contracts, session usage, execution intent journal), pinned when written
   ]);
 });
 

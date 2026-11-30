@@ -74,7 +74,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
 
   test(`[${backend}] adapter timeout: 504 with executionState UNKNOWN, visible through both status endpoints, identical requests blocked; only an authorized administrator with an evidence note can settle it`, async () => {
     const w = await apiWorld({ backend, fw: { adapterTimeoutMs: 150 } });
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
     try {
       for (const u of ['adminA', 'engineerA', 'auditorA', 'analystA', 'approverA', 'adminB']) await w.login(u);
       const sid = await w.openSession();
@@ -103,7 +103,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
   test(`[${backend}] a late adapter success after the timeout is recorded (UNKNOWN -> SUCCEEDED) and is what the status endpoint reports`, async () => {
     const w = await apiWorld({ backend, fw: { adapterTimeoutMs: 100 } });
     let finish!: () => void; const late = new Promise<void>((r) => (finish = r));
-    w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async (_t: string, a: any) => { await late; return { refunded: a.amount }; } } as any);
+    w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async (_t: string, a: any) => { await late; return { refunded: a.amount }; } } as any);
     try {
       await w.login('adminA'); const sid = await w.openSession();
       const r = await w.agent().post('/v1/agent/submit', refund(15, 'late-1', sid)); assert.equal(r.status, 504);

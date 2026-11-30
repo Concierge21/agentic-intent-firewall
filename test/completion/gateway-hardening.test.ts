@@ -27,7 +27,8 @@ test('P-8: a token re-signed with the key for a different tool/args is refused a
 
 test('P-1 / P-4: tool output without a trusted label taints the session; a later write needs a human', async () => {
   const w = world(); const s = w.session();
-  const read = await w.call(s.id, 'get_customer', { id: 7 });              // get_customer has NO outputTrust label
+  w.fw.registerTool(w.A.admin, 'orgA', { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' } });   // NO outputTrust label
+  const read = await w.call(s.id, 'get_customer', { id: 7 });
   assert.equal(read.status, 'EXECUTED');
   const wr = await w.call(s.id, 'bulk_update', { ids: [1, 2] });
   assert.equal(wr.status, 'PENDING_APPROVAL'); assert.ok(codes(wr).includes('TAINTED_STATE_CHANGE'));
@@ -156,8 +157,8 @@ test('EIJ: an UNKNOWN outcome is never re-dispatched; the stable idempotency key
   const w = world({ fw: { adapterTimeoutMs: 30 } });
   const keys: string[] = [];
   w.pay.handlers.issue_refund = () => new Promise(() => {});              // never answers: outcome UNKNOWN
-  const orig = w.pay.execute.bind(w.pay);
-  w.pay.execute = (t, a, ctx) => { keys.push(String(ctx.stableIdempotencyKey)); return orig(t, a, ctx); };
+  const orig = (w.pay as any).execute.bind(w.pay);
+  (w.pay as any).execute = (t: string, a: Record<string, unknown>, ctx: any) => { keys.push(String(ctx.stableIdempotencyKey)); return orig(t, a, ctx); };
   const s = w.session();
   const r = await w.refund(s.id, 9, 'k-u1', { requestId: 'req-unknown-1' });
   assert.equal(r.executionState, 'UNKNOWN');

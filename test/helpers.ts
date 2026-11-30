@@ -6,13 +6,13 @@ export const SECRET = 'test-signing-key-0123456789abcdef';
 export const fakeSecret = () => 'sk_live_' + 'Ab12'.repeat(6);          // built at runtime: never a literal secret in the repo
 
 export const TOOLS: ToolSpec[] = [
-  { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' } },
+  { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
-  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount' },
-  { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, sensitivity: 'restricted' },
-  { name: 'delete_user', kind: 'destructive', adapter: 'crm', params: { user_id: 'number' }, sensitivity: 'confidential', resourceField: 'user_id' },
-  { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to' },
-  { name: 'bulk_update', kind: 'write', adapter: 'crm', params: { ids: 'array' }, countField: 'ids' },
+  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, sensitivity: 'restricted', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'delete_user', kind: 'destructive', adapter: 'crm', params: { user_id: 'number' }, sensitivity: 'confidential', resourceField: 'user_id', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'bulk_update', kind: 'write', adapter: 'crm', params: { ids: 'array' }, countField: 'ids', outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
 

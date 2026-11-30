@@ -10,7 +10,7 @@ const states = (w: ReturnType<typeof world>) => w.fw.listExecutions(w.A.auditor,
 /** an adapter that records what it was given and takes `delay` ms; `outcome` decides how it ends */
 const adapter = (w: ReturnType<typeof world>, delay: number, outcome: 'ok' | 'fail' | 'hang' = 'ok') => {
   const ctxs: any[] = []; let completed = 0;
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true,
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true,
     execute: (_t: string, a: any, ctx: any) => { ctxs.push(ctx); if (outcome === 'hang') return new Promise(() => {}); return sleep(delay).then(() => { if (outcome === 'fail') throw new Error('late failure'); completed++; return { refunded: a.amount }; }); } } as any);
   return { ctxs, completed: () => completed };
 };
@@ -54,7 +54,7 @@ test('a late FAILURE is not evidence: the execution stays UNKNOWN', async () => 
 test('UNKNOWN only blocks the IDENTICAL operation; a different one may proceed while spend allows', async () => {
   const w = world({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 30 } }); const s = w.session(); adapter(w, 0, 'hang');
   await w.refund(s.id, 40, 'a');
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async (_t: string, a: any) => ({ refunded: a.amount }) } as any);
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async (_t: string, a: any) => ({ refunded: a.amount }) } as any);
   const r = await w.call(s.id, 'issue_refund', { customer_id: 8, amount: 40 }, { idempotencyKey: 'b' });
   assert.equal(r.status, 'EXECUTED'); assert.equal(spent(w), 80);
 });
@@ -81,11 +81,11 @@ test('administrators reconcile UNKNOWN with evidence: FAILED releases spend and 
 
 test('only AdapterRejected (or a read) PROVES nothing happened; any other failure of a side-effecting tool is UNKNOWN', async () => {
   const w = world({ limits: { dailySpend: 100 } }); const s = w.session();
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async () => { throw new AdapterRejected('invalid account'); } } as any);
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async () => { throw new AdapterRejected('invalid account'); } } as any);
   const a = await w.refund(s.id, 60, 'a'); assert.equal(a.executionState, 'FAILED'); assert.equal(spent(w), 0);                  // proven: released
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => true, execute: async () => { throw new Error('connection reset'); } } as any);
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async () => { throw new Error('connection reset'); } } as any);
   const b = await w.refund(s.id, 60, 'b'); assert.equal(b.executionState, 'UNKNOWN'); assert.equal(spent(w), 60);                // ambiguous: kept
-  w.fw.registerAdapter({ name: 'pay', mode: 'live', validateResult: () => false, execute: async () => ({ weird: true }) } as any);
+  w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => false, execute: async () => ({ weird: true }) } as any);
   const c = await w.call(s.id, 'issue_refund', { customer_id: 9, amount: 10 }, { idempotencyKey: 'c' });
   assert.equal(c.executionState, 'UNKNOWN');                                                                                       // it replied, we cannot interpret it: not "failed"
   w.crm.handlers.get_customer = () => { throw new Error('boom'); };
