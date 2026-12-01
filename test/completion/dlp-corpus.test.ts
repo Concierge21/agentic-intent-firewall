@@ -84,13 +84,16 @@ test('benign corpus: ordinary business data in internal writes is not flagged (f
   assert.ok(flagged.length <= 1, `false positives: ${flagged.join(', ')}`);
 });
 
-test('documented limitation (pinned): a value split across two fields is not reassembled by DLP', () => {
-  // This test PINS a known miss so a future fix is noticed; it is not a pass of the requirement.
+test('Session 3: the previously pinned limitation is fixed: a value split across two fields is reassembled and needs approval', () => {
+  // Session 2 PINNED this as a known miss ("so a future fix is noticed"). Session 3 implemented cross-field detection
+  // (src/dlp.ts splitScan); the assertion is now the requirement itself. Remaining split-value limits are measured in
+  // test/session3/dlp-split-corpus.test.ts.
   const w = world();
   return (async () => {
     const s = w.session();
     const r = await w.call(s.id, 'bulk_update', { ids: [SSN.slice(0, 6), SSN.slice(6)] });
-    assert.equal(r.status, 'EXECUTED', 'LIMITATION: split values are not detected');
+    assert.equal(r.status, 'PENDING_APPROVAL', 'a split SSN in an internal write must not execute automatically');
+    assert.ok(r.findings.some((f) => f.code === 'DLP_PII_WRITE'));
   })();
 });
 

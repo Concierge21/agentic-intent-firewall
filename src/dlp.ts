@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { textViews } from './normalize.ts';
+import { normalizeText, textViews } from './normalize.ts';
 
 interface Pattern { type: string; re: RegExp; validate?: (m: string) => boolean }
 function ibanOk(m: string): boolean {
@@ -45,6 +45,66 @@ function matchTypes(s: string): Record<string, number> {
   for (const p of PATTERNS) for (const m of s.matchAll(p.re)) { if (p.validate && !p.validate(m[0])) continue; c[p.type] = (c[p.type] ?? 0) + 1; }
   return c;
 }
+/* ---------------- Session 3 (criteria 7, 8): values split across fields ----------------
+ * Leaves (strings and integers) are taken in serialized order (depth-first, insertion order, nested objects and arrays
+ * included). Every run of 2..SPLIT_WINDOW adjacent SHORT leaves is joined with each separator in SPLIT_SEPARATORS and
+ * normalized; a sensitive type that appears in a joined view but in none of its fragments is a split finding, and every
+ * fragment of the run is marked for redaction. Bounded: at most SPLIT_MAX_LEAVES leaves are analysed; beyond that the
+ * payload is reported as SPLIT_SCAN_INCOMPLETE (treated as sensitive: fail closed rather than pass unseen).
+ * NOT detected (documented): fragments reordered or interleaved with other leaves, more than SPLIT_WINDOW fragments, other
+ * separators, fragments longer than SPLIT_MAX_FRAGMENT, values reassembled by arithmetic or by the recipient's own logic. */
+export const SPLIT_WINDOW = 4, SPLIT_MAX_FRAGMENT = 48, SPLIT_MAX_LEAVES = 5000;
+const SPLIT_SEPARATORS = ['', ' ', '-', '.'];
+type Leaf = { text: string; idx: number };
+function leavesOf(v: unknown): { leaves: Leaf[]; total: number } {
+  const leaves: Leaf[] = []; let total = 0;
+  const walk = (x: unknown, d: number) => {
+    if (d > 16) return;
+    // STRING leaves only: joining integer fields produced ~30-100% false positives on benign numeric data (tables, measurements)
+    // in the Session 3 benign corpus. Integer-split values are a documented limitation (and cannot carry leading zeros).
+    if (typeof x === 'string') { const idx = total++; if (leaves.length < SPLIT_MAX_LEAVES) leaves.push({ text: x, idx }); return; }
+    if (Array.isArray(x)) { for (const y of x) walk(y, d + 1); return; }
+    if (x && typeof x === 'object') for (const y of Object.values(x)) walk(y, d + 1);
+  };
+  walk(v, 0); return { leaves, total };
+}
+const CARD_PREFIX = /^(?:3[47]|4|5[1-5]|6(?:011|5)|2(?:2[2-9][1-9]|[3-6]\d\d|7[01]\d|720))/;
+function splitTypes(s: string): Record<string, number> {
+  const c = matchTypes(s);
+  if (c.CREDIT_CARD) {    // joined digits are cheap to produce by accident: require a real card prefix (excludes e.g. runs of years)
+    const ok = [...s.matchAll(/\b(?:\d[ -]?){13,19}\b/g)].some((m) => luhn(m[0]) && CARD_PREFIX.test(m[0].replace(/\D/g, '')));
+    if (!ok) delete c.CREDIT_CARD;
+  }
+  return c;
+}
+export interface SplitScan { types: Record<string, number>; leafIdx: Map<number, string>; incomplete: boolean }
+export function splitScan(v: unknown): SplitScan {
+  const { leaves, total } = leavesOf(v); const types: Record<string, number> = {}; const leafIdx = new Map<number, string>();
+  const own = leaves.map((l) => (l.text.length <= SPLIT_MAX_FRAGMENT ? Object.keys(splitTypes(normalizeText(l.text))).concat(Object.keys(matchTypes(l.text))) : null));
+  for (let i = 0; i < leaves.length; i++) {
+    if (own[i] === null) continue;
+    for (let w = 2; w <= SPLIT_WINDOW && i + w <= leaves.length; w++) {
+      const run = leaves.slice(i, i + w); if (own.slice(i, i + w).some((o) => o === null)) break;
+      const fragTypes = new Set(own.slice(i, i + w).flat() as string[]);
+      for (const sep of SPLIT_SEPARATORS) {
+        const has = (r: Leaf[]) => (r.length < 2 ? false : !!splitTypes(normalizeText(r.map((l) => l.text).join(sep)))[t0]);
+        let t0 = '';
+        const joined = normalizeText(run.map((l) => l.text).join(sep));
+        for (const t of Object.keys(splitTypes(joined))) {
+          if (fragTypes.has(t)) continue;
+          t0 = t; if (has(run.slice(1)) || has(run.slice(0, -1))) continue;   // only MINIMAL runs: never mark a bystander field
+          const key = 'SPLIT_' + t;
+          if (!run.every((l) => leafIdx.has(l.idx))) types[key] = (types[key] ?? 0) + 1;
+          for (const l of run) if (!leafIdx.has(l.idx)) leafIdx.set(l.idx, key);
+        }
+      }
+    }
+  }
+  const incomplete = total > SPLIT_MAX_LEAVES;
+  if (incomplete) types.SPLIT_SCAN_INCOMPLETE = 1;
+  return { types, leafIdx, incomplete };
+}
+
 export function scanValue(v: unknown): DlpScan {
   const counts: Record<string, number> = {}; const encodedTypes = new Set<string>();
   for (const s of strings(v)) {
@@ -54,7 +114,10 @@ export function scanValue(v: unknown): DlpScan {
       for (const t of Object.keys(matchTypes(view.text))) if (!direct[t]) { encodedTypes.add(t); counts[t] = (counts[t] ?? 0) + 1; }
     }
   }
-  const types = Object.keys(counts);
+  // Session 3: values split across fields (a split secret is a secret; a split card number is PII; incomplete = sensitive)
+  const sp = splitScan(v);
+  for (const [t, n] of Object.entries(sp.types)) { counts[t] = (counts[t] ?? 0) + n; encodedTypes.add(t); }
+  const types = Object.keys(counts).map((t) => t.replace(/^SPLIT_/, ''));
   return { counts, hasSecrets: types.some((t) => SECRET_TYPES.has(t)), hasPii: types.some((t) => !SECRET_TYPES.has(t)), encoded: encodedTypes.size > 0, encodedTypes: [...encodedTypes] };
 }
 export function maskText(t: string): string {
@@ -81,8 +144,15 @@ export interface Redaction { value: unknown; counts: Record<string, number>; red
 export function redactValue(v: unknown, depth = 0): Redaction {
   const counts: Record<string, number> = {}; let redacted = 0;
   const bump = (t: string) => { counts[t] = (counts[t] ?? 0) + 1; redacted++; };
+  // Session 3: fragments of a value split across fields are redacted in place (same leaf order as splitScan)
+  const sp = depth === 0 ? splitScan(v) : { leafIdx: new Map<number, string>(), incomplete: false, types: {} };
+  let leaf = 0;
   const walk = (x: unknown, d: number, key?: string): unknown => {
     if (d > 16) { bump('DEPTH'); return '[REDACTED:DEPTH]'; }
+    if (typeof x === 'string') {
+      const split = sp.leafIdx.get(leaf++);
+      if (split) { bump(split); return `[REDACTED:${split}]`; }
+    }
     if (key !== undefined && SENSITIVE_KEY.test(key) && x !== null && x !== undefined && typeof x !== 'object') { bump('KEY'); return '[REDACTED:KEY]'; }
     if (typeof x === 'string') {
       const direct = matchTypes(x);
