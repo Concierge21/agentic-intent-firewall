@@ -172,7 +172,7 @@ export function redactValue(v: unknown, depth = 0): Redaction {
 }
 
 /* ---------- SSRF guard (syntactic; see README limitation on DNS rebinding) ---------- */
-function privateV4(h: string): boolean {
+export function privateV4(h: string): boolean {
   const o = h.split('.').map(Number);
   if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
   const [a, b, c] = o;
@@ -193,7 +193,7 @@ function groups6(h: string): number[] | null {
   return g.length === 8 && g.every((x) => Number.isInteger(x) && x >= 0 && x <= 0xffff) ? g : null;
 }
 /** Private, reserved, or a translation/tunnel form that embeds a private IPv4 address (B4-F1). */
-function privateV6(h: string): boolean {
+export function privateV6(h: string): boolean {
   const g = groups6(h); if (!g) return true;                            // unparseable: refuse
   const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
   if (zero(0, 8) || (zero(0, 7) && g[7] === 1)) return true;           // :: and ::1

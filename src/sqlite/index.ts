@@ -109,7 +109,7 @@ export function verifyDatabase(path: string, key: Buffer | string, opts: { ancho
  * marks interrupted executions UNKNOWN, all in one transaction, and records it in each org's audit chain.
  * An operator must then reconcile downstream systems for the gap period before lifting each kill switch.
  */
-export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs: number; approvalsRevoked: number; pendingExpired: number; executingToUnknown: number; adminTokensRevoked: number } {
+export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs: number; approvalsRevoked: number; pendingExpired: number; executingToUnknown: number; adminTokensRevoked: number; agentKeysRevoked: number } {
   const db = backend.db;
   const run = <T>(fn: () => T): T => (db.guard ? db.recoveryTx(fn, 'restore.lockdown', { at: now }) : db.tx(fn));   // re-anchors THIS file as the authoritative state
   return run(() => {
@@ -123,7 +123,11 @@ export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs
     // after the backup are forgotten too and are NOT undone here: see HANDOFF, restore procedure.)
     const hasTokens = db.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='admin_tokens'") !== undefined;
     const adminTokensRevoked = hasTokens ? db.run("UPDATE admin_tokens SET revoked_at=MAX(?, created_at), revoked_by='system:restore-lockdown' WHERE revoked_at IS NULL", now) : 0;
-    for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked. Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked }, now);
-    return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked };
+    // Session 3 (criterion 6): the copy has also forgotten agent-key rotations and revocations made after it was taken, so a key
+    // that was rotated away (or revoked as compromised) would be accepted again. Every agent key is invalidated (it can never
+    // match again) and every epoch bumped: an administrator must re-issue each agent's key (rotateAgentKey) before it works.
+    const agentKeysRevoked = db.run("UPDATE agents SET key_hash='restore-revoked:' || id, epoch=epoch+1 WHERE key_hash NOT LIKE 'restore-revoked:%'");
+    for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked, every agent key invalidated (re-issue each). Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked }, now);
+    return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked };
   });
 }

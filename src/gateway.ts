@@ -83,6 +83,8 @@ export interface FirewallOptions {
   notifier?: Notifier;
   execTokenTtlMs?: number; approvalTtlMs?: number; sessionTtlMs?: number; adapterTimeoutMs?: number;
   rateLimitPerMinute?: number; loopThreshold?: number; breakerThreshold?: number; breakerWindowMs?: number;
+  /** Session 3 (criteria 10, 12): failed/UNKNOWN executions of side-effecting tools per adapter within breakerWindowMs that open the adapter breaker (default 5). */
+  adapterFailureThreshold?: number;
   autoSuspendSeverities?: Severity[];
   /** Where state lives. Default: in-memory (or the process default set with setDefaultBackend). For durability pass openSqliteBackend(...) from 'src/sqlite/index.ts'. */
   backend?: Backend;
@@ -192,7 +194,7 @@ export class Firewall {
     this.o = {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
-      loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
+      loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, adapterFailureThreshold: opts.adapterFailureThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
       autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
     this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
@@ -226,6 +228,14 @@ export class Firewall {
       // Session 3 (D-S3-1): fail BEFORE anything is claimed if no token could be signed (expired key), so a failure never
       // leaves an orphan claim that blocks the identical retry.
       this.kr.assertCanSign('token');
+      // Session 3 (criterion 5, P-11): delegation is NOT supported. A request that claims to act for another agent or principal
+      // is refused explicitly (never silently ignored, never honoured).
+      const DELEG = ['onBehalfOf', 'actingFor', 'delegatedBy', 'delegation', 'onBehalfOfAgent', 'parentAgent'];
+      const claimed = req && typeof req === 'object' ? DELEG.filter((k) => (req as any)[k] !== undefined) : [];
+      if (claimed.length) {
+        this.audit.append('_unauthenticated', 'request.delegation_refused', correlationId, { fields: claimed, tool: typeof req.tool === 'string' ? req.tool.slice(0, 64) : undefined }, this.now());
+        return this.deny(correlationId, 'DELEGATION_UNSUPPORTED', `Delegation is not supported: requests cannot act on behalf of another agent or principal (field ${claimed.join(', ')})`);
+      }
       this.housekeeping();
       let size = 0;
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
@@ -304,6 +314,13 @@ export class Firewall {
       // The single atomic step that grants the right to call the adapter (PENDING -> EXECUTING). Exactly one caller wins,
       // across processes too. The credential / kill-switch state is re-verified INSIDE the same transaction, so a
       // suspension committed by another process cannot slip in between the check above and the consumption of the token.
+      // Session 3 (criteria 10, 12): adapter breaker. Repeated failed/UNKNOWN executions against one adapter mean it is
+      // misbehaving (possibly half-applying effects): stop dispatching to it until the window passes. Durable counters (shared
+      // by processes on one database). Reserved subject namespace "adapter:<org>" (never an agent id).
+      if (rec.sideEffecting && this.backend.counters.count(`adapter:${org}`, 'sig', `failure:${spec.adapter}`, now - this.o.breakerWindowMs) >= this.o.adapterFailureThreshold) {
+        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'adapter breaker open; nothing was sent')) this.releaseSpendFor(rec); });
+        return refuse('ADAPTER_BREAKER_OPEN', `Integration '${spec.adapter}' failed repeatedly; dispatch is suspended for this window (nothing was sent)`, 'high');
+      }
       const begun = await this.backend.txDurable(() => {   // S3: group commit; the adapter is called only after this is durable
         const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
         if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
@@ -335,6 +352,7 @@ export class Firewall {
         const st: ExecState = definitive ? 'FAILED' : 'UNKNOWN';
         const msg = String(failure.message).slice(0, 200);
         this.backend.tx(() => {      // state change, reservation handling, audit and incident are ONE unit
+          if (rec.sideEffecting) this.backend.counters.record(`adapter:${org}`, 'sig', `failure:${spec.adapter}`, this.now());   // S3: adapter breaker
           this.executions.transition(claims.jti, st, ['EXECUTING'], this.now(), msg);
           if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, st === 'FAILED' ? 'FAILED' : 'UNKNOWN', ['DISPATCHED'], this.now(), msg);
           if (st === 'FAILED') this.releaseSpendFor(rec);                                   // UNKNOWN keeps the reservation
