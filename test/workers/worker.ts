@@ -36,7 +36,7 @@ const brief = (o: any) => ({ status: o.status, decision: o.decision, codes: code
 say('READY'); waitGo();
 let out: any;
 switch (cfg.scenario) {
-  case 'submit': { const o = await fw.submit({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: cfg.tool, args: cfg.args, idempotencyKey: cfg.idempotencyKey, approvalId: cfg.approvalId }); out = brief(o); break; }
+  case 'submit': { const o = await fw.submit({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: cfg.tool, args: cfg.args, idempotencyKey: cfg.idempotencyKey, approvalId: cfg.approvalId, requestId: cfg.requestId ?? (cfg.idempotencyKey ? undefined : `rq-w-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`) }); out = brief(o); break; }
   case 'execute': { out = brief(await fw.execute(cfg.token, cfg.args)); break; }
   case 'decide': { try { const a = fw.decideApproval(cfg.userId, cfg.orgId, cfg.approvalId, 'APPROVED', 'ok'); out = { ok: true, status: a.status }; } catch (e: any) { out = { ok: false, code: e.code }; } break; }
   case 'publish': { try { const v = fw.publishPolicy(cfg.userId, cfg.orgId, cfg.rules, 'worker ' + process.pid); out = { ok: true, version: v.version }; } catch (e: any) { out = { ok: false, error: String(e.message).slice(0, 120) }; } break; }
@@ -44,7 +44,7 @@ switch (cfg.scenario) {
     const t0 = performance.now(); let ok = 0;
     for (let i = 0; i < cfg.n; i++) { const o = await fw.submit({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: 'get_customer', args: { id: cfg.base + i } }); if (o.status === 'EXECUTED') ok++; }
     out = { ok, n: cfg.n, ms: performance.now() - t0 }; break; }
-  case 'authorize-only': { const o = await fw.authorize({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: cfg.tool, args: cfg.args, idempotencyKey: cfg.idempotencyKey }); say('TOKEN ' + o.execToken); if (cfg.die) process.kill(process.pid, 'SIGKILL'); out = brief(o); break; }
+  case 'authorize-only': { const o = await fw.authorize({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: cfg.tool, args: cfg.args, idempotencyKey: cfg.idempotencyKey, requestId: cfg.requestId ?? (cfg.idempotencyKey ? undefined : `rq-w-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`) }); say('TOKEN ' + o.execToken); if (cfg.die) process.kill(process.pid, 'SIGKILL'); out = brief(o); break; }
   case 'refunds': {                                       // a stream of distinct refunds of 1 (for crash-consistency invariants)
     let ok = 0; for (let i = 0; i < cfg.n; i++) { const o = await fw.submit({ apiKey: cfg.apiKey, sessionId: cfg.sessionId, tool: 'issue_refund', args: { customer_id: cfg.base + i, amount: 1 }, idempotencyKey: `${process.pid}-${i}` }); if (o.status === 'EXECUTED') ok++; }
     out = { ok, n: cfg.n }; break; }

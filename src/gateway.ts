@@ -229,7 +229,10 @@ export class Firewall {
       if (typeof rid0 === 'string' && REQUEST_ID_RE.test(rid0) && size <= MAX_REQUEST_BYTES && req.args && typeof req.args === 'object') {
         const j = this.backend.intents.journal.get(agent.orgId, rid0);
         const sess = this.registry.sessions.get(req.sessionId);
-        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active') {
+        const sig = String(req.tool) + ':' + hashOf(req.args);
+        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active'
+            && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
+          this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
           this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
           return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: j.outcome, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };
         }

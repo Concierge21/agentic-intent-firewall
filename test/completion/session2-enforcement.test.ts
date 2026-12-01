@@ -24,7 +24,8 @@ test('state changes without an intent contract are refused; reads are not', asyn
 
 test('state changes without a requestId are refused (HTTP, SDK and direct authorize share the same inspection)', async () => {
   const w = world(); const s = w.session();
-  const r = await w.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 5 }, idempotencyKey: 'x' });
+  // no requestId and no idempotency key (the key, when present, IS the stable identity: 7.4 retry semantics)
+  const r = await w.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'bulk_update', args: { ids: [1] } });
   assert.equal(r.status, 'DENIED'); assert.ok(codes(r).includes('REQUEST_ID_REQUIRED'));
   const a = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 5 }, idempotencyKey: 'y', requestId: 'bad id!' });
   assert.ok(codes(a).includes('INVALID_REQUEST_ID'));

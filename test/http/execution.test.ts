@@ -16,8 +16,10 @@ for (const backend of ['memory', 'sqlite'] as const) {
     try {
       await w.login('adminA'); const sid = await w.openSession();
       const rs = await Promise.all(Array.from({ length: 4 }, () => w.agent().post('/v1/agent/submit', refund(40, 'same-key', sid))));
-      assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED').length, 1, JSON.stringify(rs.map(codesOf))); assert.equal(w.pay.calls.length, 1);
-      assert.ok(rs.filter((r) => r.json.data.status !== 'EXECUTED').every((r) => r.status === 409 && codesOf(r).some((c: string) => ['DUPLICATE_OPERATION', 'IN_FLIGHT_DUPLICATE'].includes(c))), JSON.stringify(rs.map(codesOf)));
+      // Session 2: a retry that arrives after completion returns the stored outcome (REQUEST_REPLAYED, nothing runs); one REAL execution
+      const replayed = (r: any) => (r.json.data.reasons ?? [])[0]?.startsWith?.('REQUEST_REPLAYED');
+      assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED' && !replayed(r)).length, 1, JSON.stringify(rs.map(codesOf))); assert.equal(w.pay.calls.length, 1);
+      assert.ok(rs.filter((r) => !(r.json.data.status === 'EXECUTED' && !replayed(r))).every((r) => replayed(r) || (r.status === 409 && codesOf(r).some((c: string) => ['DUPLICATE_OPERATION', 'IN_FLIGHT_DUPLICATE'].includes(c)))), JSON.stringify(rs.map(codesOf)));
       const st2 = await w.agent().get('/v1/agent/executions?idempotencyKey=same-key'); assert.equal(st2.status, 200); assert.equal(st2.json.data.state, 'SUCCEEDED');
       assert.equal(st2.json.data.executionId, rs.find((r) => r.json.data.status === 'EXECUTED')!.json.data.executionId);
       const conflicting = await w.agent().post('/v1/agent/submit', refund(41, 'same-key', sid)); assert.equal(conflicting.status, 409); assert.ok(codesOf(conflicting).includes('IDEMPOTENCY_KEY_REUSE')); assert.equal(w.pay.calls.length, 1);
@@ -29,8 +31,9 @@ for (const backend of ['memory', 'sqlite'] as const) {
     try {
       await w.login('adminA'); const sid = await w.openSession();
       const rs = await Promise.all(Array.from({ length: 12 }, () => w.agent().post('/v1/agent/submit', refund(40, 'loop-key', sid))));
-      assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED').length, 1); assert.equal(w.pay.calls.length, 1);
-      assert.ok(rs.filter((r) => r.json.data.status !== 'EXECUTED').every((r) => r.status === 409 || r.status === 429 || r.status === 403), JSON.stringify(rs.map((r) => r.status)));
+      const replayed = (r: any) => (r.json.data.reasons ?? [])[0]?.startsWith?.('REQUEST_REPLAYED');      // Session 2: stored-outcome replays execute nothing
+      assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED' && !replayed(r)).length, 1); assert.equal(w.pay.calls.length, 1);
+      assert.ok(rs.filter((r) => !(r.json.data.status === 'EXECUTED' && !replayed(r))).every((r) => replayed(r) || r.status === 409 || r.status === 429 || r.status === 403), JSON.stringify(rs.map((r) => r.status)));
       assert.ok(rs.some((r) => codesOf(r).includes('LOOP_DETECTED')), 'the loop detector fired');
       assert.equal(w.fw.registry.agents.get(w.agentId)!.status, 'suspended', 'critical finding -> automatic suspension');
       assert.equal((await w.agent().get('/v1/agent/executions?idempotencyKey=loop-key')).json.data.state, 'SUCCEEDED', 'a suspended agent can still learn the outcome');

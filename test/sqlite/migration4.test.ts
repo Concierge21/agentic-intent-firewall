@@ -46,7 +46,7 @@ test('the fixture really is a Batch 2.1 database (migrations 1-3, anchored, with
 
 test('fresh install: all four migrations; admin_tokens enforces org scoping, hashes only, expiry, immutable identity, permanent revocation, no deletion', () => {
   const p = tmpDb(); const b = openSqliteBackend({ path: p, key: SECRET, anchorDir: anchorDirTmp() });
-  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7]);
   b.registry.createOrg('orgA', 'A'); b.registry.createOrg('orgB', 'B'); b.registry.addUser('orgA', 'adminA', 'ORG_ADMIN'); b.registry.addUser('orgB', 'adminB', 'ORG_ADMIN');
   const H = (c: string) => c.repeat(64); const g0 = readLineage(b.db)!.gen;
   const ins = (id: string, org: string, user: string, hash: string, created = 100, expires = 200) => b.db.run('INSERT INTO admin_tokens (id, org_id, user_id, token_hash, created_at, expires_at) VALUES (?,?,?,?,?,?)', id, org, user, hash, created, expires);
@@ -77,9 +77,11 @@ test('upgrading a REAL Batch 2.1 database: every existing row is byte-identical,
   const after = dump(p, Object.keys(before.rows));
   assert.deepEqual(after.rows, before.rows, 'no existing record changed');
   assert.deepEqual(after.migrations.slice(0, 3), before.migrations, 'migrations 1-3 untouched (same checksums, same applied_at)');
-  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6]);
-  assert.equal(gen(p), g0 + 3, 'exactly one guarded write per pending migration (4, 5 and completion 6)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 3); assert.equal(a.pending_tx, null);
+  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(gen(p), g0 + 4, 'exactly one guarded write per pending migration (4, 5 and completion 6, 7)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 4); assert.equal(a.pending_tx, null);
   const { fw, pay } = fwOnFixture(b);
+  // Session 2: state changes need an intent contract; an administrator attaches one to the pre-upgrade session first
+  if (!fw.backend.intents.getContract(facts.sessionId)) fw.amendIntentContract('adminA', 'orgA', facts.sessionId, { objective: 'post-upgrade contract for the pre-existing session' }, 0);
   assert.equal(fw.verifyAudit('auditorA', 'orgA').ok, true); assert.equal(fw.policies.verify('orgA'), true); assert.ok(fw.policies.current('orgA').version >= 2);
   assert.equal(fw.containment.spentToday(facts.agentId, facts.clock), 800);
   assert.equal(fw.approvals.get('orgA', facts.consumedApprovalId)!.status, 'CONSUMED'); assert.equal(fw.approvals.get('orgA', facts.pendingApprovalId)!.status, 'PENDING');
@@ -96,7 +98,7 @@ test('SIX processes upgrading the same Batch 2.1 database at the same instant: a
   for (let round = 0; round < 3; round++) {
     const { p, dir } = loadFixture(); const before = dump(p);
     const rs = await stampede(6, { mode: 'backend', path: p, key: SECRET, anchorDir: dir });
-    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6]'), `round ${round}: ${JSON.stringify(rs)}`);
+    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6,7]'), `round ${round}: ${JSON.stringify(rs)}`);
     const after = dump(p, Object.keys(before.rows)); assert.deepEqual(after.rows, before.rows);
     assert.equal(after.migrations.filter((m: any) => Number(m.id) === 4).length, 1);
     const a = anchorRow(dir); assert.equal(Number(a.gen), gen(p)); assert.equal(a.pending_tx, null);
@@ -109,14 +111,14 @@ test('a backup taken BEFORE the upgrade: integrity verifies with allowStale (sch
   fs.copyFileSync(p, v3);                                                                       // the backup: taken while the database was still Batch 2.1 (schema 1-3)
   const live = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); live.close();     // then the live database is upgraded (a guarded write: the backup is now older)
   const strict = verifyDatabase(v3, SECRET, { anchorDir: dir }); assert.equal(strict.ok, false);
-  assert.deepEqual(strict.schema.pending, [4, 5, 6]); assert.equal(strict.freshness.status, 'ROLLBACK');
+  assert.deepEqual(strict.schema.pending, [4, 5, 6, 7]); assert.equal(strict.freshness.status, 'ROLLBACK');
   const lax = verifyDatabase(v3, SECRET, { anchorDir: dir, allowStale: true }); assert.equal(lax.ok, true, JSON.stringify(lax));
   assert.throws(() => openSqliteBackend({ path: v3, key: SECRET, anchorDir: dir, readOnly: true }), /migration 4 not applied/);
   const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
   const rs = spawnSync(process.execPath, ['--no-warnings', cli, 'restore', '--from', v3], { env: { ...process.env, AIF_DB_PATH: p, AIF_SIGNING_KEY: SECRET, AIF_ANCHOR_DIR: dir }, encoding: 'utf8' });
   assert.equal(rs.status, 0, rs.stderr + rs.stdout); const o = JSON.parse(rs.stdout);
   assert.equal(o.freshnessBefore, 'ROLLBACK'); assert.equal(o.freshnessAfter, 'FRESH'); assert.equal(o.lockdown.orgs, 2);
-  const d = new Db({ path: p, readOnly: true }); assert.deepEqual(d.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6]);
+  const d = new Db({ path: p, readOnly: true }); assert.deepEqual(d.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7]);
   assert.equal(d.get<any>("SELECT status FROM approvals WHERE id=?", facts.consumedApprovalId)!.status, 'CONSUMED'); d.close();
   assert.equal(verifyDatabase(p, SECRET, { anchorDir: dir }).ok, true);
   const a = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); const { fw } = fwOnFixture(a);
@@ -133,7 +135,7 @@ test('an older build (migrations 1-3 only) refuses an upgraded database and chan
 test('verification of an older schema: a CURRENT but not-yet-upgraded database is not "current schema" (fails strict, passes allowStale); an EDITED migration fails even with allowStale', () => {
   const { p, dir } = loadFixture();                                                           // not opened by the new build: still schema 1-3, anchor current
   const strict = verifyDatabase(p, SECRET, { anchorDir: dir });
-  assert.equal(strict.freshness.status, 'FRESH'); assert.deepEqual(strict.schema.pending, [4, 5, 6]); assert.equal(strict.ok, false);
+  assert.equal(strict.freshness.status, 'FRESH'); assert.deepEqual(strict.schema.pending, [4, 5, 6, 7]); assert.equal(strict.ok, false);
   assert.equal(verifyDatabase(p, SECRET, { anchorDir: dir, allowStale: true }).ok, true);
   const t = p + '.edited'; fs.copyFileSync(p, t); const d = new Db({ path: t }); d.exec("UPDATE schema_migrations SET checksum='edited' WHERE id=2"); d.close();
   const edited = verifyDatabase(t, SECRET, { anchorDir: dir, allowStale: true });

@@ -39,7 +39,7 @@ test('restart: policies, agents, taint, incidents, ledger, approvals, spend, ide
   assert.ok(inc0 >= 1);
 
   const fw2 = reopen(w);                                                                                   // ---- restart ----
-  const call2 = (sid: string, tool: string, args: any, extra: any = {}) => fw2.submit({ apiKey: w.apiKey, sessionId: sid, tool, args, ...extra });
+  let rq2 = 0; const call2 = (sid: string, tool: string, args: any, extra: any = {}) => fw2.submit({ apiKey: w.apiKey, sessionId: sid, tool, args, requestId: `rq-persist-${++rq2}`, ...extra });
   assert.equal(fw2.policies.current('orgA').version, polV);
   assert.equal(fw2.registry.sessions.get(s.id)!.tainted, true); assert.equal(fw2.registry.sessions.get(s.id)!.injectionSuspected, true);
   assert.equal((await call2(s.id, 'export_customer_database', {})).decision, 'BLOCK');                     // taint survived

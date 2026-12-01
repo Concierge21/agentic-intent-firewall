@@ -159,6 +159,7 @@ test('sqlite: hostile strings in every lookup are inert (parameterized queries):
   const name = "x'); DROP TABLE agents; --";
   w.fw.registerTool(w.A.admin, 'orgA', { name, kind: 'read', adapter: 'crm', params: { id: 'number' } });
   assert.equal(b.registry.tool('orgA', name)!.name, name);
+  b.registry.addUser('orgA', "u'; --", 'SECURITY_ENGINEER');                     // Session 2: a session principal must be a real user; hostile id stored as data
   const sess = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: "u'; --", instruction: "'; DELETE FROM audit; --" });
   assert.equal(b.registry.sessions.get(sess.id)!.userId, "u'; --");
   assert.deepEqual(rows().slice(0, 1), before.slice(0, 1)); assert.ok(rows()[1] >= before[1]);                          // agents intact; audit only ever grew

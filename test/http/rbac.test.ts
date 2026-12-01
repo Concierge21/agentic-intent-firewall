@@ -21,6 +21,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/agents': () => ({ name: 'matrix', grants: { get_customer: {} } }),
   'POST /v1/agents/:agentId/suspend': () => ({ reason: 'matrix' }),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
+  'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix' }, expectedVersion: 1 }),
   'POST /v1/sessions/:sessionId/content': () => ({ source: 'matrix', trust: 'UNTRUSTED_EXTERNAL', text: 'hello' }),
   'POST /v1/policy/simulate': () => ({ agentId: FAKE.agentId, tool: 'get_customer', args: { id: 1 } }),
   'POST /v1/policies': () => ({ rules: [], note: 'matrix' }),
@@ -72,7 +73,11 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/monitor/approvals': 'approval:decide',
   'GET /v1/monitor/executions': 'execution:read',
   'GET /v1/monitor/incidents': 'incident:read',
-  'GET /v1/monitor/audit': 'audit:read'
+  'GET /v1/monitor/audit': 'audit:read',
+  // Session 2: intent contracts and the execution intent journal
+  'GET /v1/sessions/:sessionId/contract': 'session:open',
+  'PUT /v1/sessions/:sessionId/contract': 'session:open',
+  'GET /v1/intents': 'execution:read'
 
 };
 test('every administrator route requires exactly the reviewed engine permission (pinned contract), and self-service routes are exactly the five reviewed ones', async () => {
@@ -83,7 +88,7 @@ test('every administrator route requires exactly the reviewed engine permission 
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'admin' && !(r.access as any).perm).map((r) => `${r.method} ${r.path}`).sort(),
       ['GET /v1/auth/session', 'GET /v1/auth/tokens', 'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/tokens/:tokenId/revoke']);
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'agent').map((r) => `${r.method} ${r.path}`).sort(),
-      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'POST /v1/agent/authorize', 'POST /v1/agent/execute', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
+      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'GET /v1/agent/requests/:requestId', 'POST /v1/agent/authorize', 'POST /v1/agent/execute', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
   } finally { await w.close(); }
 });
 
@@ -94,7 +99,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 40, 'the documented admin route list (HANDOFF 3-C): update both together');
+      assert.equal(adminRoutes.length, 43, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;
