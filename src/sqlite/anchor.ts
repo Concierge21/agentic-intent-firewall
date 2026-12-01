@@ -213,21 +213,8 @@ export class RollbackGuard {
       this.myPending = tx;
     } catch (e) { try { a.exec('ROLLBACK'); } catch { /* not in a transaction */ } throw e; }
   }
-  /**
-   * After COMMIT: confirm the announced generation. Session 3 (criterion 13): deferred by one event-loop turn. prepare() of the
-   * next write already records the committed generation as confirmed (it writes gen = the database's current generation), so
-   * under load the confirmation rides on the next write; when no write follows, this runs on the next turn, and close()
-   * runs it synchronously. The unconfirmed state in between is the one classify() already accepts (pending_file = this file),
-   * exactly as after a crash between COMMIT and confirmation; nothing new is accepted.
-   */
+  /** After COMMIT: confirm the announced generation (best effort: if it fails, the next writer on this file confirms it). */
   finalize(): void {
-    if (!this.myPending || this.finalizeScheduled) return;
-    this.finalizeScheduled = true;
-    setImmediate(() => { this.finalizeScheduled = false; this.finalizeNow(); });
-  }
-  private finalizeScheduled = false;
-  /** Confirms the last committed generation now (best effort: if it fails, the next writer on this file confirms it). */
-  finalizeNow(): void {
     const tx = this.myPending; this.myPending = undefined; if (!tx || !this.anchor) return;
     const a = this.anchor;
     try {
@@ -301,7 +288,7 @@ export class RollbackGuard {
     }
   }
   events(): Array<{ seq: number; at: number; type: string; detail: string }> { try { return this.openAnchor().prepare('SELECT * FROM anchor_events ORDER BY seq').all() as any; } catch { return []; } }
-  /** Confirm any deferred generation before the process lets go of the database. */
-  flush(): void { try { this.finalizeNow(); } catch { /* best effort */ } }
+  /** Kept for the TxGuard interface; confirmation is synchronous (Session 3 tried deferring it: reverted, D-S3-3). */
+  flush(): void { /* nothing deferred */ }
   closeAnchor(): void { this.cached = undefined; try { this.anchor?.close(); } catch { /* ignore */ } this.anchor = undefined; }
 }
