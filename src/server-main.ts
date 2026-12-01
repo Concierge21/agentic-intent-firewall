@@ -17,21 +17,27 @@ import path from 'node:path';
 import { loadSigningKey } from './config.ts';
 import { Firewall } from './gateway.ts';
 import { openSqliteBackend } from './sqlite/index.ts';
+import { Keyring, keyringFromEnv } from './keyring.ts';
 import { AdminAuth, PasswordHasher, createApi } from './http/index.ts';
 
 const env = process.env;
 const need = (k: string) => { const v = env[k]; if (!v) { console.error(`error: set ${k}`); process.exit(1); } return v; };
 const dbPath = need('AIF_DB_PATH'); const anchorDir = path.resolve(need('AIF_ANCHOR_DIR'));
 if (path.dirname(path.resolve(dbPath)) === anchorDir) { console.error('error: AIF_ANCHOR_DIR must not be the database directory'); process.exit(1); }
-let key: string; let backend: ReturnType<typeof openSqliteBackend>;
+let key: string; let backend: ReturnType<typeof openSqliteBackend>; let keyring: Keyring | undefined;
 try {
   key = loadSigningKey();
-  backend = openSqliteBackend({ path: dbPath, key, anchorDir, synchronous: env.AIF_DB_SYNC === 'NORMAL' ? 'NORMAL' : 'FULL' });   // refuses a database that cannot be proven current
+  // Session 3: AIF_KEYRING_DIR selects purpose-separated, rotatable keys (src/keyring.ts). Without it the server runs in the
+  // legacy single-key mode and says so on every start.
+  keyring = keyringFromEnv() ?? undefined;
+  if (!keyring) process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), warn: 'LEGACY_SINGLE_KEY: AIF_KEYRING_DIR is not set; one key signs tokens, audit and checkpoints and cannot be rotated' }) + '\n');
+  else if (keyring.recovery.length) process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), keyringRecovery: keyring.recovery }) + '\n');
+  backend = openSqliteBackend({ path: dbPath, key, keyring, anchorDir, synchronous: env.AIF_DB_SYNC === 'NORMAL' ? 'NORMAL' : 'FULL' });   // refuses a database that cannot be proven current
 } catch (e) {
   // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
-const fw = new Firewall({ signingKey: key, backend });
+const fw = new Firewall({ signingKey: key, keyring, backend });
 const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
 const auth = new AdminAuth(fw, key, { hasher });
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);

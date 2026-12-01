@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256, sign, verifySigned } from './crypto.ts';
+import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256 } from './crypto.ts';
+import { Keyring } from './keyring.ts';
 import { UnconfiguredNotifier } from './approvals.ts';
 import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
@@ -76,6 +77,8 @@ const CATEGORY: Record<string, string> = {
 export type { Incident } from './types.ts';
 export interface FirewallOptions {
   signingKey: Buffer | string;
+  /** Session 3: purpose-separated, rotatable keys for tokens, audit and checkpoints (src/keyring.ts). Without it: legacy single-key mode. Pass the SAME keyring to the backend. */
+  keyring?: Keyring;
   now?: () => number;
   notifier?: Notifier;
   execTokenTtlMs?: number; approvalTtlMs?: number; sessionTtlMs?: number; adapterTimeoutMs?: number;
@@ -174,14 +177,17 @@ export class Firewall {
   private adapters = new Map<string, Adapter>();
   private staleMs?: number;
   private key: Buffer | string;
+  /** Session 3: token, audit and checkpoint keys (legacy single-key mode when no keyring is configured). */
+  readonly kr: Keyring;
   private now: () => number;
   private attested = new Map<string, { cls: ProviderClass; evidenceRef: string }>();
-  private o: Required<Omit<FirewallOptions, 'signingKey' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs'>> & Pick<FirewallOptions, 'intentJudge'>;
+  private o: Required<Omit<FirewallOptions, 'signingKey' | 'keyring' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs'>> & Pick<FirewallOptions, 'intentJudge'>;
   private notifier: Notifier;
 
   constructor(opts: FirewallOptions) {
     validateSigningKey(opts.signingKey);                    // ONE rule for library and CLI (src/keys.ts): >= 32 chars/bytes, no placeholders
     this.key = opts.signingKey; this.now = opts.now ?? Date.now;
+    this.kr = opts.keyring ?? Keyring.legacy(opts.signingKey);
     this.notifier = opts.notifier ?? new UnconfiguredNotifier();
     this.o = {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
@@ -189,7 +195,7 @@ export class Firewall {
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
       autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
-    this.backend = opts.backend ?? resolveBackend(opts.signingKey);
+    this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
     this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
     this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
     this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend, this.backend.counters);
@@ -217,6 +223,9 @@ export class Firewall {
     const correlationId = this.cid();
     const blocked = this.restoreBlock(correlationId, req?.tool); if (blocked) return blocked;
     try {
+      // Session 3 (D-S3-1): fail BEFORE anything is claimed if no token could be signed (expired key), so a failure never
+      // leaves an orphan claim that blocks the identical retry.
+      this.kr.assertCanSign('token');
       this.housekeeping();
       let size = 0;
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
@@ -251,10 +260,11 @@ export class Firewall {
   /** Verifies the execution token (signature, expiry, replay, revocation, exact args) then calls the adapter. */
   async execute(execToken: string, args: Record<string, unknown>, correlationId = this.cid()): Promise<Outcome> {
     const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
-    const claims = verifySigned<ExecClaims>(execToken, this.key);
+    const vt = this.kr.verifyToken<ExecClaims>(execToken); const claims = vt.ok ? vt.claims : null;
     if (!claims || claims.v !== 1) {
-      this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'TOKEN_INVALID' }, this.now());
-      return this.deny(correlationId, 'TOKEN_INVALID', 'Execution token is invalid');
+      const why = vt.ok ? 'unsupported token version' : vt.reason;   // e.g. TOKEN_KEY_REVOKED, TOKEN_UNKNOWN_KEY (never key material)
+      this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'TOKEN_INVALID', why }, this.now());
+      return this.deny(correlationId, 'TOKEN_INVALID', `Execution token is invalid (${why})`);
     }
     const org = claims.org; const now = this.now();
     const refuse = (code: string, detail: string, sev: Severity = 'high'): Outcome => {
@@ -674,7 +684,7 @@ export class Firewall {
     const h = this.audit.head(orgId);
     if (!h) throw new AifError('NOT_FOUND', 'audit log is empty');
     const body = { v: 1, orgId, seq: h.seq, hash: h.hash, at: this.now() };
-    const cp = { orgId, seq: h.seq, hash: h.hash, at: body.at, sig: hmacHex(this.key, 'aif-audit-checkpoint:' + canonical(body)) };
+    const cp = { orgId, seq: h.seq, hash: h.hash, at: body.at, sig: this.kr.signCheckpoint(canonical(body)).sig };
     this.audit.append(orgId, 'audit.checkpoint', this.cid(), { by: userId, seq: h.seq, hash: h.hash }, this.now());
     return cp;
   }
@@ -688,7 +698,8 @@ export class Firewall {
     let lastSeq = -1, lastAt = -Infinity;
     for (const [i, cp] of (Array.isArray(cps) ? cps : []).entries()) {
       const body = { v: 1, orgId: cp?.orgId, seq: cp?.seq, hash: cp?.hash, at: cp?.at };
-      if (typeof cp?.sig !== 'string' || !safeEqual(cp.sig, hmacHex(this.key, 'aif-audit-checkpoint:' + canonical(body)))) { problems.push(`CHECKPOINT_INVALID_SIGNATURE #${i}`); continue; }
+      const cv = typeof cp?.sig === 'string' ? this.kr.verifyCheckpoint(canonical(body), cp.sig, Number(cp?.at)) : { ok: false as const, reason: 'missing' };
+      if (!cv.ok) { problems.push(`CHECKPOINT_INVALID_SIGNATURE #${i}`); continue; }
       if (cp.orgId !== orgId) { problems.push(`CHECKPOINT_OTHER_ORG #${i}`); continue; }
       if (cp.seq < lastSeq || cp.at < lastAt) problems.push(`CHECKPOINTS_REORDERED #${i}`);
       lastSeq = Math.max(lastSeq, cp.seq); lastAt = Math.max(lastAt, cp.at);
@@ -814,7 +825,7 @@ export class Firewall {
       this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'UNAUTHENTICATED', keyFingerprint: sha256(String(apiKey)).slice(0, 12) }, this.now());
       return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
     }
-    const claims = verifySigned<ExecClaims>(execToken, this.key);
+    const vt = this.kr.verifyToken<ExecClaims>(execToken); const claims = vt.ok ? vt.claims : null;
     if (claims && claims.v === 1 && (claims.agent !== agent.id || claims.org !== agent.orgId)) {
       this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'TOKEN_AGENT_MISMATCH', detail: 'execution token presented by an agent it was not issued to' }, this.now());
       return this.deny(correlationId, 'TOKEN_AGENT_MISMATCH', 'Execution token was not issued to this agent', 'high');
@@ -823,7 +834,7 @@ export class Firewall {
   }
   /** Execution id and expiry of a token THIS firewall signed (so a client can query the outcome later instead of retrying). */
   tokenInfo(execToken: string): { executionId: string; expiresAt: number } | undefined {
-    const c = verifySigned<ExecClaims>(execToken, this.key); return c && c.v === 1 ? { executionId: c.jti, expiresAt: c.exp } : undefined;
+    const vt = this.kr.verifyToken<ExecClaims>(execToken); const c = vt.ok ? vt.claims : null; return c && c.v === 1 ? { executionId: c.jti, expiresAt: c.exp } : undefined;
   }
   private static agentView(e: ExecutionRecord) {
     return { executionId: e.id, state: e.state, tool: e.tool, idempotencyKey: e.idemKey, approvalId: e.approvalId, authorizedAt: e.authorizedAt, expiresAt: e.expiresAt, startedAt: e.startedAt, finishedAt: e.finishedAt,
@@ -1175,7 +1186,7 @@ export class Firewall {
     }
     if (insp.decision === 'ALLOW' && spec && session && execId) {
       const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash, cv: this.backend.intents.getContract(session.id)?.version, hp: session.userId };
-      execToken = sign(claims, this.key); status = 'AUTHORIZED';
+      execToken = this.kr.signToken(claims); status = 'AUTHORIZED';
     } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
       const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);
       approvalId = a.id; status = 'PENDING_APPROVAL'; notify = a;

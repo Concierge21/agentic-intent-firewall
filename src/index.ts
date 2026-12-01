@@ -3,6 +3,8 @@ export type { FirewallOptions, ProtectedRequest } from './gateway.ts';
 export { SimulatedAdapter, UnconfiguredAdapter, AdapterRejected } from './adapters.ts';
 export { ExecutionLedger, TRANSITIONS } from './executions.ts';
 export { createMemoryBackend, setDefaultBackend } from './backend.ts';
+export { Keyring, keyringFromEnv, fingerprint } from './keyring.ts';
+export type { KeyPurpose, KeyEntry } from './keyring.ts';
 export type { Backend, DirectoryPort, PolicyPort, ApprovalPort, AuditPort, LedgerPort, SpendIdemPort, IncidentPort, MapLike } from './ports.ts';
 export type { ExecutionRecord } from './executions.ts';
 export type { Adapter } from './adapters.ts';

@@ -1,4 +1,5 @@
 import { hashOf, hmacHex, safeEqual } from './crypto.ts';
+import type { Keyring } from './keyring.ts';
 import { maskText } from './dlp.ts';
 
 export interface AuditEntry {
@@ -28,7 +29,9 @@ export function redact(v: unknown, depth = 0): unknown {
 export class AuditLog {
   private chains = new Map<string, AuditEntry[]>();
   private key: Buffer | string;
-  constructor(key: Buffer | string) { this.key = key; }
+  private kr?: Keyring;
+  /** Session 3: with a keyring, entries are signed by the purpose-'audit' key (kid in the signature); without, the legacy format. */
+  constructor(key: Buffer | string, keyring?: Keyring) { this.key = key; this.kr = keyring; }
 
   append(orgId: string, type: string, correlationId: string, data: Record<string, unknown>, now: number): AuditEntry {
     let chain = this.chains.get(orgId);
@@ -39,7 +42,7 @@ export class AuditLog {
       prevHash: chain.length ? chain[chain.length - 1].hash : 'GENESIS',
     };
     const hash = hashOf(body);
-    const entry: AuditEntry = { ...body, hash, sig: hmacHex(this.key, hash) };
+    const entry: AuditEntry = { ...body, hash, sig: this.kr ? this.kr.signAudit(hash) : hmacHex(this.key, hash) };
     chain.push(entry);
     return entry;
   }
@@ -51,7 +54,8 @@ export class AuditLog {
       const { hash, sig, ...body } = e;
       if (e.prevHash !== prev) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'broken hash link' };
       if (hashOf(body) !== hash) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'entry content altered' };
-      if (!safeEqual(sig, hmacHex(this.key, hash))) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'invalid signature' };
+      if (this.kr) { const v = this.kr.verifyAudit(hash, sig, e.ts); if (!v.ok) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: v.reason }; }
+      else if (!safeEqual(sig, hmacHex(this.key, hash))) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'invalid signature' };
       prev = hash;
     }
     return { ok: true, checked: chain.length };

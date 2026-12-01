@@ -1,4 +1,5 @@
 import { hashOf, hmacHex, randomId, randomSecret, safeEqual, sha256 } from '../crypto.ts';
+import type { Keyring } from '../keyring.ts';
 import { redact } from '../audit.ts';
 import type { AuditEntry } from '../audit.ts';
 import { applyDecision, bindingOf, boundFields, checkApproval } from '../approvals.ts';
@@ -202,13 +203,13 @@ export class SqliteApprovals implements ApprovalPort {
 /* ------------------------------------------------------------------ audit */
 const entryOf = (r: Row): AuditEntry => ({ seq: Number(r.seq), ts: Number(r.ts), orgId: r.org_id, type: r.type, correlationId: r.correlation_id, data: P(r.data), prevHash: r.prev_hash, hash: r.hash, sig: r.sig });
 export class SqliteAudit implements AuditPort {
-  private db: Db; private key: Buffer | string;
-  constructor(db: Db, key: Buffer | string) { this.db = db; this.key = key; }
+  private db: Db; private key: Buffer | string; private kr?: Keyring;
+  constructor(db: Db, key: Buffer | string, keyring?: Keyring) { this.db = db; this.key = key; this.kr = keyring; }
   append(orgId: string, type: string, correlationId: string, data: Record<string, unknown>, now: number): AuditEntry {
     return this.db.tx(() => {     // read-last + insert under the write lock: concurrent processes cannot fork the chain
       const last = this.db.get<Row>('SELECT seq, hash FROM audit WHERE org_id=? ORDER BY seq DESC LIMIT 1', orgId);
       const body = { seq: last ? Number(last.seq) + 1 : 0, ts: now, orgId, type, correlationId, data: redact(data) as Record<string, unknown>, prevHash: last ? last.hash : 'GENESIS' };
-      const hash = hashOf(body); const sig = hmacHex(this.key, hash);
+      const hash = hashOf(body); const sig = this.kr ? this.kr.signAudit(hash) : hmacHex(this.key, hash);
       this.db.run('INSERT INTO audit (org_id,seq,ts,type,correlation_id,data,prev_hash,hash,sig) VALUES (?,?,?,?,?,?,?,?,?)', orgId, body.seq, now, type, correlationId, J(body.data), body.prevHash, hash, sig);
       return { ...body, hash, sig };
     });
@@ -220,7 +221,8 @@ export class SqliteAudit implements AuditPort {
       if (e.seq !== i) return { ok: false, checked: i, brokenAt: i, reason: 'missing entry (sequence gap)' };
       if (e.prevHash !== prev) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'broken hash link' };
       if (hashOf(body) !== hash) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'entry content altered' };
-      if (!safeEqual(sig, hmacHex(this.key, hash))) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'invalid signature' };
+      if (this.kr) { const v = this.kr.verifyAudit(hash, sig, e.ts); if (!v.ok) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: v.reason }; }
+      else if (!safeEqual(sig, hmacHex(this.key, hash))) return { ok: false, checked: e.seq, brokenAt: e.seq, reason: 'invalid signature' };
       prev = hash; i++;
     }
     return { ok: true, checked: i };

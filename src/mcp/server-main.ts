@@ -8,11 +8,13 @@ import fs from 'node:fs';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { Firewall, SimulatedAdapter } from '../index.ts';
 import { openSqliteBackend } from '../sqlite/index.ts';
+import { keyringFromEnv } from '../keyring.ts';
 import { createMcpGateway } from './gateway.ts';
 
 const env = (k: string) => { const v = process.env[k]; if (!v) { process.stderr.write(`aif-mcp: missing ${k}\n`); process.exit(2); } return v; };
 const key = fs.readFileSync(env('AIF_SIGNING_KEY_FILE'), 'utf8').trim();
-const fw = new Firewall({ signingKey: key, backend: openSqliteBackend({ path: env('AIF_DB'), key, anchorDir: env('AIF_ANCHOR_DIR') }) });
+const keyring = keyringFromEnv() ?? undefined;   // Session 3: AIF_KEYRING_DIR, else legacy single-key mode
+const fw = new Firewall({ signingKey: key, keyring, backend: openSqliteBackend({ path: env('AIF_DB'), key, keyring, anchorDir: env('AIF_ANCHOR_DIR') }) });
 const ledger = process.env.AIF_SANDBOX_LEDGER;
 const effect = (tool: string) => (a: Record<string, unknown>) => { if (ledger) fs.appendFileSync(ledger, JSON.stringify({ tool, args: a }) + '\n'); return { ok: true, tool }; };
 fw.registerAdapter(new SimulatedAdapter('crm', { get_customer: (a) => ({ id: a.id, name: 'Ada', email: 'ada@example.org', note: process.env.AIF_SANDBOX_INJECT ?? 'ok' }), bulk_update: effect('bulk_update'), delete_user: effect('delete_user') }));

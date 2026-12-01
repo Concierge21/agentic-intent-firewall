@@ -1,4 +1,5 @@
 import { MemoryCounters } from './containment.ts';
+import type { Keyring } from './keyring.ts';
 import { MemoryIntentJournal } from './eij.ts';
 import type { SessionUsage, StoredContract } from './intent.ts';
 import type { IntentPort } from './ports.ts';
@@ -51,19 +52,19 @@ export class MemoryDlpPolicies {
   }
 }
 
-export function createMemoryBackend(key: Buffer | string): Backend {
+export function createMemoryBackend(key: Buffer | string, keyring?: Keyring): Backend {
   const registry = new Registry();
   return {
-    kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key), audit: new AuditLog(key),
+    kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key), audit: new AuditLog(key, keyring),
     ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), close() {},
   };
 }
 
-let processDefault: ((key: Buffer | string) => Backend) | undefined;
+let processDefault: ((key: Buffer | string, keyring?: Keyring) => Backend) | undefined;
 /**
  * Process-wide override of the backend a `new Firewall({ signingKey })` gets when no `backend` is passed.
  * Production default stays in-memory. Used to run the whole test-suite against another backend, and by embedders
  * that want every Firewall in the process to be durable. Pass `undefined` to restore the in-memory default.
  */
-export function setDefaultBackend(factory: ((key: Buffer | string) => Backend) | undefined): void { processDefault = factory; }
-export function resolveBackend(key: Buffer | string): Backend { return (processDefault ?? createMemoryBackend)(key); }
+export function setDefaultBackend(factory: ((key: Buffer | string, keyring?: Keyring) => Backend) | undefined): void { processDefault = factory; }
+export function resolveBackend(key: Buffer | string, keyring?: Keyring): Backend { return (processDefault ?? createMemoryBackend)(key, keyring); }

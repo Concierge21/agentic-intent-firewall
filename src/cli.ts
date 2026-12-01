@@ -13,6 +13,8 @@ import { LATEST, RollbackGuard, backupDatabase, checkAnchorDir, openSqliteBacken
 import { Db } from './sqlite/db.ts';
 import { Firewall } from './gateway.ts';
 import { AdminAuth, PasswordHasher } from './http/index.ts';
+import { Keyring, keyringFromEnv } from './keyring.ts';
+import type { KeyPurpose } from './keyring.ts';
 import type { Role } from './types.ts';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -37,14 +39,15 @@ async function readPassword(): Promise<string> {
   const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
 }
-const open = (recovery = false) => openSqliteBackend({ path: dbPath(), key: loadSigningKey(), synchronous: sync(), anchorDir: anchorDir(), recovery });
+const kr = () => keyringFromEnv() ?? undefined;     // Session 3: verification of keyring-signed history needs the keyring
+const open = (recovery = false) => openSqliteBackend({ path: dbPath(), key: loadSigningKey(), keyring: kr(), synchronous: sync(), anchorDir: anchorDir(), recovery });
 
 async function main() {
   switch (cmd) {
     case 'migrate': { const b = open(); out({ schemaVersion: LATEST, freshness: b.restoreState().status, message: 'database is at the current schema' }); b.close(); break; }
     case 'status':
     case 'verify': {        // --allow-stale: check the integrity of an OLDER file (e.g. a backup) without failing on freshness
-      const v = verifyDatabase(dbPath(), loadSigningKey(), { anchorDir: anchorDir(), allowStale: has('allow-stale') }); out(v); process.exitCode = v.ok ? 0 : 2; break;
+      const v = verifyDatabase(dbPath(), loadSigningKey(), { anchorDir: anchorDir(), allowStale: has('allow-stale'), keyring: kr() }); out(v); process.exitCode = v.ok ? 0 : 2; break;
     }
     case 'anchor-status': {
       const d = new Db({ path: dbPath(), readOnly: true }); const g = new RollbackGuard(d, { anchorDir: anchorDir() });
@@ -55,11 +58,11 @@ async function main() {
       if (path.dirname(path.resolve(dest)) === anchorDir()) throw new Error('do not write backups into the anchor directory');
       const b = open();
       const r = await backupDatabase(b.db, dest); b.close();
-      const v = verifyDatabase(dest, loadSigningKey(), { anchorDir: anchorDir() }); out({ backup: dest, bytes: r.bytes, verified: v.ok, report: v }); process.exitCode = v.ok ? 0 : 2; break;
+      const v = verifyDatabase(dest, loadSigningKey(), { anchorDir: anchorDir(), keyring: kr() }); out({ backup: dest, bytes: r.bytes, verified: v.ok, report: v }); process.exitCode = v.ok ? 0 : 2; break;
     }
     case 'restore': {       // STOP every AIF process first. Copies the backup into place (atomic rename) and runs the lockdown in one step.
       const from = flag('from'); if (!from) throw new Error('usage: restore --from <backup file>');
-      const integrity = verifyDatabase(from, loadSigningKey(), { anchorDir: anchorDir(), allowStale: true });
+      const integrity = verifyDatabase(from, loadSigningKey(), { anchorDir: anchorDir(), allowStale: true, keyring: kr() });
       if (!integrity.ok) { out({ refused: 'the backup does not verify (integrity, schema or signatures)', report: integrity }); process.exitCode = 2; break; }
       const target = dbPath(); const tmp = `${target}.restoring-${process.pid}`;
       fs.copyFileSync(from, tmp); fs.chmodSync(tmp, 0o600);
@@ -76,7 +79,7 @@ async function main() {
       out({ freshnessBefore: before, lockdown: postRestoreLockdown(b, Date.now()), freshnessAfter: b.restoreState().status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' }); b.close(); break;
     }
     case 'bootstrap': case 'add-admin': case 'set-password': case 'issue-token': case 'revoke-tokens': {
-      const b = open(); const key = loadSigningKey(); const fw = new Firewall({ signingKey: key, backend: b });
+      const b = open(); const key = loadSigningKey(); const fw = new Firewall({ signingKey: key, keyring: kr(), backend: b });
       const hasher = new PasswordHasher(); const auth = new AdminAuth(fw, key, { hasher });
       try {
         const org = need('org'), user = need('user');
@@ -88,6 +91,18 @@ async function main() {
           out({ token: t.token, tokenId: t.tokenId, expiresAt: new Date(t.expiresAt).toISOString(), warning: 'shown ONCE; only its hash is stored. Keep it in a secret manager; revoke with revoke-tokens or POST /v1/auth/tokens/<id>/revoke' });
         } else out({ revoked: auth.revokeAllCli(org, user), user, org });
       } finally { await hasher.close(); fw.close(); }
+      break;
+    }
+    case 'keys': {          // Session 3: key custody is the keyring directory, administered here, never through the HTTP admin API
+      const dir = flag('dir') ?? process.env.AIF_KEYRING_DIR; if (!dir) throw new Error('set AIF_KEYRING_DIR (or --dir <directory>)');
+      const sub = rest[0]; const purpose = flag('purpose') as KeyPurpose;
+      if (sub === 'init') { const kr = Keyring.init(dir, { includeLegacyKey: has('include-legacy-key') ? loadSigningKey() : undefined }); out({ initialized: dir, keys: kr.describe() }); }
+      else if (sub === 'status') { const kr = Keyring.load(dir); out({ recovery: kr.recovery, keys: kr.describe() }); }
+      else if (sub === 'rotate') { const kr = Keyring.load(dir); const k = kr.rotate(purpose); out({ rotated: purpose, active: k.kid }); }
+      else if (sub === 'revoke') { const kr = Keyring.load(dir); kr.revoke(String(flag('kid')), String(flag('reason') ?? '')); out({ revoked: flag('kid') }); }
+      else if (sub === 'compromise') { const kr = Keyring.load(dir); const since = flag('since'); out(kr.compromise(purpose, String(flag('reason') ?? ''), since ? Date.parse(since) : undefined)); }
+      else if (sub === 'repair') out({ repaired: Keyring.repair(dir, purpose, String(flag('keep'))) });
+      else throw new Error('usage: cli.ts keys <init [--include-legacy-key]|status|rotate --purpose P|revoke --kid K --reason R|compromise --purpose P --reason R [--since ISO]|repair --purpose P --keep KID> [--dir D]');
       break;
     }
     default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;

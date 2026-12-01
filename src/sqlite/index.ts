@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { Keyring } from '../keyring.ts';
 import { backup } from 'node:sqlite';
 import type { Backend } from '../ports.ts';
 import { Db } from './db.ts';
@@ -14,7 +15,10 @@ export type { Freshness, FreshnessReport } from './anchor.ts';
 export interface SqliteBackend extends Backend { db: Db; guard?: RollbackGuard; restoreState(): FreshnessReport }
 
 export interface OpenOptions {
-  path: string; key: Buffer | string; synchronous?: 'FULL' | 'NORMAL'; readOnly?: boolean; busyTimeoutMs?: number;
+  path: string; key: Buffer | string;
+  /** Session 3: purpose-separated audit signing key (src/keyring.ts). Without it, the legacy single-key format. */
+  keyring?: Keyring;
+  synchronous?: 'FULL' | 'NORMAL'; readOnly?: boolean; busyTimeoutMs?: number;
   /** Directory of rollback anchors (default: $AIF_ANCHOR_DIR, else ~/.aif/anchors). Must NOT be backed up/restored with the database. */
   anchorDir?: string;
   /**
@@ -53,7 +57,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   const fresh: FreshnessReport = { status: 'FRESH', blocked: false, detail: 'in-memory database (no file to roll back)' };
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
-    registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key),
+    registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key, o.keyring),
     ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db),
     tx: (fn) => db.tx(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.report() : fresh),
@@ -78,7 +82,7 @@ export interface VerifyReport {
   executions: { unknown: number; executing: number; pending: number };
 }
 /** Verifies a database or backup WITHOUT modifying it: SQLite integrity, migration checksums, every org's audit chain and policy chain. */
-export function verifyDatabase(path: string, key: Buffer | string, opts: { anchorDir?: string; allowStale?: boolean } = {}): VerifyReport {
+export function verifyDatabase(path: string, key: Buffer | string, opts: { anchorDir?: string; allowStale?: boolean; keyring?: Keyring } = {}): VerifyReport {
   const b = new Db({ path, readOnly: true });
   const g = new RollbackGuard(b, { anchorDir: opts.anchorDir ?? defaultAnchorDir() });
   try {
@@ -89,7 +93,7 @@ export function verifyDatabase(path: string, key: Buffer | string, opts: { ancho
     const pending = schema.problems.length > 0 && schema.problems.every((x) => /^migration \d+ not applied$/.test(x)) && !schema.problems.includes('migration 1 not applied')
       ? schema.problems.map((x) => Number(x.split(' ')[1])) : [];
     const schemaUsable = schema.ok || pending.length > 0;
-    const audit = new SqliteAudit(b, key), policies = new SqlitePolicies(b);
+    const audit = new SqliteAudit(b, key, opts.keyring), policies = new SqlitePolicies(b);
     const orgIds = schemaUsable ? b.all<Record<string, any>>('SELECT DISTINCT org_id FROM audit UNION SELECT id FROM orgs').map((r) => String(r.org_id ?? r.id)) : [];
     const orgs = orgIds.map((orgId) => { const v = audit.verify(orgId); return { orgId, auditOk: v.ok, auditEntries: v.checked, auditHead: audit.head(orgId)?.hash, policyOk: policies.verify(orgId), reason: v.reason }; });
     const n = (s: string) => schemaUsable ? Number(b.get<Record<string, any>>(`SELECT COUNT(*) AS n FROM executions WHERE state=?`, s)?.n ?? 0) : 0;
