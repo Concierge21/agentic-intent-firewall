@@ -470,9 +470,10 @@ export class SqliteIntents implements IntentPort {
       c.version, J(c.contract), c.contractHash, c.updatedBy, c.updatedAt, c.sessionId, expectedVersion) === 1;
   }
   usage(sessionId: string): SessionUsage {
-    const rows = this.db.all<Row>('SELECT tool, actions, amount_micro FROM session_usage WHERE session_id=?', sessionId);
+    // amounts can exceed 2^53 micro-units (B4-F6): read them as TEXT, never as a JS integer the driver would refuse
+    const rows = this.db.all<Row>('SELECT tool, actions, CAST(amount_micro AS TEXT) AS amt FROM session_usage WHERE session_id=?', sessionId);
     const u: SessionUsage = { actions: 0, amount: 0, perTool: {} };
-    for (const r of rows) { u.actions += Number(r.actions); u.amount += Number(r.amount_micro) / 1e6; u.perTool[r.tool] = Number(r.actions); }
+    for (const r of rows) { u.actions += Number(r.actions); u.amount += Number(BigInt(r.amt)) / 1e6; u.perTool[r.tool] = Number(r.actions); }
     return u;
   }
   recordUsage(sessionId: string, tool: string, amount: number | undefined): void {
