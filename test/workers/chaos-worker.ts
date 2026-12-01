@@ -12,6 +12,7 @@ const cfg = JSON.parse(process.argv[2]);
 let seed = cfg.seed >>> 0; const rnd = (n: number) => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };
 const backend = openSqliteBackend({ path: cfg.path, key: cfg.key, anchorDir: cfg.anchorDir, busyTimeoutMs: 20_000 });
 const fw = new Firewall({ signingKey: cfg.key, backend, adapterTimeoutMs: 120, loopThreshold: 1_000_000, breakerThreshold: 1_000_000, autoSuspendSeverities: [], staleExecutionMs: 600_000 });
+fw.attestProviderClass('pay', 'P2', 'test fixture: stub double, not a provider evaluation');
 fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: async (_t: string, a: any, ctx: any) => {
   fs.appendFileSync(cfg.ledgerFile, JSON.stringify({ executionId: ctx.executionId, amount: a.amount, pid: process.pid }) + '\n');
   const r = rnd(100);

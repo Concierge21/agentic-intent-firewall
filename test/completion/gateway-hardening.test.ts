@@ -136,7 +136,8 @@ test('EIJ: one logical request id is dispatched at most once; a changed operatio
   const r1 = await w.refund(s.id, 10, 'k-a', { requestId: 'req-000001' });
   assert.equal(r1.status, 'EXECUTED');
   const again = await w.refund(s.id, 10, 'k-b', { requestId: 'req-000001' });
-  assert.ok(codes(again).includes('REQUEST_ALREADY_EXECUTED'));
+  // Session 2: an identical retry returns the ORIGINAL stored outcome; nothing runs again
+  assert.equal(again.status, 'EXECUTED'); assert.ok(again.reasons[0].startsWith('REQUEST_REPLAYED')); assert.deepEqual(again.result, r1.result);
   const changed = await w.refund(s.id, 11, 'k-c', { requestId: 'req-000001' });
   assert.ok(codes(changed).includes('REQUEST_CONFLICT'));
   assert.equal(w.pay.calls.length, 1);
@@ -170,14 +171,20 @@ test('EIJ: an UNKNOWN outcome is never re-dispatched; the stable idempotency key
 
 test('provider classes: a LIVE adapter without verified fencing/idempotency needs a human for financial operations', async () => {
   const w = world({ adapters: false });
+  w.fw.attestProviderClass('pay', 'P4', 'reset the fixture attestation for this test');
   class Live extends SimulatedAdapter { mode = 'live' as any; }
   const p4 = new Live('pay', { issue_refund: (a) => ({ refunded: a.amount }) });
   w.fw.registerAdapter(p4);
   const s = w.session();
   const r = await w.refund(s.id, 5);
   assert.equal(r.status, 'PENDING_APPROVAL'); assert.ok(codes(r).includes('PROVIDER_CLASS_INSUFFICIENT'));
+  // Session 2: an adapter's SELF-declaration is not enough (false-declaration defence); the operator's attestation is required too
   (p4 as any).providerClass = 'P2';
+  assert.equal((await w.refund(s.id, 5)).status, 'PENDING_APPROVAL', 'self-declared P2 alone stays P4');
+  w.fw.attestProviderClass('pay', 'P2', 'test: stub fixture, not a provider evaluation');
   assert.equal((await w.refund(s.id, 5)).status, 'EXECUTED');
+  (p4 as any).providerClass = 'P4';
+  assert.equal((await w.refund(s.id, 5)).status, 'PENDING_APPROVAL', 'the weaker of declaration and attestation wins');
 });
 
 /* ---- added after the Session 1 mutation check (M8, M11, M14, M16 survived the first test set) ---- */
@@ -202,8 +209,8 @@ test('intent contract (M11): concurrent requests cannot both fit a cumulative ce
   w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
   const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'one refund', intentContract: { objective: 'exactly one refund', maxActions: 1 } });
   const [a, b] = await Promise.all([
-    w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 1, amount: 5 }, idempotencyKey: 'c1' }),
-    w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 2, amount: 5 }, idempotencyKey: 'c2' }),
+    w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 1, amount: 5 }, idempotencyKey: 'c1', requestId: 'req-m11-0001' }),
+    w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 2, amount: 5 }, idempotencyKey: 'c2', requestId: 'req-m11-0002' }),
   ]);
   assert.deepEqual([a.status, b.status].sort(), ['AUTHORIZED', 'DENIED']);
   assert.ok([...codes(a), ...codes(b)].includes('INTENT_CUMULATIVE_ACTIONS'));

@@ -24,13 +24,17 @@ export function world(opts: { limits?: { perMinute?: number; dailySpend?: number
   const pay = new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.amount }) });
   const net = new SimulatedAdapter('net');
   if (opts.adapters !== false) [crm, mail, pay, net].forEach((a) => fw.registerAdapter(a));
+  // Session 2: provider classes come from an operator attestation. The fixture attests the 'pay' and 'crm' STUBS as P2 so the
+  // live test doubles of the 7.4 suite keep testing timeout/UNKNOWN semantics. A stub attestation is not a provider evaluation.
+  fw.attestProviderClass('pay', 'P2', 'test fixture: stub double, not a provider evaluation');
+  fw.attestProviderClass('crm', 'P2', 'test fixture: stub double, not a provider evaluation');
 
   for (const [org, name] of [['orgA', 'Acme'], ['orgB', 'Bravo']]) fw.registry.createOrg(org, name, { trustedDomains: ['acme.com'] });
   const A = { admin: 'adminA', approver: 'approverA', approver2: 'approver2A', analyst: 'analystA', auditor: 'auditorA', owner: 'ownerA' };
   fw.registry.addUser('orgA', A.admin, 'ORG_ADMIN'); fw.registry.addUser('orgA', A.approver, 'APPROVER');
   fw.registry.addUser('orgA', A.approver2, 'APPROVER'); fw.registry.addUser('orgA', A.analyst, 'SECURITY_ANALYST');
   fw.registry.addUser('orgA', A.auditor, 'AUDITOR');
-  fw.registry.addUser('orgA', A.owner, 'ORG_ADMIN');                 // Session 2: a session's principal must be a real user of the org
+  fw.registry.addUser('orgA', A.owner, 'SECURITY_ENGINEER');         // Session 2: a session's principal must be a real user of the org
   fw.registry.addUser('orgB', 'adminB', 'ORG_ADMIN'); fw.registry.addUser('orgB', 'approverB', 'APPROVER');
 
   for (const t of TOOLS) fw.registerTool(A.admin, 'orgA', t);

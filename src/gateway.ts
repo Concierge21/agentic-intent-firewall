@@ -622,7 +622,7 @@ export class Firewall {
     const session: SessionRecord = { id: 'simulation', orgId, agentId: agent.id, userId: 'simulated-user', instruction: '(simulation)', tainted: !!h.tainted, injectionSuspected: !!h.injectionSuspected, taintSources: [], createdAt: now, expiresAt: now + 1000 };
     const pol = this.policies.current(orgId);
     const run = async (rules: PolicyRule[]) => {
-      const i = await this.inspect({ agent, session, tool: h.tool, args: h.args, idempotencyKey: 'simulation', rules, policyVersion: pol.version });
+      const i = await this.inspect({ agent, session, tool: h.tool, args: h.args, idempotencyKey: 'simulation', requestId: 'simulation-request', simulation: true, rules, policyVersion: pol.version });
       const impact = i.spec ? await assessImpact(i.spec, h.args, i.amount, this.adapters.get(i.spec.adapter)) : undefined;
       return { decision: i.decision, risk: i.risk, riskFactors: i.riskFactors, matchedRules: i.matchedRules, reasons: i.reasons, findings: i.findings, impact };
     };
@@ -833,7 +833,7 @@ export class Firewall {
 
   private async inspect(p: {
     agent: AgentRecord; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
-    idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number;
+    idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number; simulation?: boolean;
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
     // snapshot what the decision is based on; claim() re-verifies it atomically at commit
@@ -922,7 +922,7 @@ export class Firewall {
     // Completion C3 (criterion 2): compare the action with the owner's intent contract and the session's cumulative usage.
     const stored = this.backend.intents.getContract(session.id);
     if (spec.kind !== 'read') {
-      if (!stored && this.o.requireIntentContract) tighten('BLOCK', 'INTENT_CONTRACT_REQUIRED', 'A state-changing action needs an owner-authorized intent contract on the session', 'high');
+      if (!stored && this.o.requireIntentContract && !p.simulation) tighten('BLOCK', 'INTENT_CONTRACT_REQUIRED', 'A state-changing action needs an owner-authorized intent contract on the session', 'high');
       if (stored?.contract.expiresAt !== undefined && now >= stored.contract.expiresAt) tighten('BLOCK', 'INTENT_CONTRACT_EXPIRED', 'The session intent contract has expired', 'medium');
       if (p.requestId === undefined && this.o.requireRequestId) tighten('BLOCK', 'REQUEST_ID_REQUIRED', 'A state-changing action needs a stable requestId (retries must reuse it)', 'medium');
     }

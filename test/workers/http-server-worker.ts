@@ -24,6 +24,7 @@ const pay = {
     return { refunded: args.amount };
   },
 };
+fw.attestProviderClass('pay', 'P2', 'test fixture: stub double, not a provider evaluation');
 fw.registerAdapter(pay as any);
 for (const n of ['crm', 'mail', 'net']) fw.registerAdapter(new SimulatedAdapter(n, { get_customer: (a) => ({ id: a.id }) }));
 const auth = new AdminAuth(fw, cfg.key, { hasher: new PasswordHasher(cfg.kdf ?? { params: { m: 256, t: 1, p: 1 }, allowWeakForTests: true }), throttle: { perAccount: 5, perSource: 100_000, windowMs: 900_000 } });

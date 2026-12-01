@@ -109,7 +109,7 @@ test('policy change after approval invalidates it; approvals expire; BLOCK canno
   assert.equal(w.pay.calls.length, 0);
 });
 test('requester cannot approve their own request (separation of duties) and rejected approvals do not run', async () => {
-  const w = world(); w.fw.registry.addUser('orgA', 'ownerA', 'APPROVER').role;                    // user 'ownerA' is both session owner and approver
+  const w = world(); (w.fw.registry.users as any).set('ownerA', { id: 'ownerA', orgId: 'orgA', role: 'APPROVER' });   // user 'ownerA' is both session owner and approver (Session 2: the helper now creates ownerA)
   const s = w.session(); const p = await w.refund(s.id, 750, 'k1');
   assert.throws(() => w.fw.decideApproval('ownerA', 'orgA', p.approvalId!, 'APPROVED', 'self'), { code: 'SEPARATION_OF_DUTIES' });
   w.fw.decideApproval(w.A.approver, 'orgA', p.approvalId!, 'REJECTED', 'suspicious');
