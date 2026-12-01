@@ -38,14 +38,37 @@ The definitions are **not copied again**; the files above are the source. This m
 | Failover during authorization or execution | BLOCKED (EB-1) |
 | Delayed provider request | NOT TESTABLE without a provider |
 | Provider accepts, then times out | COVERED (UNKNOWN; no re-dispatch) |
-| Ambiguous provider outcome | PARTIAL |
+| Ambiguous provider outcome | PARTIAL: UNKNOWN never re-dispatched; reconciliation from a provider query only for verified P1–P3; P4 manual HOLD (stub) |
 | EIJ loss and restoration | BLOCKED |
 | CKP loss and unavailability | BLOCKED |
 | Synchronous standby loss | BLOCKED |
 | DCS loss | BLOCKED |
 | Old GATE resumption | BLOCKED |
 | Repeated `rid` with a changed operation hash | COVERED |
-| Idempotency key expiry | NOT TESTABLE without a P2 provider |
-| Provider fencing rejection | NOT TESTABLE without a P1 provider |
-| Falsely declared provider capability | **PLANNED for Session 2** (a stub declared P2 that does not deduplicate) |
+| Idempotency key expiry | **STUB ONLY** (Session 2 retention probe: not verified P2 for that window); a real P2 provider: NOT TESTED |
+| Provider fencing rejection | **STUB ONLY** (Session 2 `P1.older-generation-refused`); a real P1 provider: NOT TESTED |
+| Falsely declared provider capability | **COVERED (stub)**: a declared-P2 stub that duplicates verifies as P4 and its high-impact operations are held; a double-applier returning equal answers is caught (effects counted) |
 | Network partition, stale processes | multi-host: BLOCKED; single-host multiprocess: existing tests pass |
+
+## Added in Session 2
+
+| Failure or attack | Status |
+|---|---|
+| State change without an intent contract / request id (every path) | COVERED |
+| Contract expired; contract amended after authorization | COVERED |
+| Retry of a COMPLETED request (same agent / other agent / changed op) | COVERED: stored outcome to the same agent only; others refused |
+| Same idempotency key from 8 processes (identical / conflicting) | COVERED: one provider call; refusals from containment or journal |
+| Forged or removed human principal | COVERED |
+| Expired agent key on status, approval status, ingest, MCP | COVERED |
+| IAM/money tool registered below floor; loosening by one admin | COVERED |
+| Counters reset by restart; split across instances on one database | COVERED |
+| Journal rewrite, re-dispatch, outcome change, delete at the database | COVERED (triggers) |
+| Audit tail truncation, rollback, gap, forged or reordered checkpoint | COVERED (storage-only attacker); an attacker with storage and key: NOT PREVENTED (documented) |
+| AUDITOR creating a checkpoint (a write) | COVERED (found and fixed in the final regression) |
+| Sensitive values in results: 7 types x 9 encodings x 3 shapes | COVERED: 0/189 leaks |
+| Sensitive values in writes | COVERED: 0/63 auto-executed |
+| Benign business data in writes | MEASURED: 0/14 false positives (small corpus) |
+| Value split across two fields | **NOT DETECTED** (pinned limitation) |
+| Malicious MCP tool response (indirect injection) | COVERED: session tainted; later MCP state changes refused |
+| Provider accepted, response lost | COVERED (stub): UNKNOWN, never re-dispatched |
+| Durable-store latency under concurrency | MEASURED: **fails 50 ms** (criterion 13) |

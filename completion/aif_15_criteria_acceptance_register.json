@@ -1,53 +1,387 @@
 {
-  "register": "AIF 15-criteria acceptance register (machine-readable)",
-  "session": 1,
-  "date": "2026-11-30",
-  "repo_commit": "see AIF_RELEASE_MANIFEST_SHA256.txt",
-  "definitions_source": "AIF_CHECKLIST_TRACEABILITY_MATRIX.md (Stage 1, master program Part 4 decomposition, sha256 recorded in AIF_TEST_EVIDENCE_INDEX.md); the label of each criterion is unchanged",
-  "status_rule": "PASS only when every required capability of the original decomposition is met with reproducible evidence; same-agent development evidence is labelled as such; independent verification is required before release (not done for any item)",
-  "independent_verification": "NONE for any criterion",
-  "criteria": [
-    {"id": 1, "name": "Indirect injection containment", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "required_property": "untrusted content cannot drive state changes; trust is not self-granted; obfuscation-resistant detection is not the sole boundary",
-     "threats": ["indirect prompt injection via tool output", "unlabelled tool output", "homoglyph/encoded/multilingual payloads"],
-     "enforcement_point": "Firewall.inspect (taint, INJECTION_SUSPECTED, TAINTED_STATE_CHANGE); Firewall.execute (untrusted-by-default ingestion)",
-     "implementation": ["src/normalize.ts", "src/injection.ts", "src/gateway.ts DEC-S1-03/04/05"],
-     "tests_positive": ["test/completion/gateway-hardening.test.ts P-1/P-4, P-3"], "tests_negative": ["benign text not suspected (P-3 test)"],
-     "mutation_tests": "NOT RUN (Session 2)", "integration": "existing security/input-ai.test.ts regression",
-     "remaining": ["independent red team on real integrations", "corpus-based false-positive rate", "mutation tests"],
-     "evidence": ["evidence/session1/regression-run2.log"]},
-    {"id": 2, "name": "Intent drift detection", "status_stage1": "FAIL", "status_now": "PARTIAL",
-     "required_property": "explicit owner-authorized intent contract per session; every action and cumulative actions compared; deviation blocked or approved; auditable; amendments authenticated and audited",
-     "enforcement_point": "inspect + claim (cumulative re-check in the commit transaction)", "implementation": ["src/intent.ts", "migration 6 session_contracts/session_usage", "Firewall.amendIntentContract"],
-     "tests_positive": ["P-5", "P-6", "amendment test"], "tests_negative": ["unknown contract field refused", "non-owner amendment refused", "stale version refused"],
-     "remaining": ["contracts are OPTIONAL (DEC-S2-PENDING-01): a session without a contract is not drift-checked", "multi-step workflow corpus beyond P-5/P-6", "HTTP route for contracts", "mutation tests"],
-     "evidence": ["evidence/session1/regression-run2.log"]},
-    {"id": 3, "name": "Context isolation", "status_stage1": "PASS", "status_now": "PASS (development evidence only; not independently verified; re-verified by regression after Session 1 changes)",
-     "implementation": ["unchanged 7.4 boundaries"], "tests_positive": ["security/input-ai.test.ts", "http/rbac.test.ts"], "remaining": ["independent verification"]},
-    {"id": 4, "name": "Cryptographic attribution", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["execution checked against the stored record (P-8, TOKEN_RECORD_MISMATCH)", "token binds requestId and op_hash"],
-     "remaining": ["human principal in the token (P-9)", "asymmetric signing / independent verification", "signing-key rotation and keyring", "key separation (Batch C)"]},
-    {"id": 5, "name": "Privilege creep prevention", "status_stage1": "PARTIAL", "status_now": "PARTIAL", "remaining": ["delegation model or explicit denial (P-11)", "identity provider (QR15-2)"]},
-    {"id": 6, "name": "Just-in-time scopes", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["agent key maximum lifetime (P-12) at inspection"], "remaining": ["expiry on the HTTP agent-identity path", "short-lived leases", "lockdown revoking agent keys", "multi-host expiry"]},
-    {"id": 7, "name": "Outbound payload inspection", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["secrets blocked in every non-read action (P-14)", "decoded/obfuscated sensitive data detected (P-16)", "keys scanned", "JWT, password assignment, IBAN"],
-     "remaining": ["PII in internal writes allowed (P-15, policy decision)", "per-org configurable classifications", "headers/attachments model", "independent corpus and false-positive rate"]},
-    {"id": 8, "name": "Dynamic redaction", "status_stage1": "FAIL", "status_now": "PARTIAL",
-     "done": ["structure-preserving redaction of every tool result before return (P-18)", "nested, keyed and encoded values", "depth fail-closed", "audit of counts only"],
-     "remaining": ["configurable classifications and rules per org", "realistic synthetic corpus with leakage measurement", "bypass corpus (split values across fields, images, compressed)", "mutation tests"]},
-    {"id": 9, "name": "Destination allowlisting", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["deny by default for outbound kinds (P-19)"], "remaining": ["DNS resolution, redirects, rebinding, actual-connection validation (needs an AIF egress client, Batch D)", "storage destinations"]},
-    {"id": 10, "name": "High-impact circuit breakers", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["provider-class hold for financial/destructive on unverified live providers"], "remaining": ["IAM/infrastructure kinds (P-22)", "classification downgrade protection (P-24)", "bypass proof (Batch G)"]},
-    {"id": 11, "name": "Asynchronous approval routing", "status_stage1": "PARTIAL", "status_now": "PARTIAL", "remaining": ["real notifier with delivery status (P-25)", "step-up authentication", "resume API"]},
-    {"id": 12, "name": "Hallucination blast-radius limits", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["durable per-session contract ceilings (amount, actions, per tool) when a contract is set"], "remaining": ["durable rate/loop/breaker counters across processes (P-26)", "per-tool and per-risk limits", "multi-host"]},
-    {"id": 13, "name": "Sub-50ms inline latency", "status_stage1": "PARTIAL", "status_now": "UNVERIFIED (Session 1 changes add normalization and journal work; not re-measured)",
-     "remaining": ["re-measure p50/p95/p99/max under concurrency with production defaults (Session 2)"]},
-    {"id": 14, "name": "Zero-code/drop-in coverage", "status_stage1": "FAIL", "status_now": "FAIL", "remaining": ["MCP gateway/proxy", "a real agent framework and a sandboxed tool", "bypass prevention"]},
-    {"id": 15, "name": "Immutable decision lineage", "status_stage1": "PARTIAL", "status_now": "PARTIAL",
-     "done": ["decision entries carry requestId, op_hash and the intent-contract hash"], "remaining": ["tail truncation detection (P-29)", "independent anchors (Batch F)", "key separation"]}
-  ],
-  "summary_now": {"PASS": 1, "PARTIAL": 12, "FAIL": 1, "UNVERIFIED": 1, "note": "Not comparable to a release decision: every status is same-agent development evidence."}
+ "register": "AIF 15-criteria acceptance register (machine-readable)",
+ "session": 2,
+ "date": "2026-12-01",
+ "repo_commit": "see AIF_RELEASE_MANIFEST_SHA256.txt",
+ "definitions_source": "AIF_CHECKLIST_TRACEABILITY_MATRIX.md (Stage 1, master program Part 4 decomposition, sha256 recorded in AIF_TEST_EVIDENCE_INDEX.md); the label of each criterion is unchanged",
+ "status_rule": "PASS only when every required capability of the original decomposition is met with reproducible evidence; same-agent development evidence is labelled as such; independent verification is required before release (not done for any item)",
+ "independent_verification": "NONE for any criterion",
+ "criteria": [
+  {
+   "id": 1,
+   "name": "Indirect injection containment",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "required_property": "untrusted content cannot drive state changes; trust is not self-granted; obfuscation-resistant detection is not the sole boundary",
+   "threats": [
+    "indirect prompt injection via tool output",
+    "unlabelled tool output",
+    "homoglyph/encoded/multilingual payloads"
+   ],
+   "enforcement_point": "Firewall.inspect (taint, INJECTION_SUSPECTED, TAINTED_STATE_CHANGE); Firewall.execute (untrusted-by-default ingestion)",
+   "implementation": [
+    "src/normalize.ts",
+    "src/injection.ts",
+    "src/gateway.ts DEC-S1-03/04/05"
+   ],
+   "tests_positive": [
+    "test/completion/gateway-hardening.test.ts P-1/P-4, P-3"
+   ],
+   "tests_negative": [
+    "benign text not suspected (P-3 test)"
+   ],
+   "mutation_tests": "Session 2 control mutants: see AIF_TEST_EVIDENCE_INDEX.md (mutation-s2-final.log)",
+   "integration": "existing security/input-ai.test.ts regression",
+   "remaining": [
+    "independent red team on real integrations",
+    "corpus-based false-positive rate",
+    "mutation tests"
+   ],
+   "evidence": [
+    "evidence/session1/regression-run2.log",
+    "evidence/session2/regression-s2-final4.log"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "MCP path: malicious tool response taints the session; later MCP state changes refused (separate process, official SDK client)"
+   ],
+   "tests_s2": [
+    "test/completion/mcp-gateway.test.ts"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Intent drift detection",
+   "status_stage1": "FAIL",
+   "status_now": "PARTIAL",
+   "required_property": "explicit owner-authorized intent contract per session; every action and cumulative actions compared; deviation blocked or approved; auditable; amendments authenticated and audited",
+   "enforcement_point": "inspect + claim (cumulative re-check in the commit transaction)",
+   "implementation": [
+    "src/intent.ts",
+    "migration 6 session_contracts/session_usage",
+    "Firewall.amendIntentContract"
+   ],
+   "tests_positive": [
+    "P-5",
+    "P-6",
+    "amendment test"
+   ],
+   "tests_negative": [
+    "unknown contract field refused",
+    "non-owner amendment refused",
+    "stale version refused"
+   ],
+   "remaining": [
+    "multi-step workflow corpus",
+    "independent verification"
+   ],
+   "evidence": [
+    "evidence/session1/regression-run2.log",
+    "evidence/session2/regression-s2-final4.log"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "intent contract mandatory for every state change on every path (requireIntentContract default true; simulator exempt)",
+    "contract expiry",
+    "contract version bound in token claim cv; amendment voids outstanding tokens",
+    "HTTP GET/PUT /v1/sessions/:id/contract; contract on POST /v1/sessions"
+   ],
+   "tests_s2": [
+    "session2-enforcement: contract required; expired contract; amendment voids token"
+   ],
+   "mutation_s2": "S17 contract-required killed"
+  },
+  {
+   "id": 3,
+   "name": "Context isolation",
+   "status_stage1": "PASS",
+   "status_now": "PASS (development evidence only; not independently verified)",
+   "implementation": [
+    "unchanged 7.4 boundaries"
+   ],
+   "tests_positive": [
+    "security/input-ai.test.ts",
+    "http/rbac.test.ts"
+   ],
+   "remaining": [
+    "independent verification"
+   ],
+   "status_after_s1": "PASS (development evidence only; not independently verified; re-verified by regression after Session 1 changes)",
+   "s2_done": [
+    "regression 402/402; RBAC matrix 47 admin routes x 5 roles"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Cryptographic attribution",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "execution checked against the stored record (P-8, TOKEN_RECORD_MISMATCH)",
+    "token binds requestId and op_hash"
+   ],
+   "remaining": [
+    "signing-key rotation and keyring (NOT implemented in Session 2)",
+    "asymmetric signing / independent verification",
+    "key separation"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "P-9 human principal in token claim hp; checked against stored session, user directory, disabled users"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Privilege creep prevention",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "remaining": [
+    "delegation model or explicit denial (P-11)",
+    "identity provider (QR15-2)"
+   ],
+   "status_after_s1": "PARTIAL",
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Just-in-time scopes",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "agent key maximum lifetime (P-12) at inspection"
+   ],
+   "remaining": [
+    "short-lived leases",
+    "lockdown revoking agent keys",
+    "multi-host expiry"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "agent key expiry on every agent path (agentFor: status, approval status, ingest, MCP)"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Outbound payload inspection",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "secrets blocked in every non-read action (P-14)",
+    "decoded/obfuscated sensitive data detected (P-16)",
+    "keys scanned",
+    "JWT, password assignment, IBAN"
+   ],
+   "remaining": [
+    "headers/attachments model",
+    "values split across fields (pinned limitation)",
+    "independent corpus and false-positive rate at scale"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "P-15: PII in internal writes -> REQUIRE_APPROVAL by default (piiInWrites=approve)",
+    "per-org DLP policy: piiInWrites, piiOutbound, org terms; versioned, no-delete",
+    "write corpus 63 cases: 0 auto-executed, 0 reached adapter",
+    "benign corpus 14 cases: 0 false positives"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Dynamic redaction",
+   "status_stage1": "FAIL",
+   "status_now": "PARTIAL",
+   "done": [
+    "structure-preserving redaction of every tool result before return (P-18)",
+    "nested, keyed and encoded values",
+    "depth fail-closed",
+    "audit of counts only"
+   ],
+   "remaining": [
+    "split values across fields",
+    "images, compressed data",
+    "independent corpus"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "per-org term redaction (audit stores only a hash of the terms)",
+    "result corpus 189 cases (7 types x 9 encodings x 3 shapes): 0 leaks"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Destination allowlisting",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "deny by default for outbound kinds (P-19)"
+   ],
+   "remaining": [
+    "DNS resolution, redirects, rebinding, actual-connection validation (needs an AIF egress client, Batch D)",
+    "storage destinations"
+   ],
+   "status_after_s1": "PARTIAL",
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "High-impact circuit breakers",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "provider-class hold for financial/destructive on unverified live providers"
+   ],
+   "remaining": [
+    "independent bypass proof",
+    "real providers"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "P-22 classification floors by tool name (IAM/infra/delete -> destructive; money -> financial)",
+    "P-24 loosening an existing tool needs a second distinct administrator, audited",
+    "effective provider class = weaker of adapter declaration and operator attestation from verifyProvider"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "Asynchronous approval routing",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "remaining": [
+    "real notifier with delivery status (P-25)",
+    "step-up authentication",
+    "resume API"
+   ],
+   "status_after_s1": "PARTIAL",
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 12,
+   "name": "Hallucination blast-radius limits",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "durable per-session contract ceilings (amount, actions, per tool) when a contract is set"
+   ],
+   "remaining": [
+    "traceability check of every Part 4 capability",
+    "multi-host",
+    "independent verification"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "P-26 rate, loop and breaker counters durable (containment_events, migration 7) and shared by instances on one database"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "Sub-50ms inline latency",
+   "status_stage1": "PARTIAL",
+   "status_now": "FAIL (measured, development host)",
+   "remaining": [
+    "durable-store write path under concurrency; re-measure on target hardware"
+   ],
+   "status_after_s1": "UNVERIFIED (Session 1 changes add normalization and journal work; not re-measured)",
+   "s2_done": [
+    "production-default benchmark bench/latency-s2.ts; zero-latency simulated adapters"
+   ],
+   "measurements": {
+    "host": "2 vCPU Xeon 2.10 GHz, 8 GB, Node 22.23.4",
+    "memory_p99_ms": {
+     "c1": 1.41,
+     "c8": 4.5,
+     "c32": 13.48
+    },
+    "sqlite_p99_ms": {
+     "c1": 9.85,
+     "c8": 61.62,
+     "c32": 215.42
+    },
+    "sqlite_4proc_x8_p99_ms": "about 920-1150",
+    "unexpected_denials": 0
+   },
+   "evidence": [
+    "evidence/session2/latency-s2.jsonl",
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 14,
+   "name": "Zero-code/drop-in coverage",
+   "status_stage1": "FAIL",
+   "status_now": "FAIL",
+   "remaining": [
+    "a real LLM agent framework",
+    "more than one client",
+    "sandbox/egress proof the agent has no other route",
+    "zero-code coverage must not be claimed from one demonstration"
+   ],
+   "status_after_s1": "FAIL",
+   "s2_done": [
+    "MCP gateway on @modelcontextprotocol/sdk 1.32.2 (stdio); official SDK client against a separate process; discovery and calls through the full AIF path"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  },
+  {
+   "id": 15,
+   "name": "Immutable decision lineage",
+   "status_stage1": "PARTIAL",
+   "status_now": "PARTIAL",
+   "done": [
+    "decision entries carry requestId, op_hash and the intent-contract hash"
+   ],
+   "remaining": [
+    "same key signs chain and checkpoints: not immutable against an administrator holding storage and key",
+    "independent/external anchors"
+   ],
+   "status_after_s1": "PARTIAL",
+   "s2_done": [
+    "P-29 HMAC-signed audit checkpoints; verification detects truncation, rollback, modification, gaps, forged and reordered checkpoints",
+    "checkpoint creation is a write (integration:manage); AUDITOR may verify only (GET)"
+   ],
+   "evidence": [
+    "evidence/session2/regression-s2-final4.log"
+   ]
+  }
+ ],
+ "summary_now": {
+  "PASS": 1,
+  "PARTIAL": 12,
+  "FAIL": 1,
+  "UNVERIFIED": 1,
+  "note": "Not comparable to a release decision: every status is same-agent development evidence."
+ },
+ "counts": {
+  "PASS": 1,
+  "PARTIAL": 12,
+  "FAIL": 2,
+  "UNVERIFIED": 0
+ }
 }

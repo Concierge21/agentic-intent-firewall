@@ -1,45 +1,61 @@
-# AIF session handoff: Session 1 → Session 2
+# AIF session handoff: Session 2 → Session 3
+
+Session 1 handoff: `state-archive/session1/AIF_SESSION_HANDOFF.md`. Everything here is **same-agent** evidence; nothing has been independently verified.
 
 ## Start here (verify before trusting anything below)
 1. `cat /home/claude/AIF_COMPLETION_DIR.txt`. Expected: `/home/claude/aif-completion-a855C7`.
-2. `sha256sum /mnt/user-data/outputs/aif-command-center-batch7.4.zip`. Expected: `5d94457954f60f564407fca7f535c937ecf761198e115d169242df99b15f907a`. Note: the mandate text quotes `…af99…`, which is a typo (DEC-S1-01).
+2. `sha256sum /mnt/user-data/outputs/aif-command-center-batch7.4.zip`. Expected: `5d94457954f60f564407fca7f535c937ecf761198e115d169242df99b15f907a` (the Session 1 mandate's `…af99…` was a typo, DEC-S1-01).
 3. In `repo/aif`:
-   - `git log --oneline` should show the `completion-s1` tag;
-   - `git status` should be clean;
-   - `npx tsc --noEmit`;
-   - `node --test --test-timeout=120000 "test/**/*.test.ts"`. Expected: all pass, 375 tests (372 at `fba2471`, plus 3 added).
-4. `sha256sum -c state/AIF_RELEASE_MANIFEST_SHA256.txt`, run from the workspace root.
-5. If the workspace is gone (cloud sessions can be reset): restore it from `/mnt/user-data/outputs/aif-completion-session1.zip`. That zip holds the repository as a git bundle, plus the state and evidence. Verify it with `aif-completion-session1.SHA256SUMS`.
+   - `git tag` shows `baseline-7.4` (`567d55f`), `completion-s1` (`6664d40`), `completion-s2-rc1`;
+   - `git checkout completion-s2-rc1` (or branch `session2`); `git status` clean;
+   - `npm ci` (offline cache may be needed; the lockfile pins `@modelcontextprotocol/sdk` 1.32.2);
+   - `npx tsc --noEmit -p .` → exit 0;
+   - `node --test --test-timeout=120000 "test/**/*.test.ts"` → **402 tests, 402 pass** at the RC;
+   - `npm run test:sqlite` → **67 pass**.
+4. `sha256sum -c state/AIF_RELEASE_MANIFEST_SHA256.txt` from the workspace root.
+5. If the workspace is gone: restore from `/mnt/user-data/outputs/aif-completion-session2-rc1.zip` (git bundle + state + evidence), verified with `aif-completion-session2-rc1.SHA256SUMS`. The Session 1 archive is kept unchanged beside it.
 
-## Next tasks for Session 2, in priority order
+## What Session 2 delivered
+DEC-S2-01 to DEC-S2-14 in `AIF_MASTER_DECISION_REGISTER.md`. Criteria: PASS 1 (dev), PARTIAL 12, FAIL 2 (13 measured, 14), UNVERIFIED 0.
 
-1. **Decide DEC-S2-PENDING-01 and -02.**
-   - Make intent contracts and `requestId` **mandatory** for state-changing actions. This is needed for criterion 2 and for logical-request deduplication.
-   - Migrate the tests: add a default contract in `world()` and a `requestId` in `call()`. Keep the legacy behaviour only behind an explicit, audited compatibility flag, off by default.
-2. **HTTP surface** for the new features: a contract on session open, a contract amendment route, `requestId` on agent submit, EIJ status for agents and administrators. Then run RBAC tests on the new routes.
-3. **Agent-key expiry on `agentFor`** (OR-9), plus tests.
-4. **Criterion 10:** add `iam` and `infrastructure` kinds, or classify those names into a high-impact kind (P-22). Make classification downgrades need a second administrator or approval (P-24).
-5. **Criterion 12:** durable rate, loop and breaker counters (P-26). This needs migration 7, a memory equivalent, and the multiprocess test.
-6. **Criterion 15:** tail-truncation detection (P-29). Store the audit head in the rollback anchor, or in a separate anchor file, and verify it at startup.
-7. **Criterion 4:** a human principal in the token (P-9); a keyring and rotation for the signing key.
-8. **Criterion 7:** decide the policy for plain PII in internal writes (P-15). Add per-organization configurable classifications.
-9. **Criterion 8:** per-organization redaction rules; a synthetic leakage corpus (nested, split across fields, encoded, Unicode); measure leakage. Add a bypass corpus.
-10. **Criterion 13:** a proper latency measurement: production defaults (not 1e9 limits); concurrency 1, 8 and 32; multiprocess SQLite; report p50, p95, p99 and the maximum, with the sample count, hardware and load. The preliminary S1 numbers show a p99 rise (0.338 to 2.079 ms): profile it.
-11. **Criterion 14:** an MCP gateway. Implement a standards-based MCP proxy in front of the tool adapters, and test it with a local open-source agent and a sandboxed tool.
-12. **Falsely declared provider capability test:** a stub declared P2 that does not deduplicate. Reconciliation must detect the duplicate.
-13. **Mutation testing**, extended to the whole suite and to the 7.4 controls. Then build the RC1 evidence package.
-14. **Provider evaluation:** blocked until the owner names providers and supplies sandbox credentials (EB-2).
+## Defects found in Session 2 (all fixed, all same-agent)
+| # | Defect | How found | Fix |
+|---|---|---|---|
+| D-S2-1 | New usage table broke B4-F6: amounts above 2^53 micro-units made SQLite reads fail closed | regression | read as `CAST(... AS TEXT)` and `BigInt` |
+| D-S2-2 | `POST /v1/audit/checkpoint` reachable with `audit:read`: an AUDITOR could write to the audit log | RBAC matrix invariant "AUDITOR routes are GET only" | creation needs `integration:manage`; verification became a GET |
+| D-S2-3 | In-flight request refusal told the agent an administrator must reconcile it | multi-process race analysis | message now says wait and query; reconcile only if UNKNOWN |
+| D-S2-4 | Separation-of-duties fixture mutated the user map directly, which the SQLite store does not allow | SQLite subset | fixture uses the directory API (`ownerRole`) |
+| D-S2-5 | Verification suite: a double-applier returning equal answers was not distinguished by the test (mutant S33 survived) | mutation | test asserts the specific check result; effects are counted |
+| D-S2-6 | Multi-process and chaos tests assumed containment codes only; with key-derived request ids the journal may refuse first, or a replay may answer | final regression (intermittent) | tests accept either refusal family; money and execution invariants unchanged |
+
+## Next tasks for Session 3, in priority order
+1. **Signing-key rotation and keyring** (criterion 4, OR-11). Separate keys for tokens, the audit chain and checkpoints; key ids in tokens and checkpoints; overlap window; tests for rotation during in-flight tokens.
+2. **Criterion 13: durable-store latency.** SQLite p99 is 61.6 ms at concurrency 8 and about 1 s with 4 processes. Profile the write path (transactions per request, `busy_timeout`, WAL checkpointing, the counters table, journal writes). Re-run `bench/latency-s2.ts` with the same parameters.
+3. **Criterion 14.** Run a real open-source LLM agent framework through the MCP gateway, plus at least one more MCP client; put the agent in a sandbox without other egress and prove it. Do **not** claim zero-code coverage from one demonstration.
+4. **Criterion 8 and 7: split values** (OR-14) and a larger benign corpus for the false-positive rate.
+5. **Criterion 15: an external anchor** for checkpoints with a key the audit administrator does not hold (depends on 1).
+6. **Mutation:** extend beyond the 26 targeted mutants (operator-level tool across `src/`), and write the "other layer disabled" tests for B01 and B03 if the reviewer wants them (DEC-S2-14).
+7. **Q59 step 3 decision** (DEC-S2-12) with the reviewer.
+8. **Provider evaluation** with real sandboxes when EB-2 is resolved: run `verifyProvider` with an effect observer that reads the provider's own records.
+9. **Independent review** of Sessions 1 and 2 (EB-3, EB-4).
+
+## Mandate items not completed in Session 2
+- Priority 2: **signing-key rotation** (not started).
+- Priority 4: criterion 14 remains FAIL (no LLM agent, one client, no sandbox/egress proof).
+- Priority 6: criterion 13 measured and **fails** for the durable store; mutation testing was targeted (26 mutants), not exhaustive across the suite.
+- Q59 steps 1, 4–11 and all Q63 work: blocked (EB-1, EB-3).
 
 ## Do not
 - Touch `baseline/aif` (pristine). Use `repo/aif-7.4-wt` for 7.4 comparisons.
-- Open or clean the historical secret files or backups (cleanup is not authorized).
-- Claim a PASS without independent verification. Claim Q59 or Q63 progress beyond what the evidence shows.
+- Open or clean historical secret files or backups (cleanup not authorized, QR15-8).
+- Overwrite earlier archives in `/mnt/user-data/outputs`.
+- Claim PASS without independent verification; claim restore-safety, provider-side exactly-once, immutability of the same-key audit chain, zero-code coverage, or any real provider class.
 
-## Owner actions outstanding (not blocking Session 2 engineering)
+## Owner actions outstanding
 - **Q67:** name the independent reviewer (EB-3).
 - **QR15-5:** authorize a multi-host environment (EB-1).
 - **EB-2:** name providers and supply sandbox credentials.
 - **QR-NEW-5:** appoint a security assessor (EB-4).
-- Confirm the 7.4 hash typo (DEC-S1-01).
-- Accept the migration-6 re-targeting for Q59 (DEC-S1-15).
+- **DEC-S2-12:** decide whether Q59 step 3 is re-targeted to migrations 6–7 or R12 becomes migration 8.
+- **EB-6:** choose the agent framework(s) for criterion 14.
 - **QR15-8:** decide on cleanup of the historical residue.

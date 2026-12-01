@@ -29,6 +29,13 @@ This describes the code in `repo/aif` at the Session 1 commit. It separates what
 - `resolveExecution(SUCCEEDED|FAILED, note)` settles the ledger **and** the EIJ entry for that execution.
 - A late adapter success settles both as COMPLETED.
 
+## 3a. Session 2 additions
+- **Stored outcome.** On COMPLETED the redacted result (at most 64 KB) is written once to the journal. An identical retry by the same agent (same `op_hash`) gets it back with `REQUEST_REPLAYED`; nothing runs again. Different agent or changed operation: refused. Not restore-safe.
+- **Request status.** `GET /v1/agent/requests/:requestId` (agent) and `GET /v1/intents` (administrators, `execution:read`).
+- **Reconciliation from the provider.** `reconcileUnknown` calls `queryOutcome` **only** for an adapter whose effective class is P1–P3 (weaker of declaration and verified attestation). P4: manual HOLD; `resolveExecution` by an authorized human with a note remains the only way out.
+- **In flight vs. unknown.** A retry while the journal is DISPATCHED is refused with `REQUEST_OUTCOME_UNKNOWN` and told to wait and query; an administrator acts only if the execution becomes UNKNOWN.
+- **Tamper resistance.** Triggers refuse re-dispatch, rewrites, outcome changes and deletes of journal rows (migration 7).
+
 ## 4. What is not implemented (multi-host, Q63)
 
 DB-P, DB-S1, DB-S2, the DCS, REA, CKP, FENCE, the watchdog, epochs, terms, block reservation and floors. **None of them exists in code.** The R17 G-HA and R17RD designs remain designs. The parameters L, δ, W, B, G, D_max, K and T_ckp are **not measured**: there is no multi-host environment, so no measurement is possible here (`AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`).
