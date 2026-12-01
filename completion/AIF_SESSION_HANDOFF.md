@@ -6,14 +6,15 @@ Session 1 handoff: `state-archive/session1/AIF_SESSION_HANDOFF.md`. Everything h
 1. `cat /home/claude/AIF_COMPLETION_DIR.txt`. Expected: `/home/claude/aif-completion-a855C7`.
 2. `sha256sum /mnt/user-data/outputs/aif-command-center-batch7.4.zip`. Expected: `5d94457954f60f564407fca7f535c937ecf761198e115d169242df99b15f907a` (the Session 1 mandate's `…af99…` was a typo, DEC-S1-01).
 3. In `repo/aif`:
-   - `git tag` shows `baseline-7.4` (`567d55f`), `completion-s1` (`6664d40`), `completion-s2-rc1`;
-   - `git checkout completion-s2-rc1` (or branch `session2`); `git status` clean;
+   - `git tag` shows `baseline-7.4` (`567d55f`), `completion-s1` (`6664d40`), `completion-s2-rc1` (superseded, not reproducible), `completion-s2-rc2`;
+   - `git checkout completion-s2-rc2` (or branch `session2`); `git status` clean;
    - `npm ci` (offline cache may be needed; the lockfile pins `@modelcontextprotocol/sdk` 1.32.2);
    - `npx tsc --noEmit -p .` → exit 0;
    - `node --test --test-timeout=120000 "test/**/*.test.ts"` → **402 tests, 402 pass** at the RC;
    - `npm run test:sqlite` → **67 pass**.
 4. `sha256sum -c state/AIF_RELEASE_MANIFEST_SHA256.txt` from the workspace root.
-5. If the workspace is gone: restore from `/mnt/user-data/outputs/aif-completion-session2-rc1.zip` (git bundle + state + evidence), verified with `aif-completion-session2-rc1.SHA256SUMS`. The Session 1 archive is kept unchanged beside it.
+5. **Restoring Session 1 from its bundle:** the four `test/fixtures/*/*.db` files are missing from it (D-S2-7); copy them from the 7.4 zip.
+6. If the workspace is gone: restore from `/mnt/user-data/outputs/aif-completion-session2-rc2.zip` (git bundle + state + evidence), verified with `aif-completion-session2-rc2.SHA256SUMS`. The Session 1 archive is kept unchanged beside it.
 
 ## What Session 2 delivered
 DEC-S2-01 to DEC-S2-14 in `AIF_MASTER_DECISION_REGISTER.md`. Criteria: PASS 1 (dev), PARTIAL 12, FAIL 2 (13 measured, 14), UNVERIFIED 0.
@@ -26,6 +27,7 @@ DEC-S2-01 to DEC-S2-14 in `AIF_MASTER_DECISION_REGISTER.md`. Criteria: PASS 1 (d
 | D-S2-3 | In-flight request refusal told the agent an administrator must reconcile it | multi-process race analysis | message now says wait and query; reconcile only if UNKNOWN |
 | D-S2-4 | Separation-of-duties fixture mutated the user map directly, which the SQLite store does not allow | SQLite subset | fixture uses the directory API (`ownerRole`) |
 | D-S2-5 | Verification suite: a double-applier returning equal answers was not distinguished by the test (mutant S33 survived) | mutation | test asserts the specific check result; effects are counted |
+| D-S2-7 | **Release packaging:** the repository `.gitignore` excludes `*.db`, so the four 7.4 fixture databases were never committed (since `baseline-7.4`, so the Session 1 bundle has the same gap). A clean clone of the first RC bundle failed 10 migration tests | clean-clone reproduction of `completion-s2-rc1` | fixtures force-added (byte-identical to the 7.4 manifest); `completion-s2-rc2` issued; `rc1` kept as a historical tag, marked not reproducible |
 | D-S2-6 | Multi-process and chaos tests assumed containment codes only; with key-derived request ids the journal may refuse first, or a replay may answer | final regression (intermittent) | tests accept either refusal family; money and execution invariants unchanged |
 
 ## Next tasks for Session 3, in priority order

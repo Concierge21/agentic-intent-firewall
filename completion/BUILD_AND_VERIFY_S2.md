@@ -1,4 +1,4 @@
-# Reproducible build and verification: completion-s2-rc1
+# Reproducible build and verification: completion-s2-rc2
 
 **A development release candidate, not a production release.** Same-agent evidence only; nothing here is independently verified or certified.
 
@@ -9,10 +9,10 @@
 
 ## From the release archive
 ```sh
-unzip aif-completion-session2-rc1.zip -d aif-s2 && cd aif-s2
-sha256sum -c aif-completion-session2-rc1.contents.sha256      # every file in the archive
-git clone aif-completion-s2-rc1.bundle aif && cd aif
-git checkout completion-s2-rc1
+unzip aif-completion-session2-rc2.zip -d aif-s2 && cd aif-s2
+sha256sum -c aif-completion-session2-rc2.contents.sha256      # every file in the archive
+git clone aif-completion-s2-rc2.bundle aif && cd aif
+git checkout completion-s2-rc2
 git verify-commit HEAD 2>/dev/null || true                     # commits are not signed; integrity comes from the bundle hash
 ```
 

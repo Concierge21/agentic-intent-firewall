@@ -14,7 +14,7 @@
 | Criteria | PASS 1 (item 3, development evidence), PARTIAL 12, FAIL 2 (item 13 measured, item 14), UNVERIFIED 0 |
 | Independent verification | **none** |
 | Owner authorization in force | OWNER-AUTH-S1 and the Session 2 mandate: local implementation in an isolated working copy |
-| Release candidate | `completion-s2-rc1` (see `AIF_RELEASE_MANIFEST_SHA256.txt`); a **development** release candidate, not a production release |
+| Release candidate | `completion-s2-rc2` (`rc1` superseded: not reproducible from its bundle, D-S2-7) (see `AIF_RELEASE_MANIFEST_SHA256.txt`); a **development** release candidate, not a production release |
 
 ## Where things are
 
@@ -22,7 +22,7 @@
 |---|---|
 | Workspace | `/home/claude/aif-completion-a855C7` (pointer: `/home/claude/AIF_COMPLETION_DIR.txt`) |
 | Pristine 7.4 extraction | `baseline/aif` (manifest `state/baseline-7.4-file-manifest.sha256`, 173 files; re-verified OK in Session 2) |
-| Working repository | `repo/aif`. Branches: `main` (Session 1), `session2`. Tags: `baseline-7.4` (`567d55f`), `completion-s1` (`6664d40`), `completion-s2-rc1` |
+| Working repository | `repo/aif`. Branches: `main` (Session 1), `session2`. Tags: `baseline-7.4` (`567d55f`), `completion-s1` (`6664d40`), `completion-s2-rc1` (**not reproducible**: fixture databases missing, D-S2-7), `completion-s2-rc2` |
 | 7.4 worktree (benchmarks) | `repo/aif-7.4-wt` (at `baseline-7.4`) |
 | Canonical state documents | `state/`; committed copies at `repo/aif/completion/`; Session 1 versions in `state-archive/session1/` |
 | Evidence | `evidence/` (baseline), `evidence/session1/`, `evidence/session2/` |
