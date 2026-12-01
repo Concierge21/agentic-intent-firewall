@@ -7,7 +7,9 @@ import { base, mpWorld, race } from './mp.ts';
 import type { MW } from './mp.ts';
 
 const N = 8;
-const executed = (rs: any[]) => rs.filter((r) => r.status === 'EXECUTED').length;
+// Session 2: a copy that arrives after the original COMPLETED gets the stored outcome (status EXECUTED, replayed, nothing runs);
+// only real executions count here, and payCalls proves the provider saw exactly one call.
+const executed = (rs: any[]) => rs.filter((r) => r.status === 'EXECUTED' && !r.replayed).length;
 const payCalls = (rs: any[]) => rs.reduce((a, r) => a + (r.payCalls ?? 0), 0);
 const distinctProcesses = (rs: any[]) => new Set(rs.map((r) => r.pid)).size;
 const submit = (w: MW, sid: string, i: number, over: Record<string, unknown>) => ({ ...base(w, sid), scenario: 'submit', tool: 'issue_refund', args: { customer_id: 7, amount: 50 }, idempotencyKey: 'k' + i, ...over });
@@ -39,11 +41,14 @@ test(`${N} processes, ONE idempotency key: exactly one execution whether the cop
   const w = mpWorld(); const s = w.session();
   const same = await race(Array.from({ length: N }, () => submit(w, s.id, 0, { idempotencyKey: 'same', payDelayMs: 100 })));
   assert.equal(executed(same), 1); assert.equal(payCalls(same), 1);
-  assert.ok(same.filter((r) => r.status !== 'EXECUTED').every((r) => r.codes.some((c: string) => c === 'DUPLICATE_OPERATION' || c === 'IN_FLIGHT_DUPLICATE')));
+  // Session 2: the idempotency key also derives the request id, so a copy may be stopped by the journal (REQUEST_*) when it read the
+  // containment record before the winner committed and the journal after it dispatched. Each is a refusal naming the duplicate.
+  { const DUP = ['DUPLICATE_OPERATION', 'IN_FLIGHT_DUPLICATE', 'REQUEST_ALREADY_EXECUTED', 'REQUEST_OUTCOME_UNKNOWN'];
+    const bad = same.filter((r) => r.status !== 'EXECUTED' && !r.codes.some((c: string) => DUP.includes(c))); assert.deepEqual(bad.map((r) => `${r.status}:${r.codes.join(',')}`), [], 'every refused copy names the duplicate'); }
   const w2 = mpWorld(); const s2 = w2.session();
   const diff = await race(Array.from({ length: N }, (_, i) => submit(w2, s2.id, 0, { idempotencyKey: 'shared', args: { customer_id: 7, amount: 50 + i }, payDelayMs: 100 })));
   assert.equal(executed(diff), 1); assert.equal(payCalls(diff), 1);
-  assert.ok(diff.filter((r) => r.status !== 'EXECUTED').every((r) => r.codes.includes('IDEMPOTENCY_KEY_REUSE'))); w.fw.close(); w2.fw.close();
+  { const bad = diff.filter((r) => r.status !== 'EXECUTED' && !r.codes.some((c: string) => c === 'IDEMPOTENCY_KEY_REUSE' || c === 'REQUEST_CONFLICT')); assert.deepEqual(bad.map((r) => `${r.status}:${r.codes.join(',')}`), [], 'every conflicting copy is refused as a key reuse'); } w.fw.close(); w2.fw.close();
 });
 
 test(`${N} processes, daily limit 100: reservations can never jointly exceed it`, async () => {

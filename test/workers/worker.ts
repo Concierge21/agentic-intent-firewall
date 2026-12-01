@@ -31,7 +31,7 @@ const pay = new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.am
 fw.registerAdapter(pay);
 for (const n of ['crm', 'mail', 'net']) fw.registerAdapter(new SimulatedAdapter(n));
 const codes = (o: any) => (o.findings ?? []).map((f: any) => f.code);
-const brief = (o: any) => ({ status: o.status, decision: o.decision, codes: codes(o), executionState: o.executionState });
+const brief = (o: any) => ({ status: o.status, decision: o.decision, codes: codes(o), executionState: o.executionState, replayed: (o.reasons ?? []).some((x: string) => String(x).startsWith('REQUEST_REPLAYED')) });
 
 say('READY'); waitGo();
 let out: any;

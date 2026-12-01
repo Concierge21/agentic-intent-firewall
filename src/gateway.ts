@@ -1055,7 +1055,7 @@ export class Firewall {
         else if (j) tighten('BLOCK', j.state === 'COMPLETED' ? 'REQUEST_ALREADY_EXECUTED' : j.state === 'FAILED' ? 'REQUEST_FAILED' : 'REQUEST_OUTCOME_UNKNOWN',
           j.state === 'COMPLETED' ? 'This logical request already executed; it is not executed again'
             : j.state === 'FAILED' ? 'This logical request definitively failed; submit a new request id to try again'
-            : 'This logical request was dispatched and its outcome is not settled; it is never re-dispatched (an administrator must reconcile it)', 'medium');
+            : 'This logical request was dispatched and its outcome is not yet settled; it is never re-dispatched. Wait and query its status; if it stays unsettled (UNKNOWN) an administrator must reconcile it', 'medium');
       }
     }
     // Completion C4 (R17RD provider classes): a LIVE provider without verified fencing/idempotency (P3/P4) cannot have its
