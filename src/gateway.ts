@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { hashOf, randomId, safeEqual, sha256, sign, verifySigned } from './crypto.ts';
+import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256, sign, verifySigned } from './crypto.ts';
 import { UnconfiguredNotifier } from './approvals.ts';
 import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
@@ -633,6 +633,45 @@ export class Firewall {
   }
   queryAudit(userId: string, orgId: string, f?: Parameters<AuditPort['query']>[1]) { this.guard(userId, orgId, 'audit:read'); return this.audit.query(orgId, f); }
   verifyAudit(userId: string, orgId: string) { this.guard(userId, orgId, 'audit:read'); return this.audit.verify(orgId); }
+  /**
+   * Session 2 (P-29): a signed audit checkpoint {orgId, seq, hash, at}. Store it OUTSIDE this host (the R17 CKP role):
+   * verifyAuditCheckpoints() then detects truncation, deletion, modification, rollback to an older copy, and forged or
+   * reordered checkpoints. TRUST BOUNDARY: the checkpoint is HMAC-signed with the same key as the chain, so whoever holds
+   * that key AND the checkpoint store can forge both; this is detection against storage-only tampering, not immutability.
+   */
+  auditCheckpoint(userId: string, orgId: string): { orgId: string; seq: number; hash: string; at: number; sig: string } {
+    this.guard(userId, orgId, 'audit:read');
+    const h = this.audit.head(orgId);
+    if (!h) throw new AifError('NOT_FOUND', 'audit log is empty');
+    const body = { v: 1, orgId, seq: h.seq, hash: h.hash, at: this.now() };
+    const cp = { orgId, seq: h.seq, hash: h.hash, at: body.at, sig: hmacHex(this.key, 'aif-audit-checkpoint:' + canonical(body)) };
+    this.audit.append(orgId, 'audit.checkpoint', this.cid(), { by: userId, seq: h.seq, hash: h.hash }, this.now());
+    return cp;
+  }
+  verifyAuditCheckpoints(userId: string, orgId: string, cps: Array<{ orgId: string; seq: number; hash: string; at: number; sig: string }>) {
+    this.guard(userId, orgId, 'audit:read');
+    const problems: string[] = [];
+    const chain = this.audit.verify(orgId);
+    if (!chain.ok) problems.push(`CHAIN_BROKEN at ${chain.brokenAt}: ${chain.reason}`);
+    const head = this.audit.head(orgId);
+    const bySeq = new Map(this.audit.query(orgId).map((e) => [e.seq, e.hash]));
+    let lastSeq = -1, lastAt = -Infinity;
+    for (const [i, cp] of (Array.isArray(cps) ? cps : []).entries()) {
+      const body = { v: 1, orgId: cp?.orgId, seq: cp?.seq, hash: cp?.hash, at: cp?.at };
+      if (typeof cp?.sig !== 'string' || !safeEqual(cp.sig, hmacHex(this.key, 'aif-audit-checkpoint:' + canonical(body)))) { problems.push(`CHECKPOINT_INVALID_SIGNATURE #${i}`); continue; }
+      if (cp.orgId !== orgId) { problems.push(`CHECKPOINT_OTHER_ORG #${i}`); continue; }
+      if (cp.seq < lastSeq || cp.at < lastAt) problems.push(`CHECKPOINTS_REORDERED #${i}`);
+      lastSeq = Math.max(lastSeq, cp.seq); lastAt = Math.max(lastAt, cp.at);
+      if (!head || head.seq < cp.seq) problems.push(`TRUNCATED_OR_ROLLED_BACK: checkpoint #${i} saw seq ${cp.seq}, the log now ends at ${head ? head.seq : 'nothing'}`);
+      else if (bySeq.get(cp.seq) === undefined) problems.push(`MISSING_RANGE: entry ${cp.seq} is absent`);
+      else if (bySeq.get(cp.seq) !== cp.hash) problems.push(`MODIFIED_OR_DIVERGED: entry ${cp.seq} differs from checkpoint #${i}`);
+    }
+    // sequence contiguity (a deleted middle entry also breaks the chain link; this names the gap)
+    const seqs = [...bySeq.keys()].sort((a, b) => a - b);
+    for (let k = 1; k < seqs.length; k++) if (seqs[k] !== seqs[k - 1] + 1) { problems.push(`MISSING_RANGE: ${seqs[k - 1] + 1}..${seqs[k] - 1}`); break; }
+    if (seqs.length && seqs[0] !== 0) problems.push(`MISSING_RANGE: 0..${seqs[0] - 1}`);
+    return { ok: problems.length === 0, problems, head: head && { seq: head.seq, hash: head.hash }, checkpoints: Array.isArray(cps) ? cps.length : 0 };
+  }
   /** Executions whose outcome is UNKNOWN need a human to establish what actually happened downstream. */
   listExecutions(userId: string, orgId: string, state?: ExecState) { this.guard(userId, orgId, 'execution:read'); return this.executions.list(orgId, state); }
   resolveExecution(userId: string, orgId: string, executionId: string, outcome: 'SUCCEEDED' | 'FAILED', note: string) {

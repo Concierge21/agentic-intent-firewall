@@ -173,6 +173,10 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'POST', path: '/v1/sessions/:sessionId/content', access: A('session:open'), params: { sessionId: RE.session },
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
       handler: (c) => ok(fw.ingestAs(me(c).userId, me(c).orgId, c.params.sessionId, c.body)) },
+    /* ---- Session 2 (P-29): signed audit checkpoints (store them off-host) ---- */
+    { method: 'POST', path: '/v1/audit/checkpoint', access: A('audit:read'), handler: (c) => ok(fw.auditCheckpoint(me(c).userId, me(c).orgId), 201) },
+    { method: 'POST', path: '/v1/audit/verify-checkpoints', access: A('audit:read'), body: { t: 'object', required: ['checkpoints'], props: { checkpoints: { t: 'json-array' } } },
+      handler: (c) => ok(fw.verifyAuditCheckpoints(me(c).userId, me(c).orgId, c.body.checkpoints)) },
     /* ---- Session 2: organization DLP policy ---- */
     { method: 'GET', path: '/v1/dlp-policy', access: A('policy:read'), handler: (c) => ok(fw.dlpPolicy(me(c).userId, me(c).orgId)) },
     { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), body: { t: 'object', required: ['policy', 'expectedVersion'], props: { policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },

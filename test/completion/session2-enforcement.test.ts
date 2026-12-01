@@ -144,3 +144,31 @@ test('journal tamper resistance: the database refuses re-dispatch, rewrites, out
   for (const sql of bad) assert.throws(() => db.exec(sql), /intent journal|append-only/, sql);
   db.close();
 });
+
+test('P-29: signed off-host checkpoints detect tail truncation, rollback, modification, gaps, forged and reordered checkpoints', async () => {
+  const path = tmpDb();
+  const w = world({ fw: { backend: openSqliteBackend({ path, key: SECRET }) } }); const s = w.session();
+  for (let i = 0; i < 3; i++) await w.call(s.id, 'get_customer', { id: i });
+  const cp1 = w.fw.auditCheckpoint(w.A.auditor, 'orgA');
+  for (let i = 3; i < 6; i++) await w.call(s.id, 'get_customer', { id: i });
+  const cp2 = w.fw.auditCheckpoint(w.A.auditor, 'orgA');
+  assert.deepEqual(w.fw.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1, cp2]).problems, []);
+  const p = (cps: any[]) => w.fw.verifyAuditCheckpoints(w.A.auditor, 'orgA', cps).problems.join(' | ');
+  assert.match(p([{ ...cp2, seq: cp2.seq + 1 }]), /INVALID_SIGNATURE/);                     // forged
+  assert.match(p([cp2, cp1]), /REORDERED/);
+  assert.throws(() => w.fw.auditCheckpoint('adminB', 'orgA'), { code: 'FORBIDDEN' });
+  w.fw.close();
+  // storage-level tampering by someone WITHOUT the key: drop the guards and truncate the tail, then delete a middle entry
+  const db = new DatabaseSync(path);
+  db.exec('DROP TRIGGER audit_no_delete'); db.exec(`DELETE FROM audit WHERE org_id='orgA' AND seq > ${cp2.seq - 2}`);
+  db.close();
+  const fw2 = new Firewall({ signingKey: SECRET, now: () => w.clock.t, backend: openSqliteBackend({ path, key: SECRET, recovery: true } as any) });
+  const r = fw2.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1, cp2]);
+  assert.equal(r.ok, false); assert.match(r.problems.join(' | '), /TRUNCATED_OR_ROLLED_BACK/);
+  assert.equal(fw2.audit.verify('orgA').ok, true, 'the chain alone cannot see a truncated tail: that is why checkpoints exist');
+  fw2.close();
+  const db2 = new DatabaseSync(path); db2.exec(`DELETE FROM audit WHERE org_id='orgA' AND seq = 2`); db2.close();
+  const fw3 = new Firewall({ signingKey: SECRET, now: () => w.clock.t, backend: openSqliteBackend({ path, key: SECRET, recovery: true } as any) });
+  assert.match(fw3.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1]).problems.join(' | '), /MISSING_RANGE|CHAIN_BROKEN/);
+  fw3.close();
+});
