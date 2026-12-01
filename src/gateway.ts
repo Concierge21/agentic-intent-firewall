@@ -553,6 +553,28 @@ export class Firewall {
     if (!['P1', 'P2', 'P3', 'P4'].includes(cls) || typeof evidenceRef !== 'string' || !evidenceRef.trim()) throw new AifError('INVALID', 'provider attestation needs a class and an evidence reference');
     this.attested.set(adapterName, { cls, evidenceRef: evidenceRef.slice(0, 300) });
   }
+  /** Session 2: attest ONLY what a verification run demonstrated (src/provider/verify.ts). */
+  attestFromVerification(r: { adapter: string; verifiedClass: ProviderClass; at: number; checks: Array<{ name: string; passed: boolean }> }): ProviderClass {
+    this.attestProviderClass(r.adapter, r.verifiedClass, `verification run at ${r.at}: ${r.checks.filter((c) => c.passed).map((c) => c.name).join(', ') || 'no capability demonstrated'}`);
+    return r.verifiedClass;
+  }
+  /**
+   * Session 2: reconcile UNKNOWN logical requests with providers that can be QUERIED (verified P1-P3). APPLIED -> settled
+   * SUCCEEDED/COMPLETED. NOT_FOUND or no query support -> stays UNKNOWN (held) for a human: absence in a query is not proof
+   * that a delayed request will never land. Never re-dispatches anything.
+   */
+  async reconcileUnknown(userId: string, orgId: string): Promise<Array<{ requestId: string; executionId: string; result: 'SETTLED_APPLIED' | 'HELD' }>> {
+    this.guard(userId, orgId, 'execution:resolve');
+    const out: Array<{ requestId: string; executionId: string; result: 'SETTLED_APPLIED' | 'HELD' }> = [];
+    for (const j of this.backend.intents.journal.list(orgId, 'UNKNOWN')) {
+      const rec = this.executions.get(j.executionId); const spec = rec && this.registry.tool(orgId, rec.tool); const ad = spec && this.adapters.get(spec.adapter);
+      const cls = ad ? this.effectiveProviderClass(ad) : 'P4';
+      const q = ad?.queryOutcome && cls !== 'P4' ? await ad.queryOutcome(j.idemKey).catch(() => 'UNKNOWN' as const) : 'UNKNOWN';
+      if (q === 'APPLIED' && rec?.state === 'UNKNOWN') { this.resolveExecution(userId, orgId, j.executionId, 'SUCCEEDED', `reconciled: provider reports the request applied (class ${cls})`); out.push({ requestId: j.requestId, executionId: j.executionId, result: 'SETTLED_APPLIED' }); }
+      else { this.adminAudit(orgId, 'execution.reconcile_held', { by: userId, requestId: j.requestId, executionId: j.executionId, providerClass: cls, query: q }); out.push({ requestId: j.requestId, executionId: j.executionId, result: 'HELD' }); }
+    }
+    return out;
+  }
   effectiveProviderClass(a: { name: string; providerClass?: ProviderClass }): ProviderClass {
     const att = this.attested.get(a.name)?.cls ?? 'P4'; const self = a.providerClass ?? 'P4';
     return att > self ? att : self;                                      // 'P4' > 'P1' lexically: the weaker class wins

@@ -23,6 +23,8 @@ export interface Adapter {
    *  Declaring a class is a claim that must be backed by a provider evaluation (AIF_PROVIDER_CAPABILITY_MATRIX.md). */
   providerClass?: import('./eij.ts').ProviderClass;
   execute(tool: string, args: Record<string, unknown>, ctx: AdapterContext): Promise<unknown>;
+  /** Session 2 (P3+): ask the provider whether the request with this stable idempotency key was applied. */
+  queryOutcome?(stableIdempotencyKey: string): Promise<'APPLIED' | 'NOT_FOUND' | 'UNKNOWN'>;
   validateResult(result: unknown): boolean;
   /** Optional: REAL resource metadata for impact assessment (counts, reversibility, systems). Never estimates. */
   describeImpact?(tool: string, args: Record<string, unknown>): Promise<ImpactMetadata>;
