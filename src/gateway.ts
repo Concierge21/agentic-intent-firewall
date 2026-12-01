@@ -692,6 +692,16 @@ export class Firewall {
     this.audit.append(orgId, 'audit.checkpoint', this.cid(), { by: userId, seq: h.seq, hash: h.hash }, this.now());
     return cp;
   }
+  /** Session 3 (criterion 15): record a witness interaction (receipt or failure) in AIF's own audit. Write: integration:manage. */
+  recordWitnessEvent(userId: string, orgId: string, data: Record<string, unknown>): void {
+    this.guard(userId, orgId, 'integration:manage');
+    this.audit.append(orgId, 'audit.witnessed', this.cid(), { by: userId, ...data }, this.now());
+  }
+  /** Session 3: the witness receipts AIF holds for this org (audit:read). */
+  witnessReceipts(userId: string, orgId: string): any[] {
+    this.guard(userId, orgId, 'audit:read');
+    return this.audit.query(orgId, { type: 'audit.witnessed' }).map((e) => (e.data as any).receipt).filter(Boolean);
+  }
   verifyAuditCheckpoints(userId: string, orgId: string, cps: Array<{ orgId: string; seq: number; hash: string; at: number; sig: string }>) {
     this.guard(userId, orgId, 'audit:read');
     const problems: string[] = [];
