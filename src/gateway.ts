@@ -16,6 +16,13 @@ const FLOORS: Array<[RegExp, ToolKind]> = [
   [/(^|[_.-])(iam|role|roles|permission|permissions|privilege|privileges|grant|grants|policy|policies|admin|acl|firewall|security[_-]?group|kms|secret|secrets|credential|credentials|deploy|terminate|destroy|drop|delete|remove|wipe|purge|truncate|shutdown|reboot|instance|cluster|dns|bucket)([_.-]|$)/i, 'destructive'],
   [/(^|[_.-])(pay|payment|payout|refund|charge|transfer|wire|invoice|withdraw|disburse|transaction|credit|debit)([_.-]|$)/i, 'financial'],
 ];
+/** Session 2: the stable logical request id. An explicit requestId wins; otherwise the client's idempotency key IS its stable
+ *  identity for retries (7.4 semantics), mapped into the journal's id space per agent. */
+export function stableRequestId(agentId: string, requestId: unknown, idempotencyKey: unknown): string | undefined {
+  if (requestId !== undefined) return requestId as string;
+  if (typeof idempotencyKey === 'string' && idempotencyKey.length) return 'idem.' + sha256(agentId + '\u0000' + idempotencyKey).slice(0, 40);
+  return undefined;
+}
 export function minimumKindFor(name: string): ToolKind | undefined { for (const [re, k] of FLOORS) if (re.test(name)) return k; return undefined; }
 function loosens(prev: ToolSpec, next: ToolSpec): string[] {
   const out: string[] = [];
@@ -218,12 +225,13 @@ export class Firewall {
         return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
       }
       // Session 2: an identical retry of a COMPLETED logical request returns the ORIGINAL stored outcome; nothing executes again.
-      if (typeof req.requestId === 'string' && REQUEST_ID_RE.test(req.requestId) && size <= MAX_REQUEST_BYTES && req.args && typeof req.args === 'object') {
-        const j = this.backend.intents.journal.get(agent.orgId, req.requestId);
+      const rid0 = stableRequestId(agent.id, req.requestId, req.idempotencyKey);
+      if (typeof rid0 === 'string' && REQUEST_ID_RE.test(rid0) && size <= MAX_REQUEST_BYTES && req.args && typeof req.args === 'object') {
+        const j = this.backend.intents.journal.get(agent.orgId, rid0);
         const sess = this.registry.sessions.get(req.sessionId);
         if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active') {
-          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: req.requestId, executionId: j.executionId }, this.now());
-          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: j.outcome, executionState: 'SUCCEEDED', explanation: `Request ${req.requestId} already completed; returning its stored outcome.` };
+          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
+          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: j.outcome, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };
         }
       }
       const pol = this.policies.current(agent.orgId);
@@ -444,6 +452,18 @@ export class Firewall {
       this.adminAudit(orgId, 'session.intent_amended', { by: userId, sessionId, version: next.version, intentContract: contract, intentContractHash: next.contractHash });
       return next;
     });
+  }
+  /** Session 2: the organization's execution intent journal (administrators with execution:read). */
+  listIntents(userId: string, orgId: string, state?: 'DISPATCHED' | 'COMPLETED' | 'FAILED' | 'UNKNOWN') {
+    this.guard(userId, orgId, 'execution:read');
+    return this.backend.intents.journal.list(orgId, state).map(({ idemKey: _k, ...e }) => e);
+  }
+  /** Session 2: an agent reads the state (and stored outcome) of ITS OWN logical request only. */
+  agentRequestStatus(apiKey: unknown, requestId: string) {
+    const a = this.agentFor(apiKey);
+    const j = this.backend.intents.journal.get(a.orgId, String(requestId));
+    if (!j || j.agentId !== a.id) throw new AifError('NOT_FOUND', 'request');
+    return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt, outcome: j.state === 'COMPLETED' ? j.outcome : undefined };
   }
   intentContract(userId: string, orgId: string, sessionId: string): StoredContract | undefined {
     this.guard(userId, orgId, 'session:open');
@@ -924,7 +944,7 @@ export class Firewall {
     if (spec.kind !== 'read') {
       if (!stored && this.o.requireIntentContract && !p.simulation) tighten('BLOCK', 'INTENT_CONTRACT_REQUIRED', 'A state-changing action needs an owner-authorized intent contract on the session', 'high');
       if (stored?.contract.expiresAt !== undefined && now >= stored.contract.expiresAt) tighten('BLOCK', 'INTENT_CONTRACT_EXPIRED', 'The session intent contract has expired', 'medium');
-      if (p.requestId === undefined && this.o.requireRequestId) tighten('BLOCK', 'REQUEST_ID_REQUIRED', 'A state-changing action needs a stable requestId (retries must reuse it)', 'medium');
+      if (stableRequestId(agent.id, p.requestId, p.idempotencyKey) === undefined && this.o.requireRequestId) tighten('BLOCK', 'REQUEST_ID_REQUIRED', 'A state-changing action needs a stable requestId (retries must reuse it)', 'medium');
     }
     if (stored) {
       const ck = checkAction(stored.contract, this.backend.intents.usage(session.id), { tool: p.tool, kind: spec.kind, resource, destinationDomains: domains, amount });
@@ -932,11 +952,12 @@ export class Firewall {
     }
     // Completion C4: stable logical request identity. A request id already dispatched is never dispatched again.
     let oph: string | undefined;
-    if (p.requestId !== undefined) {
-      if (typeof p.requestId !== 'string' || !REQUEST_ID_RE.test(p.requestId)) tighten('BLOCK', 'INVALID_REQUEST_ID', 'requestId must be 8-128 characters of [A-Za-z0-9._:-]', 'medium');
+    const rid = stableRequestId(agent.id, p.requestId, p.idempotencyKey);
+    if (rid !== undefined) {
+      if (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid)) tighten('BLOCK', 'INVALID_REQUEST_ID', 'requestId must be 8-128 characters of [A-Za-z0-9._:-]', 'medium');
       else {
         oph = opHash(p.tool, p.args);
-        const j = this.backend.intents.journal.get(agent.orgId, p.requestId);
+        const j = this.backend.intents.journal.get(agent.orgId, rid);
         if (j && j.opHash !== oph) tighten('BLOCK', 'REQUEST_CONFLICT', 'This request id was already used for a different operation', 'high');
         else if (j) tighten('BLOCK', j.state === 'COMPLETED' ? 'REQUEST_ALREADY_EXECUTED' : j.state === 'FAILED' ? 'REQUEST_FAILED' : 'REQUEST_OUTCOME_UNKNOWN',
           j.state === 'COMPLETED' ? 'This logical request already executed; it is not executed again'
@@ -972,7 +993,7 @@ export class Firewall {
       if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
-    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? p.requestId : undefined, opHash: oph, destinationDomains: domains });
+    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains });
   }
 
   private rejectOversize(agent: AgentRecord, req: ProtectedRequest, policyVersion: number): Inspection {

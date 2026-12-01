@@ -92,6 +92,7 @@ const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapte
 } };
 const agentReqSchema: Schema = { t: 'object', required: ['sessionId', 'tool', 'args'], props: {
   sessionId: id(RE.session), tool: id(RE.tool), args: { t: 'json-object' }, idempotencyKey: id(RE.idem), approvalId: id(RE.approval),
+  requestId: { t: 'string', min: 8, max: 128, re: /^[A-Za-z0-9._:-]{8,128}$/ },
 } };
 function checkToolParams(spec: ToolSpec): void {
   const keys = Object.keys(spec.params);
@@ -167,11 +168,19 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'POST', path: '/v1/agents/:agentId/revoke', access: A('agent:manage'), params: { agentId: RE.agent }, handler: (c) => { fw.revokeAgent(me(c).userId, me(c).orgId, c.params.agentId); return ok({ revoked: true }); } },
     { method: 'POST', path: '/v1/agents/:agentId/rotate-key', access: A('agent:manage'), params: { agentId: RE.agent }, handler: (c) => ok({ apiKey: fw.rotateAgentKey(me(c).userId, me(c).orgId, c.params.agentId), note: 'shown once; the previous key and its outstanding execution tokens no longer work' }) },
     { method: 'GET', path: '/v1/agents/:agentId/scorecard', access: A('audit:read'), params: { agentId: RE.agent }, handler: (c) => ok(fw.scorecard(me(c).userId, me(c).orgId, c.params.agentId)) },
-    { method: 'POST', path: '/v1/sessions', access: A('session:open'), body: { t: 'object', required: ['agentId', 'instruction'], props: { agentId: id(RE.agent), instruction: S.text(4000, 1), scopeTools: { t: 'array', max: 100, items: id(RE.tool) } } },
+    { method: 'POST', path: '/v1/sessions', access: A('session:open'), body: { t: 'object', required: ['agentId', 'instruction'], props: { agentId: id(RE.agent), instruction: S.text(4000, 1), scopeTools: { t: 'array', max: 100, items: id(RE.tool) }, intentContract: { t: 'json-object' } } },
       handler: (c) => { const s = fw.openSessionAs(me(c).userId, me(c).orgId, c.body); return ok({ sessionId: s.id, agentId: s.agentId, userId: s.userId, scopeTools: s.scopeTools, expiresAt: s.expiresAt }, 201); } },
     { method: 'POST', path: '/v1/sessions/:sessionId/content', access: A('session:open'), params: { sessionId: RE.session },
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
       handler: (c) => ok(fw.ingestAs(me(c).userId, me(c).orgId, c.params.sessionId, c.body)) },
+    /* ---- Session 2: intent contracts and the execution intent journal ---- */
+    { method: 'GET', path: '/v1/sessions/:sessionId/contract', access: A('session:open'), params: { sessionId: RE.session },
+      handler: (c) => { const k = fw.intentContract(me(c).userId, me(c).orgId, c.params.sessionId); if (!k) throw new AifError('NOT_FOUND', 'intent contract'); return ok(k); } },
+    { method: 'PUT', path: '/v1/sessions/:sessionId/contract', access: A('session:open'), params: { sessionId: RE.session },
+      body: { t: 'object', required: ['contract', 'expectedVersion'], props: { contract: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },
+      handler: (c) => ok(fw.amendIntentContract(me(c).userId, me(c).orgId, c.params.sessionId, c.body.contract, c.body.expectedVersion)) },
+    { method: 'GET', path: '/v1/intents', access: A('execution:read'), query: { state: { t: 'string', max: 20, enum: ['DISPATCHED', 'COMPLETED', 'FAILED', 'UNKNOWN'] } },
+      handler: (c) => ok(fw.listIntents(me(c).userId, me(c).orgId, c.query.state)) },
     { method: 'GET', path: '/v1/sessions/:sessionId/provenance', access: A('audit:read'), params: { sessionId: RE.session }, handler: (c) => ok(fw.provenance(me(c).userId, me(c).orgId, c.params.sessionId)) },
     { method: 'POST', path: '/v1/policy/simulate', access: A('simulate'),
       body: { t: 'object', required: ['agentId', 'tool', 'args'], props: { agentId: id(RE.agent), tool: id(RE.tool), args: { t: 'json-object' }, tainted: { t: 'bool' }, injectionSuspected: { t: 'bool' }, alternateRules: { t: 'json-array' } } },
@@ -246,6 +255,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/agent/executions/:executionId', access: { kind: 'agent' }, params: { executionId: RE.execution }, handler: (c) => ok(fw.agentExecutionStatus(c.agentKey, { executionId: c.params.executionId })) },
     { method: 'GET', path: '/v1/agent/executions', access: { kind: 'agent' }, query: { idempotencyKey: id(RE.idem) },
       handler: (c) => { if (!c.query.idempotencyKey) throw new ValidationError('query.idempotencyKey', 'required'); return ok(fw.agentExecutionStatus(c.agentKey, { idempotencyKey: c.query.idempotencyKey })); } },
+    { method: 'GET', path: '/v1/agent/requests/:requestId', access: { kind: 'agent' }, params: { requestId: /^[A-Za-z0-9._:-]{8,128}$/ },
+      handler: (c) => ok(fw.agentRequestStatus(c.agentKey, c.params.requestId)) },
     { method: 'GET', path: '/v1/agent/approvals/:approvalId', access: { kind: 'agent' }, params: { approvalId: RE.approval }, handler: (c) => ok(fw.agentApprovalStatus(c.agentKey, c.params.approvalId)) },
     { method: 'POST', path: '/v1/agent/sessions/:sessionId/content', access: { kind: 'agent' }, params: { sessionId: RE.session }, body: { t: 'object', required: ['source', 'text'], props: { source: S.text(150, 1), text: S.text(10_000) } },
       handler: (c) => ok(fw.agentIngest(c.agentKey, c.params.sessionId, c.body)) },

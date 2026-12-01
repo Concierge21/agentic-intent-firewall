@@ -63,7 +63,7 @@ export async function apiWorld(o: ApiWorldOpts = {}) {
   });
   /** Opens a session for the agent as `userId` (default adminA, so APPROVERS may approve its requests). */
   const openSession = async (userId = 'adminA', scopeTools?: string[]) => {
-    const r = await as(userId).post('/v1/sessions', { agentId: w.agentId, instruction: 'Help customers with orders and refunds', ...(scopeTools ? { scopeTools } : {}) });
+    const r = await as(userId).post('/v1/sessions', { agentId: w.agentId, instruction: 'Help customers with orders and refunds', intentContract: { objective: 'Help customers with orders and refunds (test fixture contract)' }, ...(scopeTools ? { scopeTools } : {}) });
     if (r.status !== 201) throw new Error('session ' + JSON.stringify(r.json)); return r.json.data.sessionId as string;
   };
   const close = async () => { await api.close({ drainMs: 2000 }); };
