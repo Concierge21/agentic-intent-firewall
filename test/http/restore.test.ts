@@ -55,7 +55,9 @@ test('restore with the CLI (restore --from): every admin token issued before OR 
     servers = await Promise.all([main(w.dbPath, w.anchorDir), main(w.dbPath, w.anchorDir)]);
     await assertAllRejected(servers, s.all);
     const sub = await call(servers[0].base, 'POST', '/v1/agent/submit', { token: w.apiKey, body: { sessionId: s.sid, tool: 'get_customer', args: { id: 1 } } });
-    assert.deepEqual(codesOf(sub), ['ORG_SUSPENDED'], 'the restore lockdown turned the kill switch on');
+    // Session 3 (criterion 6): the restore lockdown also invalidates every agent key (a key rotated away or revoked after the
+    // backup must not come back), so the pre-restore key is refused at authentication...
+    assert.equal(sub.status, 401, 'the pre-restore agent key is dead after the restore lockdown');
     // the documented limitation: password changes and disabling done AFTER the backup are forgotten by the restored copy
     const oldPw = await call(servers[1].base, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: 'analystA', password: s.oldAnalystPw } });
     assert.equal(oldPw.status, 200, 'LIMITATION (documented): the pre-backup password works again until an operator resets it');
@@ -63,6 +65,11 @@ test('restore with the CLI (restore --from): every admin token issued before OR 
     assert.equal(disabled.status, 200, 'LIMITATION (documented): a user disabled after the backup is enabled again until an operator disables them');
     const fresh = await call(servers[0].base, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: 'adminA', password: PW.adminA } }); assert.equal(fresh.status, 200);
     const t = fresh.json.data.token;
+    // ...and with a key re-issued by an administrator the kill switch the lockdown turned on still refuses everything
+    const reissued = await call(servers[0].base, 'POST', `/v1/agents/${w.agentId}/rotate-key`, { token: t });
+    assert.equal(reissued.status, 200, JSON.stringify(reissued.json));
+    const sub2 = await call(servers[1].base, 'POST', '/v1/agent/submit', { token: reissued.json.data.apiKey, body: { sessionId: s.sid, tool: 'get_customer', args: { id: 1 } } });
+    assert.deepEqual(codesOf(sub2), ['ORG_SUSPENDED'], 'the restore lockdown turned the kill switch on');
     assert.ok((await call(servers[1].base, 'GET', '/v1/audit?type=admin.restore.lockdown', { token: t })).json.data.entries.length === 1);
     await stopAll(servers, 'SIGTERM'); servers = await Promise.all([main(w.dbPath, w.anchorDir), main(w.dbPath, w.anchorDir)]);
     await assertAllRejected(servers, s.all);
