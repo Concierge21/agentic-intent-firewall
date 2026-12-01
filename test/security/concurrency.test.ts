@@ -85,7 +85,11 @@ test('chaos: 4 processes, random concurrent refunds / double executes / replays 
     assert.ok(results.filter((r: any) => r.killed).length >= 1, 'at least one process really was killed mid-run');
     assert.ok(inv.providerCalls > 10, 'the workload actually paid');
     const all = results.filter((r: any) => r.stats).map((r: any) => Object.keys(r.stats).join(' ')).join(' ');
-    for (const k of ['DUPLICATE_OPERATION', 'DAILY_SPEND_LIMIT', 'IDEMPOTENCY_KEY_REUSE']) assert.ok(all.includes(k), `the workload produced ${k} conflicts`);
+    for (const k of ['DAILY_SPEND_LIMIT', 'IDEMPOTENCY_KEY_REUSE']) assert.ok(all.includes(k), `the workload produced ${k} conflicts`);
+    // Session 2: a repeated key may be stopped by containment (DUPLICATE_OPERATION), by the journal (REQUEST_*), or, once the first
+    // completed, answered with the stored outcome (REPLAYED: nothing runs; the provider-call invariant above proves it).
+    assert.ok(/DUPLICATE_OPERATION|REQUEST_ALREADY_EXECUTED|REQUEST_OUTCOME_UNKNOWN|REPLAYED/.test(all), 'the workload produced duplicate-key attempts');
+    assert.ok(!/-nocode/.test(all), `every refusal carries a code: ${all}`);
   }
 });
 

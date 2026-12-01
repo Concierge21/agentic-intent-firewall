@@ -32,7 +32,7 @@ for (let i = 0; i < cfg.iterations; i++) {
     if (op < 50) {                                                   // refund under a key from a SHARED pool; 1 in 10 reuses a key with other args
       const k = rnd(cfg.keyPool); const amount = 1 + (k % 9) + (rnd(10) === 0 ? 20 : 0);
       const a = await req({ customer_id: 100 + k, amount }, { idempotencyKey: 'ck-' + k });
-      bump('authz:' + (a.status === 'AUTHORIZED' ? 'ok' : a.findings[0]?.code));
+      bump('authz:' + (a.status === 'AUTHORIZED' ? 'ok' : a.status === 'EXECUTED' && (a.reasons ?? []).some((x: string) => x.startsWith('REQUEST_REPLAYED')) ? 'REPLAYED' : a.findings[0]?.code ?? `${a.status}-nocode`));
       if (a.execToken) {
         const x = rnd(10);
         if (x < 8) bump('exec:' + (await fw.execute(a.execToken, { customer_id: 100 + k, amount })).status);
