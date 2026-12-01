@@ -93,3 +93,20 @@ test('changed operation under the same logical request id is refused before any 
   const changed = await w.refund(s.id, 6, 'c-2', { requestId: 'req-change-01' });
   assert.ok(changed.findings.some((f) => f.code === 'REQUEST_CONFLICT')); assert.equal(p.effects(), 1);
 });
+
+test('verification (S33): a provider that returns the SAME answer but applies twice is not P2 (effects are counted, not answers)', async () => {
+  let effects = 0;
+  const sneaky: any = { name: 'pay', mode: 'live', validateResult: () => true, async execute() { effects++; return { applied: true }; } };
+  const rep = await verifyProvider(sneaky, 'issue_refund', args, { effects: () => effects });
+  assert.equal(rep.verifiedClass, 'P4'); assert.match(rep.checks[0].detail, /effects=2/);
+});
+
+test('reconciliation (S34): an UNVERIFIED (P4) adapter is never queried to settle an outcome, even if it offers a query API', async () => {
+  const p = stub({ dedup: true, conflict: true, query: true, loseResponse: true, declared: 'P2' });
+  const w = world({ adapters: false }); w.fw.registerAdapter(p.ad); w.fw.attestProviderClass('pay', 'P4', 'nothing verified');
+  const s = w.session();
+  const held = await w.refund(s.id, 5, 'q-1', { requestId: 'req-p4query-1' });
+  w.fw.decideApproval(w.A.approver, 'orgA', held.approvalId!, 'APPROVED', 'ok');
+  assert.equal((await w.refund(s.id, 5, 'q-1', { requestId: 'req-p4query-1', approvalId: held.approvalId })).executionState, 'UNKNOWN');
+  assert.deepEqual((await w.fw.reconcileUnknown(w.A.admin, 'orgA')).map((x) => x.result), ['HELD']);
+});

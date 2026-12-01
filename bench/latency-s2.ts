@@ -18,7 +18,7 @@ const KEY = 'bench-signing-key-0123456789abcdef';
 const [backendKind = 'memory', concArg = '1', nArg = '2000'] = process.argv.slice(2);
 const workerIdx = process.argv.indexOf('--worker');
 const C = Number(concArg), N = Number(nArg), WARM = 300;
-const TOOLS = [
+const TOOLS: import('../src/types.ts').ToolSpec[] = [
   { name: 'get_customer', kind: 'read' as const, adapter: 'crm', params: { id: 'number' as const }, outputTrust: 'TRUSTED_SYSTEM' as const },
   { name: 'bulk_update', kind: 'write' as const, adapter: 'crm', params: { ids: 'array' as const }, countField: 'ids', outputTrust: 'TRUSTED_SYSTEM' as const },
   { name: 'issue_refund', kind: 'financial' as const, adapter: 'pay', params: { customer_id: 'number' as const, amount: 'number' as const }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' as const },
@@ -34,7 +34,7 @@ function makeFw(backend?: any) {
 function provision(fw: Firewall, agents: number) {
   fw.registry.createOrg('o', 'Bench', { trustedDomains: ['acme.com'] });
   fw.registry.addUser('o', 'admin', 'ORG_ADMIN'); fw.registry.addUser('o', 'owner', 'SECURITY_ENGINEER');
-  for (const t of TOOLS) fw.registerTool('admin', 'o', t);
+  for (const t of TOOLS) fw.registerTool('admin', 'o', t as any);
   fw.publishPolicy('admin', 'o', defaultRules(), 'bench');
   const out: Array<{ apiKey: string; sessionId: string }> = [];
   for (let i = 0; i < agents; i++) {

@@ -172,3 +172,13 @@ test('P-29: signed off-host checkpoints detect tail truncation, rollback, modifi
   assert.match(fw3.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1]).problems.join(' | '), /MISSING_RANGE|CHAIN_BROKEN/);
   fw3.close();
 });
+
+test('audit (B04): an entry rewritten with a correctly RECOMPUTED hash but no key is caught by the signature check (memory backend)', async () => {
+  const w = world(); const s = w.session(); await w.call(s.id, 'get_customer', { id: 1 });
+  const { hashOf } = await import('../../src/crypto.ts');
+  const chain: any[] = (w.fw.audit as any).chains.get('orgA');
+  const e = chain[chain.length - 1]; const { hash: _h, sig: _s, ...body } = e;
+  const forged = { ...body, data: { ...body.data, tool: 'something_else' } };
+  chain[chain.length - 1] = { ...forged, hash: hashOf(forged), sig: e.sig };          // attacker recomputes the hash, cannot re-sign
+  const v = w.fw.audit.verify('orgA'); assert.equal(v.ok, false); assert.equal(v.reason, 'invalid signature');
+});
