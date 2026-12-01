@@ -163,6 +163,12 @@ export interface Backend {
    * `fn` must be synchronous: a transaction must never span an `await`.
    */
   tx<T>(fn: () => T): T;
+  /**
+   * Session 3 (criterion 13): group commit. Runs fn in its own savepoint inside a shared transaction with every other fn
+   * queued in the same event-loop turn, and resolves ONLY after that transaction has durably committed. Same isolation as
+   * running the fns one after another; same durability as tx(); one fsync set per batch instead of per call.
+   */
+  txDurable<T>(fn: () => T): Promise<T>;
   close(): void;
   /** Rollback guard (SQLite file backends). `blocked` = the database cannot be proven current: every enforcement call fails closed. */
   restoreState?(): { blocked: boolean; status: string; detail: string };

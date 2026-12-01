@@ -27,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Db } from './db.ts';
-import { ensureWal, publishNewDatabaseFile } from './db.ts';
+import { beginImmediate, ensureWal, publishNewDatabaseFile } from './db.ts';
 
 export type Freshness =
   | 'FRESH'            // the database is the latest committed state of its lineage
@@ -146,6 +146,18 @@ export class RollbackGuard {
     if (d.gen === r.gen) return { status: 'DIVERGED', detail: `generation ${d.gen} matches the anchor but the history differs` };
     return { status: 'ANCHOR_BEHIND', detail: `database generation ${d.gen} is ahead of the anchor (${r.pending_gen ?? r.gen}): the anchor was rolled back or replaced` };
   }
+  /**
+   * Session 3 (criterion 13): the READ-side freshness gate (restoreBlock before serving a request) may reuse a report computed
+   * earlier in the SAME event-loop turn; any own write or recovery invalidates it, and it expires at the end of the turn.
+   * The WRITE-side check() inside every transaction never uses it: no write can commit on a stale database.
+   */
+  reportCached(): FreshnessReport {
+    if (this.cached) return this.cached;
+    const r = this.report();
+    if (!r.blocked) { this.cached = r; if (!this.cacheClear) { this.cacheClear = true; setImmediate(() => { this.cached = undefined; this.cacheClear = false; }); } }
+    return r;
+  }
+  private cached?: FreshnessReport; private cacheClear = false;
   /** Full freshness evaluation. Never throws. */
   report(): FreshnessReport {
     const base = { anchorPath: this.lineage ? this.anchorPath() : undefined };
@@ -186,10 +198,11 @@ export class RollbackGuard {
   check(): void { if (this.recovering) return; const r = this.report(); if (r.blocked) throw new RestoreRecoveryRequired(r); }
   /** After the transaction's work, before COMMIT: announce the next generation in the anchor (durably), then advance the db. */
   prepare(): void {
+    this.cached = undefined;
     if (this.recovering) return;
     const d = readLineage(this.db); if (!d) throw new RestoreRecoveryRequired(this.report());
     const a = this.openAnchor();
-    a.exec('BEGIN IMMEDIATE');
+    beginImmediate(a, this.busyMs);
     try {
       const r = this.readRow(a); const c = this.classify(d, r);
       if (c.status !== 'FRESH') throw new RestoreRecoveryRequired({ status: c.status, blocked: true, lineage: this.lineage, detail: c.detail, dbGen: d.gen, anchorGen: r.gen, anchorPath: this.anchorPath() });
@@ -200,12 +213,25 @@ export class RollbackGuard {
       this.myPending = tx;
     } catch (e) { try { a.exec('ROLLBACK'); } catch { /* not in a transaction */ } throw e; }
   }
-  /** After COMMIT: confirm the announced generation (best effort: if it fails, the next writer on this file confirms it). */
+  /**
+   * After COMMIT: confirm the announced generation. Session 3 (criterion 13): deferred by one event-loop turn. prepare() of the
+   * next write already records the committed generation as confirmed (it writes gen = the database's current generation), so
+   * under load the confirmation rides on the next write; when no write follows, this runs on the next turn, and close()
+   * runs it synchronously. The unconfirmed state in between is the one classify() already accepts (pending_file = this file),
+   * exactly as after a crash between COMMIT and confirmation; nothing new is accepted.
+   */
   finalize(): void {
+    if (!this.myPending || this.finalizeScheduled) return;
+    this.finalizeScheduled = true;
+    setImmediate(() => { this.finalizeScheduled = false; this.finalizeNow(); });
+  }
+  private finalizeScheduled = false;
+  /** Confirms the last committed generation now (best effort: if it fails, the next writer on this file confirms it). */
+  finalizeNow(): void {
     const tx = this.myPending; this.myPending = undefined; if (!tx || !this.anchor) return;
     const a = this.anchor;
     try {
-      a.exec('BEGIN IMMEDIATE');
+      beginImmediate(a, this.busyMs);
       try { const r = this.readRow(a); if (r.pending_tx === tx) this.writeRow(a, { lineage: r.lineage, gen: r.pending_gen!, tx: r.pending_tx!, file: r.pending_file!, pending_gen: null, pending_tx: null, pending_file: null }); a.exec('COMMIT'); }
       catch { try { a.exec('ROLLBACK'); } catch { /* ignore */ } }
     } catch { /* busy: leave it to the next writer */ }
@@ -214,8 +240,8 @@ export class RollbackGuard {
   abort(): void { this.myPending = undefined; }
 
   /* -------- recovery: the ONLY way out of a blocked state (called inside Db.recoveryTx) -------- */
-  beginRecovery(): void { this.recovering = true; }
-  endRecovery(): void { this.recovering = false; }
+  beginRecovery(): void { this.recovering = true; this.cached = undefined; }
+  endRecovery(): void { this.recovering = false; this.cached = undefined; }
   /** Re-anchors (or, for an unanchored database, adopts) THIS file as the authoritative state of its lineage. */
   reanchor(reason: string, info: Record<string, unknown>): { lineage: string; gen: number; previous: unknown } {
     let d = readLineage(this.db);
@@ -237,7 +263,7 @@ export class RollbackGuard {
     const a = this.openAnchor();
     const prevGen = previous && typeof previous === 'object' ? Math.max(Number((previous as any).gen ?? 0), Number((previous as any).pending_gen ?? 0)) : 0;
     const next = Math.max(d.gen, prevGen) + 1, tx = rid();
-    a.exec('BEGIN IMMEDIATE');
+    beginImmediate(a, this.busyMs);
     try {
       this.writeRow(a, { lineage: d.lineage, gen: next, tx, file: this.fileId, pending_gen: null, pending_tx: null, pending_file: null });
       a.prepare('INSERT INTO anchor_events (at, type, detail) VALUES (?,?,?)').run(Date.now(), reason, JSON.stringify({ ...info, dbGenBefore: d.gen, previous, file: this.fileId, dbPath: this.db.path }));
@@ -253,7 +279,7 @@ export class RollbackGuard {
   initNew(): 'created' | 'raced' {
     const err = checkAnchorDir(this.dir, true); if (err) throw new RestoreRecoveryRequired({ status: 'ANCHOR_INSECURE', blocked: true, detail: err });
     const raw = this.db.raw;
-    raw.exec('BEGIN IMMEDIATE');
+    beginImmediate(raw, this.busyMs);
     let createdAnchor: string | undefined;
     try {
       const existing = readLineage(this.db);
@@ -275,5 +301,7 @@ export class RollbackGuard {
     }
   }
   events(): Array<{ seq: number; at: number; type: string; detail: string }> { try { return this.openAnchor().prepare('SELECT * FROM anchor_events ORDER BY seq').all() as any; } catch { return []; } }
-  closeAnchor(): void { try { this.anchor?.close(); } catch { /* ignore */ } this.anchor = undefined; }
+  /** Confirm any deferred generation before the process lets go of the database. */
+  flush(): void { try { this.finalizeNow(); } catch { /* best effort */ } }
+  closeAnchor(): void { this.cached = undefined; try { this.anchor?.close(); } catch { /* ignore */ } this.anchor = undefined; }
 }

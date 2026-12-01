@@ -59,8 +59,8 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
     registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key, o.keyring),
     ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db),
-    tx: (fn) => db.tx(fn), close: () => db.close(),
-    restoreState: () => (guard ? guard.report() : fresh),
+    tx: (fn) => db.tx(fn), txDurable: (fn) => db.txGroup(fn), close: () => db.close(),
+    restoreState: () => (guard ? guard.reportCached() : fresh),   // S3: read-side gate, at most once per event-loop turn
   };
 }
 /** Factory for `setDefaultBackend`: every new Firewall in the process gets its own private in-memory SQLite database. */

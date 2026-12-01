@@ -244,7 +244,7 @@ export class Firewall {
             && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
           this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
           this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
-          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: j.outcome, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };
+          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: redactTerms(j.outcome, this.dlpPolicyOf(agent.orgId).terms).value, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };   // S3: current org terms apply to replays too
         }
       }
       const pol = this.policies.current(agent.orgId);
@@ -304,7 +304,7 @@ export class Firewall {
       // The single atomic step that grants the right to call the adapter (PENDING -> EXECUTING). Exactly one caller wins,
       // across processes too. The credential / kill-switch state is re-verified INSIDE the same transaction, so a
       // suspension committed by another process cannot slip in between the check above and the consumption of the token.
-      const begun = this.backend.tx(() => {
+      const begun = await this.backend.txDurable(() => {   // S3: group commit; the adapter is called only after this is durable
         const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
         if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
         const b = this.executions.begin(claims.jti, now);
@@ -352,22 +352,26 @@ export class Firewall {
         };
       }
 
-      this.backend.tx(() => {
-        this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
-        if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now(), undefined, storableOutcome(spec.resultRedaction === 'none' ? result : redactValue(result).value));
-        this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr, requestId: claims.rid }, this.now());
-      });
-      // Completion C1 (criterion 1, finding P-4): tool output is untrusted unless the tool is explicitly labelled trusted.
-      if (spec.outputTrust !== 'TRUSTED_SYSTEM' && spec.outputTrust !== 'OWNER')
-        this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) ?? '' }, correlationId);
       // Completion C2 (criterion 8, finding P-18): structure-preserving redaction before the result reaches the agent.
-      let delivered = result;
+      // Session 3: computed FIRST (pure), so that (a) the stored outcome is exactly what is delivered (D-S3-2: a replay used
+      // to return the outcome without org-term redaction) and (b) the redaction record commits in the SAME durable transaction
+      // as the settle (criterion 13: one durable step instead of two; and settle + its redaction record are now atomic).
+      let delivered = result; let red: ReturnType<typeof redactValue> | undefined;
       if (spec.resultRedaction !== 'none') {
-        const red = redactValue(result);
+        red = redactValue(result);
         const rt = redactTerms(red.value, this.dlpPolicyOf(org).terms);
         delivered = rt.value; if (rt.redacted) { red.counts.ORG_TERM = rt.redacted; red.redacted += rt.redacted; }
-        if (red.redacted) this.audit.append(org, 'execution.result_redacted', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, counts: red.counts, redacted: red.redacted }, this.now());
       }
+      await this.backend.txDurable(() => {   // S3: group commit; the result reaches the agent only after this is durable
+        this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
+        if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now(), undefined, storableOutcome(delivered));
+        this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr, requestId: claims.rid }, this.now());
+        if (red?.redacted) this.audit.append(org, 'execution.result_redacted', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, counts: red.counts, redacted: red.redacted }, this.now());
+      });
+      // Completion C1 (criterion 1, finding P-4): tool output is untrusted unless the tool is explicitly labelled trusted.
+      // (Scanned on the RAW result: injection detection must see what the provider actually returned.)
+      if (spec.outputTrust !== 'TRUSTED_SYSTEM' && spec.outputTrust !== 'OWNER')
+        await this.backend.txDurable(() => this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) ?? '' }, correlationId));
       return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result: delivered, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
     } catch (e) {
       if (e instanceof DispatchRefused) {
@@ -1111,7 +1115,7 @@ export class Firewall {
     if (spec && session && (insp.decision === 'REQUIRE_APPROVAL' || insp.approval))
       impact = await assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter));
     // 2. ...so that the commit itself (claims + state changes + audit) is ONE synchronous step with no await inside.
-    const r = this.backend.tx(() => this.commitSync(req, insp, correlationId, impact));
+    const r = await this.backend.txDurable(() => this.commitSync(req, insp, correlationId, impact));   // S3: group commit (durable before return)
     // 3. notification is best-effort and honest: its result is recorded, never assumed.
     if (r.notify) {
       let n = { delivered: false, detail: 'notifier error' };

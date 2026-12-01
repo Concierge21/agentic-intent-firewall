@@ -8,7 +8,7 @@ export interface DbOptions { path: string; synchronous?: 'FULL' | 'NORMAL'; read
 type Param = string | number | null | bigint | Uint8Array;
 /** Hooks of the rollback guard (src/sqlite/anchor.ts). Only the OUTERMOST transaction calls them. */
 export interface TxGuard {
-  check(): void; prepare(): void; finalize(): void; abort(): void;
+  check(): void; prepare(): void; finalize(): void; abort(): void; flush(): void;
   beginRecovery(): void; endRecovery(): void; reanchor(reason: string, info: Record<string, unknown>): unknown; closeAnchor(): void;
 }
 
@@ -23,7 +23,7 @@ export class Db {
   raw: DatabaseSync; path: string; readOnly: boolean;
   /** Set by openSqliteBackend for protected databases. A raw Db without a guard has NO rollback protection. */
   guard?: TxGuard;
-  private depth = 0; private spN = 0;
+  private depth = 0; readonly busyMs: number;
   private stmts = new Map<string, StatementSync>();
   constructor(o: DbOptions) {
     this.path = o.path; this.readOnly = !!o.readOnly;
@@ -33,7 +33,8 @@ export class Db {
       fs.chmodSync(o.path, 0o600);
     }
     this.raw = new DatabaseSync(o.path, { readOnly: this.readOnly });
-    this.raw.exec(`PRAGMA busy_timeout=${Math.max(0, Math.floor(o.busyTimeoutMs ?? 5000))}`);
+    this.busyMs = Math.max(0, Math.floor(o.busyTimeoutMs ?? 5000));
+    this.raw.exec(`PRAGMA busy_timeout=${this.busyMs}`);
     if (!this.readOnly) {
       this.raw.exec('PRAGMA foreign_keys=ON');
       if (!mem) ensureWal(this.raw, o.path);
@@ -61,7 +62,7 @@ export class Db {
 
   tx<T>(fn: () => T): T {
     if (this.depth === 0) {
-      this.raw.exec('BEGIN IMMEDIATE');
+      beginImmediate(this.raw, this.busyMs);
       this.depth = 1; let committed = false;
       try {
         const g = this.guard;
@@ -74,11 +75,50 @@ export class Db {
       catch (e) { try { this.raw.exec('ROLLBACK'); } catch { /* already rolled back */ } this.guard?.abort(); throw e; }
       finally { this.depth = 0; if (committed) this.guard?.finalize(); }
     }
-    const sp = `sp${++this.spN}`;
-    this.raw.exec(`SAVEPOINT ${sp}`); this.depth++;
-    try { const r = fn(); this.raw.exec(`RELEASE ${sp}`); return r; }
-    catch (e) { this.raw.exec(`ROLLBACK TO ${sp}`); this.raw.exec(`RELEASE ${sp}`); throw e; }
+    // Savepoints are stack-structured, so the name only needs to be unique per nesting depth; S3 (criterion 13): the three
+    // statements per depth are prepared once instead of re-parsed on every nested call.
+    const sp = this.spStmts(this.depth);
+    sp.save.run(); this.depth++;
+    try { const r = fn(); sp.release.run(); return r; }
+    catch (e) { sp.rollback.run(); sp.release.run(); throw e; }
     finally { this.depth--; }
+  }
+  /* ---------------- Session 3 (criterion 13): group commit ----------------
+   * Callers queued in the same event-loop turn share ONE outermost transaction (one BEGIN IMMEDIATE, one rollback-guard
+   * check/prepare/finalize, one durable COMMIT). Each fn runs in its own SAVEPOINT in queue order, so a fn that throws is
+   * rolled back alone and the others see exactly the state serial execution would have given them. No promise resolves
+   * before the COMMIT has returned (synchronous=FULL: durable), and if the COMMIT fails every fn in the batch is rejected:
+   * nothing is acknowledged that is not durable. If a transaction is already open (nested use), fn runs inline. */
+  private queue: Array<{ fn: () => unknown; ok: (v: any) => void; err: (e: unknown) => void }> = [];
+  private flushScheduled = false;
+  /** Statistics for tests and benchmarks: batches committed and fns carried. */
+  groupStats = { batches: 0, fns: 0, maxBatch: 0 };
+  txGroup<T>(fn: () => T): Promise<T> {
+    if (this.depth !== 0) { try { return Promise.resolve(this.tx(fn)); } catch (e) { return Promise.reject(e); } }
+    return new Promise<T>((ok, err) => {
+      this.queue.push({ fn, ok, err });
+      if (!this.flushScheduled) { this.flushScheduled = true; setImmediate(() => this.flushGroup()); }
+    });
+  }
+  private flushGroup(): void {
+    this.flushScheduled = false;
+    const batch = this.queue; this.queue = [];
+    if (!batch.length) return;
+    const results: Array<{ v?: unknown; e?: unknown; failed: boolean }> = [];
+    try {
+      this.tx(() => {
+        for (const it of batch) {
+          try { results.push({ v: this.tx(it.fn), failed: false }); }      // nested tx = SAVEPOINT: a throwing fn rolls back alone
+          catch (e) { results.push({ e, failed: true }); }
+        }
+      });
+    } catch (e) { for (const it of batch) it.err(e); return; }          // COMMIT (or the guard) failed: nothing is durable, nobody is told otherwise
+    this.groupStats.batches++; this.groupStats.fns += batch.length; this.groupStats.maxBatch = Math.max(this.groupStats.maxBatch, batch.length);
+    batch.forEach((it, i) => (results[i].failed ? it.err(results[i].e) : it.ok(results[i].v)));
+  }
+  private spCache: Array<{ save: StatementSync; release: StatementSync; rollback: StatementSync }> = [];
+  private spStmts(d: number) {
+    return (this.spCache[d] ??= { save: this.raw.prepare(`SAVEPOINT aif_sp${d}`), release: this.raw.prepare(`RELEASE aif_sp${d}`), rollback: this.raw.prepare(`ROLLBACK TO aif_sp${d}`) });
   }
   private changes(): number { return Number((this.raw.prepare('SELECT total_changes() AS n').get() as any).n); }
   /**
@@ -88,12 +128,29 @@ export class Db {
   recoveryTx<T>(fn: () => T, reason: string, info: Record<string, unknown> = {}): T {
     if (this.depth !== 0) throw new Error('recoveryTx must be the outermost transaction');
     const g = this.guard; if (!g) throw new Error('recoveryTx needs a rollback guard (open the database with openSqliteBackend)');
-    this.raw.exec('BEGIN IMMEDIATE'); this.depth = 1; g.beginRecovery();
+    beginImmediate(this.raw, this.busyMs); this.depth = 1; g.beginRecovery();
     try { const r = fn(); g.reanchor(reason, info); this.raw.exec('COMMIT'); return r; }
     catch (e) { try { this.raw.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
     finally { this.depth = 0; g.endRecovery(); }
   }
-  close(): void { this.stmts.clear(); this.guard?.closeAnchor(); try { this.raw.close(); } catch { /* already closed */ } }
+  close(): void { if (this.queue.length) this.flushGroup(); this.stmts.clear(); this.spCache = []; this.guard?.flush(); this.guard?.closeAnchor(); try { this.raw.close(); } catch { /* already closed */ } }
+}
+/**
+ * Session 3 (criterion 13): take the write lock with fine-grained retries instead of SQLite's default busy handler, whose
+ * sleeps grow to 100 ms per attempt and produced ~1 s tails with several processes. Same lock (BEGIN IMMEDIATE), same overall
+ * deadline (busyMs), same failure (SQLITE_BUSY after the deadline); only the waiting granularity changes (0.05 ms -> 2 ms).
+ */
+const SLEEP = new Int32Array(new SharedArrayBuffer(4));
+export function beginImmediate(raw: DatabaseSync, busyMs: number): void {
+  const isBusy = (e: unknown) => /SQLITE_BUSY|database is locked/i.test(String((e as any)?.message ?? e)) || (e as any)?.errcode === 5;
+  raw.exec('PRAGMA busy_timeout=0');       // EVERY attempt is non-blocking; SQLite's own handler (sleeps up to 100 ms) is not used
+  try {
+    const deadline = performance.now() + busyMs; let wait = 0.05;
+    for (;;) {
+      try { raw.exec('BEGIN IMMEDIATE'); return; } catch (e) { if (!isBusy(e) || performance.now() >= deadline) throw e; }
+      Atomics.wait(SLEEP, 0, 0, wait); wait = Math.min(wait * 1.6, 0.25);
+    }
+  } finally { raw.exec(`PRAGMA busy_timeout=${Math.max(0, Math.floor(busyMs))}`); }   // other statements keep the normal timeout
 }
 function norm(v: unknown): unknown { return v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v; }
 
