@@ -16,7 +16,7 @@ export const TOOLS: ToolSpec[] = [
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
 
-export function world(opts: { limits?: { perMinute?: number; dailySpend?: number }; adapters?: boolean; intentJudge?: any; fw?: Record<string, unknown> } = {}) {
+export function world(opts: { limits?: { perMinute?: number; dailySpend?: number }; adapters?: boolean; intentJudge?: any; fw?: Record<string, unknown>; contract?: false | Record<string, unknown> } = {}) {
   const clock = { t: T0 };
   const fw = new Firewall({ signingKey: SECRET, now: () => clock.t, intentJudge: opts.intentJudge, ...opts.fw } as any);
   const crm = new SimulatedAdapter('crm', { get_customer: (a) => ({ id: a.id, name: 'Ada' }), export_customer_database: () => ({ rows: 3 }), delete_user: () => ({ deleted: true }) });
@@ -30,6 +30,7 @@ export function world(opts: { limits?: { perMinute?: number; dailySpend?: number
   fw.registry.addUser('orgA', A.admin, 'ORG_ADMIN'); fw.registry.addUser('orgA', A.approver, 'APPROVER');
   fw.registry.addUser('orgA', A.approver2, 'APPROVER'); fw.registry.addUser('orgA', A.analyst, 'SECURITY_ANALYST');
   fw.registry.addUser('orgA', A.auditor, 'AUDITOR');
+  fw.registry.addUser('orgA', A.owner, 'ORG_ADMIN');                 // Session 2: a session's principal must be a real user of the org
   fw.registry.addUser('orgB', 'adminB', 'ORG_ADMIN'); fw.registry.addUser('orgB', 'approverB', 'APPROVER');
 
   for (const t of TOOLS) fw.registerTool(A.admin, 'orgA', t);
@@ -38,10 +39,14 @@ export function world(opts: { limits?: { perMinute?: number; dailySpend?: number
 
   const grants = Object.fromEntries(TOOLS.map((t) => [t.name, t.name === 'issue_refund' ? { maxAmount: 1000 } : {}]));
   const { agentId, apiKey } = fw.registerAgent(A.admin, 'orgA', { name: 'SalesAutomation-01', grants, limits: opts.limits });
-  const session = (scopeTools?: string[]) => fw.openSession({ orgId: 'orgA', agentId, userId: A.owner, instruction: 'Help customers with orders and refunds', scopeTools });
-  let n = 0;
+  // Session 2: state-changing actions need an intent contract and a requestId. The fixture contract is the owner's explicit
+  // "anything the grants allow" contract; tests of contract enforcement pass their own (or contract: false).
+  const FIXTURE_CONTRACT = { objective: 'Help customers with orders and refunds (test fixture contract)' };
+  const session = (scopeTools?: string[], contract: false | Record<string, unknown> | undefined = opts.contract) =>
+    fw.openSession({ orgId: 'orgA', agentId, userId: A.owner, instruction: 'Help customers with orders and refunds', scopeTools, intentContract: contract === false ? undefined : (contract ?? FIXTURE_CONTRACT) });
+  let n = 0; let rq = 0;
   const call = (sessionId: string, tool: string, args: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    fw.submit({ apiKey, sessionId, tool, args, ...extra });
+    fw.submit({ apiKey, sessionId, tool, args, requestId: `rq-fixture-${++rq}`, ...extra });
   const refund = (sessionId: string, amount: number, key = `k${++n}`, extra: Record<string, unknown> = {}) =>
     call(sessionId, 'issue_refund', { customer_id: 7, amount }, { idempotencyKey: key, ...extra });
   return { fw, clock, A, agentId, apiKey, session, call, refund, crm, mail, pay, net };

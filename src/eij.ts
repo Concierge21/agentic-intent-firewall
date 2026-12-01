@@ -22,18 +22,27 @@ export type IntentState = 'DISPATCHED' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
 export interface IntentEntry {
   orgId: string; requestId: string; opHash: string; opHashVersion: number; state: IntentState; executionId: string;
   idemKey: string; providerClass: ProviderClass; createdAt: number; updatedAt: number; detail?: string;
+  /** Session 2: the dispatching agent, and the stored (already redacted) outcome returned to an identical retry. */
+  agentId?: string; outcome?: unknown;
 }
 export type DispatchResult = { ok: true; entry: IntentEntry } | { ok: false; code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED'; entry: IntentEntry };
 
 export interface IntentJournalPort {
   get(orgId: string, requestId: string): IntentEntry | undefined;
   /** Atomic: create DISPATCHED if absent. If present: REQUEST_CONFLICT when opHash differs, else ALREADY_DISPATCHED. */
-  dispatch(e: Omit<IntentEntry, 'state' | 'updatedAt' | 'detail'>): DispatchResult;
+  dispatch(e: Omit<IntentEntry, 'state' | 'updatedAt' | 'detail' | 'outcome'>): DispatchResult;
   /** Compare-and-set state transition; false if the entry is not in one of `from`. */
-  settle(orgId: string, requestId: string, to: IntentState, from: IntentState[], now: number, detail?: string): boolean;
+  settle(orgId: string, requestId: string, to: IntentState, from: IntentState[], now: number, detail?: string, outcome?: unknown): boolean;
   list(orgId: string, state?: IntentState): IntentEntry[];
 }
 
+/** Stored outcomes are capped; a larger result is stored as a marker (the retry then learns it COMPLETED, without the body). */
+export const MAX_STORED_OUTCOME = 64 * 1024;
+export function storableOutcome(v: unknown): unknown {
+  let s: string | undefined; try { s = JSON.stringify(v); } catch { s = undefined; }
+  if (s === undefined) return { stored: false, reason: 'not serializable' };
+  return s.length <= MAX_STORED_OUTCOME ? JSON.parse(s) : { stored: false, reason: 'outcome larger than the storage cap' };
+}
 export const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 export function opHash(tool: string, args: Record<string, unknown>): string { return sha256(canonical({ v: OP_HASH_VERSION, tool, args })); }
 export function idempotencyKeyFor(orgId: string, requestId: string, op: string): string { return sha256([orgId, requestId, op, String(OP_HASH_VERSION)].join('\u0000')); }
@@ -41,17 +50,18 @@ export function idempotencyKeyFor(orgId: string, requestId: string, op: string):
 export class MemoryIntentJournal implements IntentJournalPort {
   private m = new Map<string, IntentEntry>();
   private k(o: string, r: string) { return o + '\u0000' + r; }
-  get(orgId: string, requestId: string) { const e = this.m.get(this.k(orgId, requestId)); return e && { ...e }; }
-  dispatch(e: Omit<IntentEntry, 'state' | 'updatedAt' | 'detail'>): DispatchResult {
+  get(orgId: string, requestId: string) { const e = this.m.get(this.k(orgId, requestId)); return e && { ...e, outcome: e.outcome === undefined ? undefined : structuredClone(e.outcome) }; }
+  dispatch(e: Omit<IntentEntry, 'state' | 'updatedAt' | 'detail' | 'outcome'>): DispatchResult {
     const cur = this.m.get(this.k(e.orgId, e.requestId));
     if (cur) return { ok: false, code: cur.opHash === e.opHash ? 'ALREADY_DISPATCHED' : 'REQUEST_CONFLICT', entry: { ...cur } };
     const n: IntentEntry = { ...e, state: 'DISPATCHED', updatedAt: e.createdAt };
     this.m.set(this.k(e.orgId, e.requestId), n); return { ok: true, entry: { ...n } };
   }
-  settle(orgId: string, requestId: string, to: IntentState, from: IntentState[], now: number, detail?: string): boolean {
+  settle(orgId: string, requestId: string, to: IntentState, from: IntentState[], now: number, detail?: string, outcome?: unknown): boolean {
     const cur = this.m.get(this.k(orgId, requestId));
     if (!cur || !from.includes(cur.state)) return false;
-    cur.state = to; cur.updatedAt = now; if (detail !== undefined) cur.detail = detail.slice(0, 300); return true;
+    cur.state = to; cur.updatedAt = now; if (detail !== undefined) cur.detail = detail.slice(0, 300);
+    if (outcome !== undefined && cur.outcome === undefined) cur.outcome = structuredClone(outcome); return true;
   }
   list(orgId: string, state?: IntentState) { return [...this.m.values()].filter((e) => e.orgId === orgId && (!state || e.state === state)).map((e) => ({ ...e })); }
 }

@@ -6,7 +6,27 @@ import { Containment } from './containment.ts';
 import { isSafeUrl, redactValue, scanValue } from './dlp.ts';
 import { checkAction, validateContract } from './intent.ts';
 import type { IntentContract, StoredContract } from './intent.ts';
-import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy } from './eij.ts';
+import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
+import type { ProviderClass } from './eij.ts';
+import type { ToolKind } from './types.ts';
+
+/** Session 2 (P-22): name-based minimum classification. Conservative: it can only RAISE the floor. */
+const KIND_RANK: Record<string, number> = { read: 0, write: 1, network: 2, export: 3, disclose: 3, financial: 4, destructive: 4 };
+const FLOORS: Array<[RegExp, ToolKind]> = [
+  [/(^|[_.-])(iam|role|roles|permission|permissions|privilege|privileges|grant|grants|policy|policies|admin|acl|firewall|security[_-]?group|kms|secret|secrets|credential|credentials|deploy|terminate|destroy|drop|delete|remove|wipe|purge|truncate|shutdown|reboot|instance|cluster|dns|bucket)([_.-]|$)/i, 'destructive'],
+  [/(^|[_.-])(pay|payment|payout|refund|charge|transfer|wire|invoice|withdraw|disburse|transaction|credit|debit)([_.-]|$)/i, 'financial'],
+];
+export function minimumKindFor(name: string): ToolKind | undefined { for (const [re, k] of FLOORS) if (re.test(name)) return k; return undefined; }
+function loosens(prev: ToolSpec, next: ToolSpec): string[] {
+  const out: string[] = [];
+  if ((KIND_RANK[next.kind] ?? 0) < (KIND_RANK[prev.kind] ?? 0)) out.push(`kind ${prev.kind} -> ${next.kind}`);
+  const trusted = (t?: string) => t === 'TRUSTED_SYSTEM' || t === 'OWNER';
+  if (trusted(next.outputTrust) && !trusted(prev.outputTrust)) out.push('output trusted');
+  if (next.resultRedaction === 'none' && prev.resultRedaction !== 'none') out.push('result redaction off');
+  if (prev.amountField && next.amountField !== prev.amountField) out.push('amount field changed');
+  if (prev.destinationField && next.destinationField !== prev.destinationField) out.push('destination field changed');
+  return out;
+}
 import { detectInjection } from './injection.ts';
 import type { InjectionReport } from './injection.ts';
 import { evaluate as evaluatePolicy, validateRules } from './policy.ts';
@@ -62,6 +82,10 @@ export interface FirewallOptions {
   /** Optional semantic layer (e.g. an LLM). It can ONLY tighten ALLOW -> REQUIRE_APPROVAL, never loosen anything. */
   /** Completion C5 (criterion 6): agent keys older than this are refused (default 90 days). */
   agentKeyTtlMs?: number;
+  /** Session 2: every state-changing action needs a session intent contract (default true). */
+  requireIntentContract?: boolean;
+  /** Session 2: every state-changing action needs a stable requestId (default true). */
+  requireRequestId?: boolean;
   intentJudge?: (c: { instruction: string; tool: string; args: Record<string, unknown> }) => Promise<{ consistent: boolean; reason: string }>;
 }
 interface ExecClaims {
@@ -69,6 +93,8 @@ interface ExecClaims {
   epoch: number; polv: number; apr?: string; amt?: number; idem?: string; rk: Risk; iat: number; exp: number;
   /** Completion C4: stable logical request id and canonical operation hash (bound into the signed token). */
   rid?: string; oph?: string;
+  /** Session 2: intent-contract version current at authorization, and the human principal (the session's authenticated user). */
+  cv?: number; hp?: string;
 }
 interface Inspection {
   decision: Decision; risk: Risk; riskScore: number; riskFactors: string[]; reasons: string[]; findings: Finding[];
@@ -141,6 +167,7 @@ export class Firewall {
   private staleMs?: number;
   private key: Buffer | string;
   private now: () => number;
+  private attested = new Map<string, { cls: ProviderClass; evidenceRef: string }>();
   private o: Required<Omit<FirewallOptions, 'signingKey' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs'>> & Pick<FirewallOptions, 'intentJudge'>;
   private notifier: Notifier;
 
@@ -152,12 +179,12 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
     this.backend = opts.backend ?? resolveBackend(opts.signingKey);
     this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
     this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
-    this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend);
+    this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend, this.backend.counters);
     this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
     this.staleMs = opts.staleExecutionMs;
     if (!this.backend.readOnly) this.recoverExecutions();      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
@@ -190,6 +217,15 @@ export class Firewall {
         this.audit.append('_unauthenticated', 'auth.failed', correlationId, { tool: String(req?.tool).slice(0, 80), keyFingerprint: sha256(String(req?.apiKey)).slice(0, 12) }, this.now());
         return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
       }
+      // Session 2: an identical retry of a COMPLETED logical request returns the ORIGINAL stored outcome; nothing executes again.
+      if (typeof req.requestId === 'string' && REQUEST_ID_RE.test(req.requestId) && size <= MAX_REQUEST_BYTES && req.args && typeof req.args === 'object') {
+        const j = this.backend.intents.journal.get(agent.orgId, req.requestId);
+        const sess = this.registry.sessions.get(req.sessionId);
+        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active') {
+          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: req.requestId, executionId: j.executionId }, this.now());
+          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: j.outcome, executionState: 'SUCCEEDED', explanation: `Request ${req.requestId} already completed; returning its stored outcome.` };
+        }
+      }
       const pol = this.policies.current(agent.orgId);
       const insp = size > MAX_REQUEST_BYTES
         ? this.rejectOversize(agent, req, pol.version)
@@ -221,6 +257,15 @@ export class Firewall {
       // Completion C6 (criterion 4, finding P-8): the token must match the STORED authorization record, not only its own claims.
       if (rec.tool !== claims.tool || rec.argsHash !== claims.argsHash || rec.agentId !== claims.agent || rec.sessionId !== claims.session)
         return refuse('TOKEN_RECORD_MISMATCH', 'Execution token does not match the stored authorization record', 'critical');
+      // Session 2 (P-9): the human principal is the AUTHENTICATED user who opened the session; it is bound into the token and
+      // re-checked against the stored session and the user directory (an agent cannot invent, swap or keep a removed principal).
+      const sess = this.registry.sessions.get(rec.sessionId);
+      const principal = sess ? this.registry.users.get(sess.userId) : undefined;
+      if (!sess || claims.hp !== sess.userId || !principal || principal.orgId !== org || this.backend.auth?.credential?.(sess.userId)?.disabledAt !== undefined)
+        return refuse('PRINCIPAL_INVALID', 'The human principal bound to this authorization is missing, changed, disabled or belongs to another organization', 'critical');
+      // Session 2: the authorization was issued under a specific intent-contract version; an amendment since then voids it.
+      if (rec.sideEffecting && (this.backend.intents.getContract(rec.sessionId)?.version) !== claims.cv)
+        return refuse('INTENT_CONTRACT_CHANGED', 'The session intent contract changed after this authorization; request a new authorization', 'medium');
       const agent = this.registry.agents.get(claims.agent);
       if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED', 'Agent credentials were suspended, rotated or revoked since authorization');
       if (this.registry.orgs.get(org)?.suspended) return refuse('ORG_SUSPENDED', 'Organization-wide kill switch is active');
@@ -244,8 +289,8 @@ export class Firewall {
         if (b !== 'ok' || !claims.rid) return b;
         // Completion C4 (R17RD E3, single-node form): the dispatch compare-and-set for the logical request, in the SAME
         // transaction as consuming the token. At most one dispatch per (org, requestId), ever; a conflict rolls back the begin.
-        const d = this.backend.intents.journal.dispatch({ orgId: org, requestId: claims.rid, opHash: claims.oph!, opHashVersion: OP_HASH_VERSION, executionId: claims.jti,
-          idemKey: idempotencyKeyFor(org, claims.rid, claims.oph!), providerClass: adapter.providerClass ?? 'P4', createdAt: now });
+        const d = this.backend.intents.journal.dispatch({ orgId: org, requestId: claims.rid, opHash: claims.oph!, opHashVersion: OP_HASH_VERSION, executionId: claims.jti, agentId: agent.id,
+          idemKey: idempotencyKeyFor(org, claims.rid, claims.oph!), providerClass: this.effectiveProviderClass(adapter), createdAt: now });
         if (!d.ok) throw new DispatchRefused(d.code);
         return b;
       });
@@ -287,7 +332,7 @@ export class Firewall {
 
       this.backend.tx(() => {
         this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
-        if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now());
+        if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now(), undefined, storableOutcome(spec.resultRedaction === 'none' ? result : redactValue(result).value));
         this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr, requestId: claims.rid }, this.now());
       });
       // Completion C1 (criterion 1, finding P-4): tool output is untrusted unless the tool is explicitly labelled trusted.
@@ -360,7 +405,7 @@ export class Firewall {
   private lastPrune = 0;
   private housekeeping(): void {
     const now = this.now();
-    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.executions.prune(now, 24 * 3_600_000); }
+    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); }); }
     if (!this.executions.hasExpiredPending(now)) return;               // cheap read first: no write transaction on the hot path
     this.backend.tx(() => {                                             // reaping and releasing each reservation are ONE unit: a crash between them must not leak spend
       for (const e of this.executions.expirePending(now)) {
@@ -375,6 +420,9 @@ export class Firewall {
 
   openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[]; intentContract?: unknown }): SessionRecord {
     const contract = p.intentContract === undefined ? undefined : validateContract(p.intentContract);     // validated BEFORE anything is written
+    // Session 2 (P-9): the session's principal is a real user of the organization (the identity boundary for attribution)
+    const u = this.registry.users.get(p.userId);
+    if (!u || u.orgId !== p.orgId) throw new AifError('INVALID', 'the session principal must be a user of the organization');
     return this.backend.tx(() => {
       const { intentContract: _c, ...rest } = p;
       const s = this.registry.openSession({ ...rest, ttlMs: this.o.sessionTtlMs }, this.now());
@@ -430,9 +478,40 @@ export class Firewall {
   }
   private adminAudit(orgId: string, type: string, data: Record<string, unknown>): void { this.audit.append(orgId, type, this.cid(), data, this.now()); }
 
-  registerTool(userId: string, orgId: string, spec: ToolSpec): ToolSpec {
+  /**
+   * Session 2 (P-22, P-24): conservative classification. A tool whose NAME indicates IAM/infrastructure, money movement or
+   * deletion cannot be registered below the matching kind; and a re-registration that LOOSENS an existing tool (lower kind,
+   * trusted output, redaction off, amount field removed) needs a SECOND, distinct administrator of the same organization.
+   */
+  registerTool(userId: string, orgId: string, spec: ToolSpec, opts: { loosenApprovedBy?: string } = {}): ToolSpec {
     this.guard(userId, orgId, 'integration:manage');
-    return this.backend.tx(() => { const s = this.registry.registerTool(orgId, spec); this.adminAudit(orgId, 'admin.tool.registered', { by: userId, tool: s.name, kind: s.kind }); return s; });
+    const floor = minimumKindFor(String(spec?.name ?? ''));
+    if (floor && KIND_RANK[spec.kind] !== undefined && KIND_RANK[spec.kind] < KIND_RANK[floor])
+      throw new AifError('INVALID', `CLASSIFICATION_TOO_LOW: '${spec.name}' looks like a ${floor} operation; register it as '${floor}' or a higher-impact kind`);
+    const prev = this.registry.tool(orgId, spec?.name);
+    const loosening = prev ? loosens(prev, spec) : [];
+    if (loosening.length) {
+      const by = opts.loosenApprovedBy;
+      if (!by || by === userId) throw new AifError('CONFLICT', `CLASSIFICATION_DOWNGRADE: re-registering '${spec.name}' loosens it (${loosening.join(', ')}); a second administrator must approve (loosenApprovedBy)`);
+      this.guard(by, orgId, 'integration:manage');
+    }
+    return this.backend.tx(() => {
+      const s = this.registry.registerTool(orgId, spec);
+      this.adminAudit(orgId, 'admin.tool.registered', { by: userId, tool: s.name, kind: s.kind, previousKind: prev?.kind, loosened: loosening.length ? loosening : undefined, loosenApprovedBy: loosening.length ? opts.loosenApprovedBy : undefined });
+      return s;
+    });
+  }
+  /**
+   * Session 2: the provider class used for policy is the one an OPERATOR attested for the adapter (default P4), never the
+   * adapter's self-declaration alone. Effective class = the weaker of the two. Attestation is audited per organization.
+   */
+  attestProviderClass(adapterName: string, cls: ProviderClass, evidenceRef: string): void {
+    if (!['P1', 'P2', 'P3', 'P4'].includes(cls) || typeof evidenceRef !== 'string' || !evidenceRef.trim()) throw new AifError('INVALID', 'provider attestation needs a class and an evidence reference');
+    this.attested.set(adapterName, { cls, evidenceRef: evidenceRef.slice(0, 300) });
+  }
+  effectiveProviderClass(a: { name: string; providerClass?: ProviderClass }): ProviderClass {
+    const att = this.attested.get(a.name)?.cls ?? 'P4'; const self = a.providerClass ?? 'P4';
+    return att > self ? att : self;                                      // 'P4' > 'P1' lexically: the weaker class wins
   }
   registerAgent(userId: string, orgId: string, p: Parameters<DirectoryPort['registerAgent']>[1]): { agentId: string; apiKey: string } {
     this.guard(userId, orgId, 'agent:manage');
@@ -589,6 +668,8 @@ export class Firewall {
     this.assertCurrent();
     const a = typeof apiKey === 'string' ? this.registry.authenticate(apiKey) : null;
     if (!a) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
+    // Session 2 (OR-9): an expired key authenticates nowhere (status, approval and ingest routes included)
+    if (this.keyExpired(a, this.now())) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
     return a;
   }
   /** Authenticates an agent key for the HTTP edge (rate limiting per credential). Returns null on any failure. */
@@ -840,6 +921,11 @@ export class Firewall {
     }
     // Completion C3 (criterion 2): compare the action with the owner's intent contract and the session's cumulative usage.
     const stored = this.backend.intents.getContract(session.id);
+    if (spec.kind !== 'read') {
+      if (!stored && this.o.requireIntentContract) tighten('BLOCK', 'INTENT_CONTRACT_REQUIRED', 'A state-changing action needs an owner-authorized intent contract on the session', 'high');
+      if (stored?.contract.expiresAt !== undefined && now >= stored.contract.expiresAt) tighten('BLOCK', 'INTENT_CONTRACT_EXPIRED', 'The session intent contract has expired', 'medium');
+      if (p.requestId === undefined && this.o.requireRequestId) tighten('BLOCK', 'REQUEST_ID_REQUIRED', 'A state-changing action needs a stable requestId (retries must reuse it)', 'medium');
+    }
     if (stored) {
       const ck = checkAction(stored.contract, this.backend.intents.usage(session.id), { tool: p.tool, kind: spec.kind, resource, destinationDomains: domains, amount });
       for (const d of ck.deviations) tighten(ck.effect, d.code, d.detail, ck.effect === 'BLOCK' ? 'high' : 'medium');
@@ -862,7 +948,7 @@ export class Firewall {
     // duplicate or late effects controlled by AIF alone, so high-impact operations need a human decision.
     const adapterFor = this.adapters.get(spec.adapter);
     if (adapterFor && adapterFor.mode === 'live' && (spec.kind === 'financial' || spec.kind === 'destructive')) {
-      const pp = providerPolicy(adapterFor.providerClass ?? 'P4', true);
+      const pp = providerPolicy(this.effectiveProviderClass(adapterFor), true);
       if (!pp.allowAutomatic) tighten('REQUIRE_APPROVAL', 'PROVIDER_CLASS_INSUFFICIENT', pp.note, 'medium');
     }
 
@@ -974,7 +1060,7 @@ export class Firewall {
       }
     }
     if (insp.decision === 'ALLOW' && spec && session && execId) {
-      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash };
+      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash, cv: this.backend.intents.getContract(session.id)?.version, hp: session.userId };
       execToken = sign(claims, this.key); status = 'AUTHORIZED';
     } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
       const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);

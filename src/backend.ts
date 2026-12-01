@@ -1,3 +1,4 @@
+import { MemoryCounters } from './containment.ts';
 import { MemoryIntentJournal } from './eij.ts';
 import type { SessionUsage, StoredContract } from './intent.ts';
 import type { IntentPort } from './ports.ts';
@@ -45,7 +46,7 @@ export function createMemoryBackend(key: Buffer | string): Backend {
   const registry = new Registry();
   return {
     kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key), audit: new AuditLog(key),
-    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), close() {},
+    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), close() {},
   };
 }
 

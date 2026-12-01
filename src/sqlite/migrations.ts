@@ -211,6 +211,25 @@ export const MIGRATIONS: Migration[] = [
         OR NOT ((OLD.state = 'DISPATCHED' AND NEW.state IN ('COMPLETED','FAILED','UNKNOWN')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('COMPLETED','FAILED')))
       BEGIN SELECT RAISE(ABORT, 'illegal intent journal change: an entry is never re-dispatched or rewritten'); END;
     CREATE TRIGGER intent_journal_no_delete BEFORE DELETE ON intent_journal BEGIN SELECT RAISE(ABORT, 'the intent journal is append-only'); END;` },
+  { id: 7, name: 'completion S2: journal outcome and agent, durable containment counters, org DLP policies', sql: `
+    ALTER TABLE intent_journal ADD COLUMN agent_id TEXT;
+    ALTER TABLE intent_journal ADD COLUMN outcome TEXT CHECK (outcome IS NULL OR json_valid(outcome));
+    CREATE TRIGGER intent_journal_outcome_once BEFORE UPDATE ON intent_journal
+      WHEN NEW.agent_id IS NOT OLD.agent_id OR (OLD.outcome IS NOT NULL AND NEW.outcome IS NOT OLD.outcome)
+        OR (NEW.outcome IS NOT NULL AND NEW.state <> 'COMPLETED')
+      BEGIN SELECT RAISE(ABORT, 'intent journal outcome is written once, only for COMPLETED, and the agent never changes'); END;
+    CREATE TABLE containment_events (
+      agent_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('call','sig','violation')), key TEXT NOT NULL, at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX idx_containment ON containment_events(agent_id, kind, key, at);
+    CREATE TABLE org_dlp_policies (
+      org_id TEXT PRIMARY KEY REFERENCES orgs(id), version INTEGER NOT NULL CHECK (version >= 1),
+      policy TEXT NOT NULL CHECK (json_valid(policy)), updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TRIGGER org_dlp_versioned BEFORE UPDATE ON org_dlp_policies
+      WHEN NEW.org_id IS NOT OLD.org_id OR NEW.version <> OLD.version + 1
+      BEGIN SELECT RAISE(ABORT, 'org DLP policy versions only increase by one'); END;
+    CREATE TRIGGER org_dlp_no_delete BEFORE DELETE ON org_dlp_policies BEGIN SELECT RAISE(ABORT, 'org DLP policies are never deleted'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

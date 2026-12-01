@@ -87,6 +87,14 @@ export interface SpendIdemPort {
   idemRecord(orgId: string, agentId: string, key: string, argsHash: string): void;
 }
 
+/** Session 2 (P-26): sliding-window event counters for rate, loop and circuit-breaker decisions. */
+export interface CounterPort {
+  /** Number of events with at > since. */
+  count(agentId: string, kind: 'call' | 'sig' | 'violation', key: string, since: number): number;
+  record(agentId: string, kind: 'call' | 'sig' | 'violation', key: string, at: number): void;
+  prune(before: number): void;
+}
+
 /** Completion C3/C4: session intent contracts, cumulative session usage, and the Execution Intent Journal. */
 export interface IntentPort {
   journal: IntentJournalPort;
@@ -140,7 +148,7 @@ export interface Backend {
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
-  intents: IntentPort;
+  intents: IntentPort; counters: CounterPort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**
