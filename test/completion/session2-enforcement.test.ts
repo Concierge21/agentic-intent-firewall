@@ -149,14 +149,16 @@ test('P-29: signed off-host checkpoints detect tail truncation, rollback, modifi
   const path = tmpDb();
   const w = world({ fw: { backend: openSqliteBackend({ path, key: SECRET }) } }); const s = w.session();
   for (let i = 0; i < 3; i++) await w.call(s.id, 'get_customer', { id: i });
-  const cp1 = w.fw.auditCheckpoint(w.A.auditor, 'orgA');
+  const cp1 = w.fw.auditCheckpoint(w.A.admin, 'orgA');
   for (let i = 3; i < 6; i++) await w.call(s.id, 'get_customer', { id: i });
-  const cp2 = w.fw.auditCheckpoint(w.A.auditor, 'orgA');
+  const cp2 = w.fw.auditCheckpoint(w.A.admin, 'orgA');
   assert.deepEqual(w.fw.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1, cp2]).problems, []);
   const p = (cps: any[]) => w.fw.verifyAuditCheckpoints(w.A.auditor, 'orgA', cps).problems.join(' | ');
   assert.match(p([{ ...cp2, seq: cp2.seq + 1 }]), /INVALID_SIGNATURE/);                     // forged
   assert.match(p([cp2, cp1]), /REORDERED/);
   assert.throws(() => w.fw.auditCheckpoint('adminB', 'orgA'), { code: 'FORBIDDEN' });
+  assert.throws(() => w.fw.auditCheckpoint(w.A.auditor, 'orgA'), { code: 'FORBIDDEN' }, 'AUDITOR is read-only: it may verify checkpoints but not create them');
+  assert.deepEqual(w.fw.verifyAuditCheckpoints(w.A.auditor, 'orgA', [cp1, cp2]).problems, [], 'AUDITOR can verify');
   w.fw.close();
   // storage-level tampering by someone WITHOUT the key: drop the guards and truncate the tail, then delete a middle entry
   const db = new DatabaseSync(path);

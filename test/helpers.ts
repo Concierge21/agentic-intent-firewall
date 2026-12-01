@@ -1,5 +1,6 @@
 import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
 import type { ToolSpec } from '../src/index.ts';
+import type { Role } from '../src/types.ts';
 
 export const T0 = 1_760_000_000_000;
 export const SECRET = 'test-signing-key-0123456789abcdef';
@@ -16,7 +17,7 @@ export const TOOLS: ToolSpec[] = [
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
 
-export function world(opts: { limits?: { perMinute?: number; dailySpend?: number }; adapters?: boolean; intentJudge?: any; fw?: Record<string, unknown>; contract?: false | Record<string, unknown> } = {}) {
+export function world(opts: { limits?: { perMinute?: number; dailySpend?: number }; adapters?: boolean; intentJudge?: any; fw?: Record<string, unknown>; contract?: false | Record<string, unknown>; ownerRole?: Role } = {}) {
   const clock = { t: T0 };
   const fw = new Firewall({ signingKey: SECRET, now: () => clock.t, intentJudge: opts.intentJudge, ...opts.fw } as any);
   const crm = new SimulatedAdapter('crm', { get_customer: (a) => ({ id: a.id, name: 'Ada' }), export_customer_database: () => ({ rows: 3 }), delete_user: () => ({ deleted: true }) });
@@ -34,7 +35,7 @@ export function world(opts: { limits?: { perMinute?: number; dailySpend?: number
   fw.registry.addUser('orgA', A.admin, 'ORG_ADMIN'); fw.registry.addUser('orgA', A.approver, 'APPROVER');
   fw.registry.addUser('orgA', A.approver2, 'APPROVER'); fw.registry.addUser('orgA', A.analyst, 'SECURITY_ANALYST');
   fw.registry.addUser('orgA', A.auditor, 'AUDITOR');
-  fw.registry.addUser('orgA', A.owner, 'SECURITY_ENGINEER');         // Session 2: a session's principal must be a real user of the org
+  fw.registry.addUser('orgA', A.owner, opts.ownerRole ?? 'SECURITY_ENGINEER');         // Session 2: a session's principal must be a real user of the org
   fw.registry.addUser('orgB', 'adminB', 'ORG_ADMIN'); fw.registry.addUser('orgB', 'approverB', 'APPROVER');
 
   for (const t of TOOLS) fw.registerTool(A.admin, 'orgA', t);

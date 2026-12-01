@@ -669,7 +669,8 @@ export class Firewall {
    * that key AND the checkpoint store can forge both; this is detection against storage-only tampering, not immutability.
    */
   auditCheckpoint(userId: string, orgId: string): { orgId: string; seq: number; hash: string; at: number; sig: string } {
-    this.guard(userId, orgId, 'audit:read');
+    // Creating a checkpoint appends to the audit log, so it is a write: AUDITOR (read-only) may verify but not create.
+    this.guard(userId, orgId, 'integration:manage');
     const h = this.audit.head(orgId);
     if (!h) throw new AifError('NOT_FOUND', 'audit log is empty');
     const body = { v: 1, orgId, seq: h.seq, hash: h.hash, at: this.now() };

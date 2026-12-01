@@ -174,9 +174,14 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
       handler: (c) => ok(fw.ingestAs(me(c).userId, me(c).orgId, c.params.sessionId, c.body)) },
     /* ---- Session 2 (P-29): signed audit checkpoints (store them off-host) ---- */
-    { method: 'POST', path: '/v1/audit/checkpoint', access: A('audit:read'), handler: (c) => ok(fw.auditCheckpoint(me(c).userId, me(c).orgId), 201) },
-    { method: 'POST', path: '/v1/audit/verify-checkpoints', access: A('audit:read'), body: { t: 'object', required: ['checkpoints'], props: { checkpoints: { t: 'json-array' } } },
-      handler: (c) => ok(fw.verifyAuditCheckpoints(me(c).userId, me(c).orgId, c.body.checkpoints)) },
+    { method: 'POST', path: '/v1/audit/checkpoint', access: A('integration:manage'), handler: (c) => ok(fw.auditCheckpoint(me(c).userId, me(c).orgId), 201) },
+    // Read-only, so a GET (AUDITOR routes are GET only). checkpoints = JSON array, URL-encoded; 16 KB cap (~60 checkpoints per call).
+    { method: 'GET', path: '/v1/audit/checkpoints/verify', access: A('audit:read'), query: { checkpoints: S.text(16_000, 2) },
+      handler: (c) => {
+        let cps: unknown; try { cps = parseJson(String(c.query.checkpoints ?? '')); } catch { throw new HttpError(400, 'BAD_REQUEST', 'checkpoints must be a JSON array'); }
+        if (!Array.isArray(cps)) throw new HttpError(400, 'BAD_REQUEST', 'checkpoints must be a JSON array');
+        return ok(fw.verifyAuditCheckpoints(me(c).userId, me(c).orgId, cps as any));
+      } },
     /* ---- Session 2: organization DLP policy ---- */
     { method: 'GET', path: '/v1/dlp-policy', access: A('policy:read'), handler: (c) => ok(fw.dlpPolicy(me(c).userId, me(c).orgId)) },
     { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), body: { t: 'object', required: ['policy', 'expectedVersion'], props: { policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },

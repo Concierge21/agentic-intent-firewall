@@ -23,7 +23,6 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
   'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix' }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
-  'POST /v1/audit/verify-checkpoints': () => ({ checkpoints: [] }),
   'POST /v1/sessions/:sessionId/content': () => ({ source: 'matrix', trust: 'UNTRUSTED_EXTERNAL', text: 'hello' }),
   'POST /v1/policy/simulate': () => ({ agentId: FAKE.agentId, tool: 'get_customer', args: { id: 1 } }),
   'POST /v1/policies': () => ({ rules: [], note: 'matrix' }),
@@ -82,8 +81,8 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/intents': 'execution:read',
   'GET /v1/dlp-policy': 'policy:read',
   'PUT /v1/dlp-policy': 'policy:write',
-  'POST /v1/audit/checkpoint': 'audit:read',
-  'POST /v1/audit/verify-checkpoints': 'audit:read'
+  'POST /v1/audit/checkpoint': 'integration:manage',
+  'GET /v1/audit/checkpoints/verify': 'audit:read'
 
 };
 test('every administrator route requires exactly the reviewed engine permission (pinned contract), and self-service routes are exactly the five reviewed ones', async () => {
