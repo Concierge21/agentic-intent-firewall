@@ -7,7 +7,8 @@ import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
-import type { CounterPort, IntentPort } from '../ports.ts';
+import type { CounterPort, DlpPolicyPort, IntentPort } from '../ports.ts';
+import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
 import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
@@ -493,4 +494,18 @@ export class SqliteCounters implements CounterPort {
     this.db.run('INSERT INTO containment_events (agent_id,kind,key,at) VALUES (?,?,?,?)', agentId, kind, key, at);
   }
   prune(before: number): void { this.db.run('DELETE FROM containment_events WHERE at<=?', before); }
+}
+
+/* ------------------------------------------------------------------ Session 2 (P-15): org DLP policies (migration 7) */
+export class SqliteDlpPolicies implements DlpPolicyPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  get(orgId: string) {
+    const r = this.db.get<Row>('SELECT * FROM org_dlp_policies WHERE org_id=?', orgId);
+    return r ? { version: Number(r.version), policy: P(r.policy) as DlpPolicy, updatedBy: r.updated_by, updatedAt: Number(r.updated_at) } : undefined;
+  }
+  put(orgId: string, policy: DlpPolicy, expectedVersion: number, by: string, at: number): boolean {
+    if (expectedVersion === 0) return this.db.run('INSERT INTO org_dlp_policies (org_id,version,policy,updated_by,updated_at) VALUES (?,1,?,?,?) ON CONFLICT(org_id) DO NOTHING', orgId, J(policy), by, at) === 1;
+    return this.db.run('UPDATE org_dlp_policies SET version=?, policy=?, updated_by=?, updated_at=? WHERE org_id=? AND version=?', expectedVersion + 1, J(policy), by, at, orgId, expectedVersion) === 1;
+  }
 }

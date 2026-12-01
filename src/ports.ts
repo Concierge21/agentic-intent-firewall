@@ -87,6 +87,12 @@ export interface SpendIdemPort {
   idemRecord(orgId: string, agentId: string, key: string, argsHash: string): void;
 }
 
+/** Session 2 (P-15): per-organization DLP policy, versioned (compare-and-set) and never deleted. */
+export interface DlpPolicyPort {
+  get(orgId: string): { version: number; policy: import('./dlp.ts').DlpPolicy; updatedBy: string; updatedAt: number } | undefined;
+  put(orgId: string, policy: import('./dlp.ts').DlpPolicy, expectedVersion: number, by: string, at: number): boolean;
+}
+
 /** Session 2 (P-26): sliding-window event counters for rate, loop and circuit-breaker decisions. */
 export interface CounterPort {
   /** Number of events with at > since. */
@@ -148,7 +154,7 @@ export interface Backend {
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
-  intents: IntentPort; counters: CounterPort;
+  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**

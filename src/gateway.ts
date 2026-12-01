@@ -3,7 +3,8 @@ import { hashOf, randomId, safeEqual, sha256, sign, verifySigned } from './crypt
 import { UnconfiguredNotifier } from './approvals.ts';
 import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
-import { isSafeUrl, redactValue, scanValue } from './dlp.ts';
+import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, validateDlpPolicy } from './dlp.ts';
+import type { DlpPolicy } from './dlp.ts';
 import { checkAction, validateContract } from './intent.ts';
 import type { IntentContract, StoredContract } from './intent.ts';
 import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
@@ -353,7 +354,8 @@ export class Firewall {
       let delivered = result;
       if (spec.resultRedaction !== 'none') {
         const red = redactValue(result);
-        delivered = red.value;
+        const rt = redactTerms(red.value, this.dlpPolicyOf(org).terms);
+        delivered = rt.value; if (rt.redacted) { red.counts.ORG_TERM = rt.redacted; red.redacted += rt.redacted; }
         if (red.redacted) this.audit.append(org, 'execution.result_redacted', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, counts: red.counts, redacted: red.redacted }, this.now());
       }
       return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result: delivered, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
@@ -454,6 +456,18 @@ export class Firewall {
       if (!this.backend.intents.putContract(next, expectedVersion)) throw new AifError('CONFLICT', 'intent contract version changed; reload and retry');
       this.adminAudit(orgId, 'session.intent_amended', { by: userId, sessionId, version: next.version, intentContract: contract, intentContractHash: next.contractHash });
       return next;
+    });
+  }
+  private dlpPolicyOf(orgId: string): DlpPolicy { return this.backend.dlpPolicies.get(orgId)?.policy ?? DEFAULT_DLP_POLICY; }
+  /** Session 2 (P-15): read and change the organization's DLP policy (versioned, audited; counts never values). */
+  dlpPolicy(userId: string, orgId: string) { this.guard(userId, orgId, 'policy:read'); return this.backend.dlpPolicies.get(orgId) ?? { version: 0, policy: DEFAULT_DLP_POLICY }; }
+  setDlpPolicy(userId: string, orgId: string, raw: unknown, expectedVersion: number) {
+    this.guard(userId, orgId, 'policy:write');
+    let pol: DlpPolicy; try { pol = validateDlpPolicy(raw); } catch (e) { throw new AifError('INVALID', (e as Error).message); }
+    return this.backend.tx(() => {
+      if (!this.backend.dlpPolicies.put(orgId, pol, expectedVersion, userId, this.now())) throw new AifError('CONFLICT', 'DLP policy version changed; reload and retry');
+      this.adminAudit(orgId, 'admin.dlp_policy.changed', { by: userId, version: expectedVersion + 1, piiInWrites: pol.piiInWrites, piiOutbound: pol.piiOutbound, termCount: pol.terms.length, termsHash: hashOf(pol.terms) });
+      return this.backend.dlpPolicies.get(orgId)!;
     });
   }
   /** Session 2: the organization's execution intent journal (administrators with execution:read). */
@@ -906,6 +920,13 @@ export class Firewall {
     if (spec.destinationField) { const { [spec.destinationField]: _omit, ...rest } = p.args; scanTarget = rest; }
     const dlp = scanValue(scanTarget);
     const outbound = spec.kind === 'disclose' || spec.kind === 'network' || spec.kind === 'export';
+    // Session 2 (P-15): the organization's DLP policy decides plain PII in writes and org-specific sensitive terms
+    const dp = this.dlpPolicyOf(agent.orgId);
+    if (dlp.hasPii && spec.kind !== 'read' && !outbound && dp.piiInWrites !== 'allow')
+      tighten(dp.piiInWrites === 'block' ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_PII_WRITE', `Payload of a state-changing action contains personal data (${Object.keys(dlp.counts).filter((t) => !['PRIVATE_KEY', 'API_SECRET', 'JWT', 'PASSWORD_ASSIGNMENT'].includes(t)).join(', ')}); organization policy: ${dp.piiInWrites}`, 'medium');
+    if (dlp.hasPii && outbound && dp.piiOutbound === 'block') tighten('BLOCK', 'DLP_PII_OUTBOUND', 'Outbound payload contains personal data; organization policy blocks it', 'high');
+    const orgTerms = countTerms(scanTarget, dp.terms);
+    if (orgTerms && spec.kind !== 'read') tighten(outbound ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_ORG_TERM', `Payload contains ${orgTerms} organization-classified term(s)`, 'high');
     const tainted = session.tainted, injectionSuspected = session.injectionSuspected;
 
     if (amount !== undefined && grant.maxAmount !== undefined && amount > grant.maxAmount)

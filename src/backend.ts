@@ -42,11 +42,20 @@ export class MemoryIntents implements IntentPort {
   }
 }
 
+export class MemoryDlpPolicies {
+  private m = new Map<string, { version: number; policy: import('./dlp.ts').DlpPolicy; updatedBy: string; updatedAt: number }>();
+  get(orgId: string) { const v = this.m.get(orgId); return v && structuredClone(v); }
+  put(orgId: string, policy: import('./dlp.ts').DlpPolicy, expectedVersion: number, by: string, at: number): boolean {
+    if ((this.m.get(orgId)?.version ?? 0) !== expectedVersion) return false;
+    this.m.set(orgId, { version: expectedVersion + 1, policy: structuredClone(policy), updatedBy: by, updatedAt: at }); return true;
+  }
+}
+
 export function createMemoryBackend(key: Buffer | string): Backend {
   const registry = new Registry();
   return {
     kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key), audit: new AuditLog(key),
-    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), close() {},
+    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), close() {},
   };
 }
 
