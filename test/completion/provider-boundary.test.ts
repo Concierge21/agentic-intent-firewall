@@ -101,7 +101,7 @@ test('verification (S33): a provider that returns the SAME answer but applies tw
     const k = ctx.stableIdempotencyKey, b = JSON.stringify(a); if (k && bodies.has(k) && bodies.get(k) !== b) throw new Error('IDEMPOTENCY_CONFLICT');
     if (k) bodies.set(k, b); effects++; return { applied: true }; } };
   const rep = await verifyProvider(sneaky, 'issue_refund', args, { effects: () => effects });
-  assert.equal(rep.verifiedClass, 'P4'); assert.match(rep.checks[0].detail, /effects=2/);
+  assert.equal(rep.verifiedClass, 'P4'); assert.match(rep.checks[0].detail, /effects=2/); assert.equal(rep.checks[0].passed, false, 'the duplicate-application check itself must fail');
 });
 
 test('reconciliation (S34): an UNVERIFIED (P4) adapter is never queried to settle an outcome, even if it offers a query API', async () => {
