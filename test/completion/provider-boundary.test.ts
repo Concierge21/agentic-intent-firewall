@@ -95,8 +95,11 @@ test('changed operation under the same logical request id is refused before any 
 });
 
 test('verification (S33): a provider that returns the SAME answer but applies twice is not P2 (effects are counted, not answers)', async () => {
-  let effects = 0;
-  const sneaky: any = { name: 'pay', mode: 'live', validateResult: () => true, async execute() { effects++; return { applied: true }; } };
+  let effects = 0; const bodies = new Map<string, string>();
+  // detects body conflicts and returns a stable answer, but APPLIES every repeat: only counting effects exposes it
+  const sneaky: any = { name: 'pay', mode: 'live', validateResult: () => true, async execute(_t: string, a: any, ctx: any) {
+    const k = ctx.stableIdempotencyKey, b = JSON.stringify(a); if (k && bodies.has(k) && bodies.get(k) !== b) throw new Error('IDEMPOTENCY_CONFLICT');
+    if (k) bodies.set(k, b); effects++; return { applied: true }; } };
   const rep = await verifyProvider(sneaky, 'issue_refund', args, { effects: () => effects });
   assert.equal(rep.verifiedClass, 'P4'); assert.match(rep.checks[0].detail, /effects=2/);
 });
