@@ -475,6 +475,13 @@ export class Firewall {
     this.guard(userId, orgId, 'execution:read');
     return this.backend.intents.journal.list(orgId, state).map(({ idemKey: _k, ...e }) => e);
   }
+  /** Session 2 (MCP discovery): the tools THIS agent may call in THIS session (grants, intersected with the session scope). */
+  agentToolCatalog(apiKey: unknown, sessionId: string): ToolSpec[] {
+    const a = this.agentFor(apiKey);
+    const s = this.registry.sessions.get(sessionId);
+    if (!s || s.agentId !== a.id || s.orgId !== a.orgId) throw new AifError('NOT_FOUND', 'session');
+    return Object.keys(a.grants).filter((t) => !s.scopeTools?.length || s.scopeTools.includes(t)).map((t) => this.registry.tool(a.orgId, t)).filter((t): t is ToolSpec => !!t);
+  }
   /** Session 2: an agent reads the state (and stored outcome) of ITS OWN logical request only. */
   agentRequestStatus(apiKey: unknown, requestId: string) {
     const a = this.agentFor(apiKey);
