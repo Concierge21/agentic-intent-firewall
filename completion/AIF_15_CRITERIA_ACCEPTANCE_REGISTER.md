@@ -1,31 +1,43 @@
-# AIF 15-criteria acceptance register (human view)
+# AIF 15-criteria acceptance register (Session 3 release candidate)
 
-**As of the end of completion Session 2 (2026-12-01).** Session 1 version: `state-archive/session1/` and git tag `completion-s1`.
+**Date:** 2026-12-05. **Commit:** see `AIF_RELEASE_MANIFEST_SHA256.txt` (tag `completion-s3-rc1`). Session 1 and 2 versions are kept in `state-archive/`.
 
-**Machine-readable register:** `aif_15_criteria_acceptance_register.json` (canonical).
+**Rules.**
+- The criteria are the original 15. Their capability decompositions are copied unchanged from Stage 1 (`AIF_CHECKLIST_TRACEABILITY_MATRIX.md`).
+- A **development PASS** means every Part 4 capability is implemented and has reproducible same-agent evidence.
+- **No criterion has independent review, cross-host, real-provider or production evidence.**
+- **Production acceptance: NOT ACCEPTED for all 15.**
 
-**Definitions.** Each criterion keeps its original label. Its required capabilities are the master program's Part 4 decomposition, as reproduced in `AIF_CHECKLIST_TRACEABILITY_MATRIX.md`. **No definition was changed, merged, split or weakened in Session 2.**
+**Evidence classes:**
+- **I** implemented;
+- **L** locally tested;
+- **C** reproduced from a clean archive;
+- **P** tested across processes;
+- **H** across hosts;
+- **R** real providers;
+- **V** independently reviewed;
+- **O** production-verified.
 
-**Rule.** PASS only when every required capability is met with reproducible evidence. All evidence below is **same-agent development evidence** produced by the agent that wrote the code. **No criterion has independent verification.** A status change here is a development-status change, not a release-relevant improvement, until an independent reviewer repeats it.
+**H, R, V and O are absent everywhere.**
 
-| # | Criterion | After S1 | After S2 | What changed in Session 2 | Main remaining gap |
-|---|---|---|---|---|---|
-| 1 | Indirect injection containment | PARTIAL | PARTIAL | MCP path: a malicious tool response taints the session and later MCP state changes are refused (separate-process test) | independent red team; real LLM agent; false-positive corpus for injection |
-| 2 | Intent drift detection | PARTIAL | PARTIAL | contracts **mandatory** for every state change on every path; contract expiry; contract version bound in the token (amendment voids outstanding tokens); HTTP routes for contracts | multi-step workflow corpus; independent verification |
-| 3 | Context isolation | PASS (dev) | PASS (dev only) | regression re-run (402/402); RBAC matrix re-pinned at 47 admin routes | independent verification |
-| 4 | Cryptographic attribution | PARTIAL | PARTIAL | P-9: human principal bound in the token and checked against the stored session, the user directory and disabled users | **signing-key rotation not implemented**; asymmetric keys; key separation |
-| 5 | Privilege creep prevention | PARTIAL | PARTIAL | — | delegation model or explicit denial |
-| 6 | Just-in-time scopes | PARTIAL | PARTIAL | key expiry enforced on **every** agent path (submit, status, approval status, ingest, MCP) | short-lived leases; lockdown revoking keys |
-| 7 | Outbound payload inspection | PARTIAL | PARTIAL | P-15: PII in internal writes needs approval by default; per-org DLP policy (block/approve, outbound, org terms); write corpus 63/63 not auto-executed; benign corpus 0/14 false positives | headers/attachments model; independent corpus; split values |
-| 8 | Dynamic redaction | PARTIAL | PARTIAL | per-org term redaction; result corpus 189 cases (7 types x 9 encodings x 3 shapes), 0 leaks; split-value limitation pinned by test | values split across fields; images; compressed data; independent corpus |
-| 9 | Destination allowlisting | PARTIAL | PARTIAL | — | DNS, redirects, rebinding (AIF egress client) |
-| 10 | High-impact circuit breakers | PARTIAL | PARTIAL | P-22 classification floors (IAM/infra/delete/money names); P-24 loosening needs a second administrator; provider class = weaker of declaration and verification | bypass proof by an independent party; real providers |
-| 11 | Asynchronous approval routing | PARTIAL | PARTIAL | — | notifier; step-up |
-| 12 | Hallucination blast-radius limits | PARTIAL | PARTIAL | P-26: rate, loop and breaker counters durable across restarts and shared by instances on one database | traceability check that every Part 4 capability is met; multi-host; independent verification |
-| 13 | Sub-50ms inline latency | UNVERIFIED | **FAIL (measured)** | production-default benchmark: memory p99 1.4 ms (c=1) / 13.5 ms (c=32); **SQLite p99 9.9 ms (c=1), 61.6 ms (c=8), 215 ms (c=32); 4 processes x 8: p99 about 0.9–1.15 s** | durable-store write path under concurrency |
-| 14 | Zero-code/drop-in coverage | FAIL | FAIL | MCP gateway on the official SDK, tested with the official SDK client against a separate gateway process | a real LLM agent framework; more than one client; sandbox/egress proof that the agent has no other route |
-| 15 | Immutable decision lineage | PARTIAL | PARTIAL | P-29: HMAC-signed checkpoints detect tail truncation, rollback, modification, gaps, forged and reordered checkpoints | **same key signs chain and checkpoints**: not immutable against an administrator holding storage and key; independent anchors |
+| # | Criterion | Session 2 | Proposed (development) | Implemented in Session 3 | Verification | Remaining gap | Evidence classes | Independent verification | Production |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Indirect injection containment | PARTIAL | **PASS (development)** | deterministic taint boundary for all state changes; 7 transformation families in the detector; real-agent injection runs | criteria-negative C1; input-ai; sandbox runs 4-6 (namespaces and Docker) | detector incomplete by design (boundary does not depend on it); no capable-model adversarial run | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 2 | Intent drift detection | PARTIAL | **PASS (development)** | mandatory contracts with version binding; cumulative checks in the commit transaction; amendment voids tokens | completion/session2-enforcement; criteria-negative C2 (operation, target, amount, scope, stale, expired) | multi-step workflow corpus is small | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 3 | Context isolation | PASS (dev) | **PASS (development)** | unchanged; re-verified | authz; rbac (47 admin routes); criteria-negative C3; DLP org isolation | — | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 4 | Cryptographic attribution | PARTIAL | **PARTIAL** | purpose-separated keyring (token/audit/checkpoint), kids, two-phase crash-safe rotation, revocation, expiry, overlap, compromise response; Ed25519 witness receipts | completion/keyring (14 tests); survivors K03; mutants K01-K12 killed | secure key management: keys on the AIF host (EB-8); approval and admin-token keys still derive from the non-rotatable root key | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 5 | Privilege creep prevention | PARTIAL | **PASS (development)** | delegation explicitly refused (DELEGATION_UNSUPPORTED); P-22 floors; P-24 second admin | criteria-negative C5; mutants G01, A-S23, A-S24 killed | a stolen agent key is indistinguishable from its owner (bearer credential) | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 6 | Just-in-time scopes | PARTIAL | **PARTIAL** | restore lockdown invalidates agent keys; expiry on every agent path | criteria-negative C6; restore tests (D-S3-6) | no short-lived agent credentials or leases (keys live 90 days) | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 7 | Outbound payload inspection | PARTIAL | **PARTIAL** | cross-field split detection; PII outbound block; secrets in all state changes | dlp-split-corpus; dlp-corpus; survivors X13; mutants D01-D05, X13, X14 killed | headers/attachments are not tool concepts; measured split false negatives (reordered, interleaved, >4 fragments, integers, escaped) | I,L,C | REQUIRED, not done | NOT ACCEPTED |
+| 8 | Dynamic redaction | PARTIAL | **PARTIAL** | in-place split redaction; replays carry org terms (D-S3-2); 3,200-record benign corpus | dlp-split-corpus; replay-redaction; mutants D02, D06, D07 killed | built-in pattern types not per-org configurable; split false negatives as above | I,L,C | REQUIRED, not done | NOT ACCEPTED |
+| 9 | Destination allowlisting | PARTIAL | **PARTIAL** | egress client: AIF-side DNS, all answers public, pinned connection, redirect re-validation, scheme limits | session3/egress; mutants E01-E05, X17 killed | covers only adapters that use the egress client; storage destinations/buckets missing | I,L,C | REQUIRED, not done | NOT ACCEPTED |
+| 10 | High-impact circuit breakers | PARTIAL | **PARTIAL** | adapter-failure breaker; name floors; bypass probe in two sandbox modes | criteria-negative C10; mutants G03, X03 killed; sandbox runs 5-6 | IAM/infrastructure recognised only by name heuristics; no real providers | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 11 | Asynchronous approval routing | PARTIAL | **PARTIAL** | webhook notifier with honest delivery and back-off | criteria-negative C11; survivors G04; mutants X04-X06, G04, G05 killed | no step-up/re-authentication; no resume API for approvals after session expiry | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 12 | Hallucination blast-radius limits | PARTIAL | **PARTIAL** | adapter-failure breaker; durable counters; real agent's false success claims contradicted by AIF records | criteria-negative C12; mutants X01-X03 killed; sandbox runs | limits not configurable per tool or per risk class; external costs documented only | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
+| 13 | Sub-50ms inline latency | FAIL | **FAIL (measured)** | group commit; fine-grained lock acquisition; read-side freshness gate | latency-*.jsonl; AIF_PERFORMANCE_REPORT.md | 4 processes x 8 on SQLite: p99 73-105 ms; single-writer or server DB needed; target hardware (EB-9) | I,L,P | REQUIRED, not done | NOT ACCEPTED |
+| 14 | Zero-code/drop-in coverage | FAIL | **FAIL** | MCP gateway on Unix socket; derived request ids; real LLM agent (OpenAI Agents SDK + Qwen3-0.6B) and an independent Python MCP client; namespace and Docker sandboxes with 13/13 bypass attempts blocked | AIF_MCP_INTEGRATION_REPORT.md; sandbox runs 5 and 6 at the RC code | one framework, one small model, two clients, one host; no orchestrator-level isolation; drop-in coverage not demonstrated | I,L,P | REQUIRED, not done | NOT ACCEPTED |
+| 15 | Immutable decision lineage | PARTIAL | **PARTIAL** | separate audit/checkpoint keys; external witness prototype (Ed25519, own chain, per-org sequence, fork/rollback refusal) | session3/witness; survivors W06; mutants W01-W06 (W03 equivalent), X19, X20 killed | witness exercised on the same host: no independent authority, host or storage (EB-7); no encryption at rest | I,L,C,P | REQUIRED, not done | NOT ACCEPTED |
 
-**Counts now:** PASS 1 (development evidence only), PARTIAL 12, FAIL 2 (13 measured, 14), UNVERIFIED 0.
+**Counts (development):** PASS 4 (1, 2, 3, 5), PARTIAL 9, FAIL 2 (13, 14). **Independently accepted: 0.**
 
-Criterion 13 moved from UNVERIFIED to FAIL because Session 2 measured it. The in-memory backend meets 50 ms at p99 on this host, but the durable SQLite store (the only persistent backend, and therefore the one a deployment would use) does not under concurrency. Adapters were simulated at zero latency, so these figures are AIF overhead only. Single host, 2 vCPU; not a production-hardware measurement.
+**Changes from the 2026-12-01 draft:** criterion 14 is FAIL, not PARTIAL (DEC-S3-18).

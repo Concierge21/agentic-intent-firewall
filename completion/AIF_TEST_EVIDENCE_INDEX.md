@@ -48,7 +48,7 @@ Each change follows an intended security change. **No assertion was relaxed to a
 
 ## Session 2 (2026-12-01)
 
-Logs in `evidence/session2/`. Same environment as Session 1 (Node v22.23.4, 2 vCPU Xeon @ 2.10 GHz, single host) plus `@modelcontextprotocol/sdk` **1.32.2** (pinned; 95 packages in the lockfile). **Everything is same-agent evidence.**
+Logs in `evidence/session2/`. The canonical copy of this index is `state/`; the copy committed at `completion-s2-rc2` predates rows S2-E15 and S2-E16. Same environment as Session 1 (Node v22.23.4, 2 vCPU Xeon @ 2.10 GHz, single host) plus `@modelcontextprotocol/sdk` **1.32.2** (pinned; 95 packages in the lockfile). **Everything is same-agent evidence.**
 
 | # | What | Exact command (from `repo/aif` unless stated) | Source | Count | Result | Limitations |
 |---|---|---|---|---|---|---|
@@ -62,6 +62,8 @@ Logs in `evidence/session2/`. Same environment as Session 1 (Node v22.23.4, 2 vC
 | S2-E8 | **Type check (RC)** | `npx tsc --noEmit -p .` | `cee9250` | — | exit 0 (`typecheck-s2-final4.log`) | — |
 | S2-E9 | **Mutation, Session 2 controls + 7.4 controls** | `scripts/mutate-s2.sh` (workspace root) | `cee9250` | 26 | **24 killed, 2 survived** (`mutation-s2-final.log`) | targeted, hand-written mutants; survivors B01, B03 are equivalent at the system level (DEC-S2-14) |
 | S2-E10 | Mutation history | the same | earlier | 26 | run 1: 21 killed (S33, S34, B01, B03, B04 survived); tests added; S33 needed a second fix (`mutation-s2-run1.log`) | — |
+| S2-E15 | Clean-clone reproduction of `completion-s2-rc1` | `git clone <bundle>; npm ci; tsc; full suite; test:sqlite` in a `mktemp -d` directory | `3ba7839` | 402 | **392 pass, 10 fail** (`reproducible-build-rc1-clean-clone-FAILED.log`): fixture databases not in git | defect D-S2-7; rc1 superseded |
+| S2-E16 | **Clean-clone reproduction of `completion-s2-rc2`** | the same | **`1636444`** | 402 + 67 | **402 pass; 67 pass; tsc exit 0; source tree identical; SDK lock 1.32.2** (`reproducible-build-rc2-clean-clone.log`) | same host, same Node; not a second machine |
 | S2-E11 | Latency, production defaults | `node bench/latency-s2.ts` | session2 | 3000 / 2000 / 4x1000 | see below (`latency-s2.jsonl`) | zero-latency simulated adapters; one 2-vCPU host |
 | S2-E12 | DLP corpus | part of the full suite (`test/completion/dlp-corpus.test.ts`) | `cee9250` | 189 + 63 + 14 | 0 leaks; 0 auto-executed; 0 false positives | synthetic values; small benign corpus; split values not detected (pinned) |
 | S2-E13 | MCP integration | part of the full suite (`test/completion/mcp-gateway.test.ts`) | `cee9250` | 2 | pass: official SDK client ↔ separate gateway process | one client; no LLM agent |
@@ -80,3 +82,24 @@ Logs in `evidence/session2/`. Same environment as Session 1 (Node v22.23.4, 2 vC
 | sqlite (WAL) | 4 x 8 | 4 x 1000 | 73–89 | 413–518 | **920–1148** | up to 1688 | about 55 each | 0 |
 
 Limits were production defaults (rate 60/min/agent, loop 5, breaker 5), spread over enough agents that no request was legitimately limited.
+
+---
+
+## Session 3 (2026-12-01 work, resumed and completed 2026-12-05)
+Logs in `evidence/session3/`. Same host and toolchain. **Same-agent evidence.**
+
+| # | What | Commit | Result | Log |
+|---|---|---|---|---|
+| S3-E1 | Initial verification (anchors, archives, tags) | RC2 | all OK | `s3-initial-verification.log` |
+| S3-E2 | Suite at the last 2026-12-01 commit | `179efb7` | **449/454** (5 restore tests: D-S3-6) | `full-suite-179efb7.log` |
+| S3-E3 | Latency before (RC2, Dec 1), RC2 control (Dec 5), after ×2 | `1636444`, `18301b1` | see `AIF_PERFORMANCE_REPORT.md` | `latency-*.jsonl` |
+| S3-E4 | Latency experiments E-S3-1, E-S3-2 (reverted) | `18301b1`+patch | no gain | `latency-experiment-*` |
+| S3-E5 | Bottleneck profiling | `18301b1` | flush 83% of worker wall time; CPU per request ×2 across processes | `profile-sqlite-*.log` |
+| S3-E6 | Mutation, 84 mutants (quoted sets) | `c692f14` | 76 killed, 7 survived, 1 not applied | `mutation-s3-final.log` |
+| S3-E7 | Mutation re-run after new tests | `6b21a1d` | S31, X13, X16, X21 killed; X18 survived (layered) | `mutation-s3-rerun-survivors.log` |
+| S3-E8 | Sandbox, namespaces, real agent + Python client | `6b21a1d` | 13/13 bypass blocked; 3 provider effects; audit ok | `agent-sandbox-run5-namespaces/` |
+| S3-E9 | Sandbox, Docker | `6b21a1d` | the same | `agent-sandbox-run6-docker/` |
+| S3-E10 | Gate: full suite / SQLite / tsc | `6b21a1d` | **463/463, 67/67, exit 0** | `gate-6b21a1d.log` |
+| S3-E11 | Final anchors and earlier archives | — | all OK | `s3-final-anchor-check.log` |
+| S3-E12 | **Clean-clone reproduction of `completion-s3-rc1`** | RC | see log | `reproducible-build-s3-rc1-clean-clone.log` |
+| S3-E13 | Secret and address scan of the package | RC | see log | `secret-scan-s3-rc1.log` |

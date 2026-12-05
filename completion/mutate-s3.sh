@@ -8,7 +8,8 @@ cd "${AIF_REPO:-$(dirname "$0")/../../repo/aif}"
 git diff --quiet || { echo "tree not clean"; exit 2; }
 L=${MUTLOG:-/tmp}
 T="test/completion/*.test.ts test/enforcement.test.ts test/security/input-ai.test.ts test/executions.test.ts test/security/authz.test.ts test/session3/layer-isolation.test.ts"
-run() { local id="$1" f="$2" sub="$3" tests="${4:-$T}"
+trap '[ -n "${CUR:-}" ] && git checkout -- "$CUR"' EXIT INT TERM   # an interrupted run restores the mutated file (not SIGKILL)
+run() { local id="$1" f="$2" sub="$3" tests="${4:-$T}"; CUR="$f"
   perl -0pi -e "$sub" "$f"
   if git diff --quiet -- "$f"; then echo "$id NOT-APPLIED"; return; fi
   if node --test --test-timeout=120000 $tests > "$L/mut3-$id.log" 2>&1; then echo "$id SURVIVED"; else echo "$id KILLED ($(grep -c '^not ok' "$L/mut3-$id.log") failing)"; fi
@@ -30,7 +31,7 @@ run A-S27-pii-write $G "s/if \(dlp\.hasPii && spec\.kind !== 'read' && !outbound
 run A-S28-org-terms $G "s/if \(orgTerms && spec\.kind !== 'read'\)/if (false)/"
 run A-S29-term-redaction $G "s/const rt = redactTerms\(red\.value, this\.dlpPolicyOf\(org\)\.terms\);/const rt = { value: red.value, redacted: 0 };/"
 run A-S30-checkpoint-truncation $G "s/if \(!head \|\| head\.seq < cp\.seq\) problems\.push/if (false) problems.push/"
-run A-S31-checkpoint-signature $G "s/if \(typeof cp\?\.sig !== 'string' \|\| !safeEqual/if (false \&\& !safeEqual/"
+run A-S31-checkpoint-signature $G "s/if \(\!cv\.ok\) \{ problems\.push/if (false) { problems.push/"
 run A-S32-mcp-scope $G "s/\.filter\(\(t\) => !s\.scopeTools\?\.length \|\| s\.scopeTools\.includes\(t\)\)/.filter(() => true)/"
 run A-S33-verify-p2-effects src/provider/verify.ts "s/const dupOk = a\.ok && b\.ok && obs\.effects\(\) - e0 === 1 &&/const dupOk = a.ok \&\& b.ok \&\&/"
 run A-S34-reconcile-p4-query $G "s/const q = ad\?\.queryOutcome && cls !== 'P4' \?/const q = ad?.queryOutcome ?/"
@@ -44,20 +45,20 @@ run A-B04-audit-hmac src/audit.ts "s/if \(!safeEqual\(sig, hmacHex\(this\.key, h
 run A-B05-ssrf $G "s/if \(!chk\.ok\) tighten\('BLOCK', 'SSRF_BLOCKED'/if (false) tighten('BLOCK', 'SSRF_BLOCKED'/"
 run A-B06-injection-block $G "s/if \(injectionSuspected && spec\.kind !== 'read'\) tighten\('BLOCK', 'INJECTION_SUSPECTED'/if (false) tighten('BLOCK', 'INJECTION_SUSPECTED'/"
 # ---------------- part B: Session 3 controls
-K=src/keyring.ts; KT=test/completion/keyring.test.ts
-run K01-token-cross-purpose $K "s/if \(\!k \|\| k\.purpose \!== 'token'\) return \{ ok: false, reason: 'TOKEN_UNKNOWN_KEY' \}/if (!k) return { ok: false, reason: 'TOKEN_UNKNOWN_KEY' }/" $KT
-run K02-token-revoked $K "s/if \(k\.status === 'revoked'\) return \{ ok: false, reason: 'TOKEN_KEY_REVOKED' \};//" $KT
-run K03-token-overlap $K "s/if \(k\.status === 'retired' && now > \(k\.verifyUntil \?\? k\.signUntil\)\)/if (false)/" $KT
-run K04-token-alg $K "s/if \(claims\?\.alg \!== undefined && claims\.alg \!== ALG\)/if (false)/" $KT
-run K05-one-active-key $K "s/if \(act\.length \!== 1\) inconsistent/if (act.length < 1) inconsistent/" $KT
-run K06-fingerprint $K "s/if \(fp \!== fingerprint\(k\.material\)\) inconsistent/if (false) inconsistent/" $KT
-run K07-rotation-recovery $K "s/this\.f\.keys = this\.f\.keys\.filter\(\(k\) => \!\(k\.kid === j\.newKid && k\.status === 'pending'\)\);//" $KT
-run K08-audit-revoked-after $K "s/if \(k\.status === 'revoked' && k\.revokedAt \!== undefined && ts >= k\.revokedAt\)/if (false)/" $KT
-run K09-key-expiry $K "s/if \(this\.now\(\) >= k\.signUntil\) throw/if (false) throw/" $KT
-run K10-fail-before-claim $G "s/      this\.kr\.assertCanSign\('token'\);\n//" $KT
-run K11-legacy-downgrade $K "s/if \(\!this\.legacyOnly\) return \{ ok: false, reason: 'TOKEN_LEGACY_FORMAT_NOT_ACCEPTED' \};//" $KT
-run K12-historic-purpose $K "s/if \(\!k \|\| k\.purpose \!== purpose \|\| k\.status === 'pending'\)/if (!k)/" $KT
-D=src/dlp.ts; DT="test/session3/dlp-split-corpus.test.ts test/completion/dlp-corpus.test.ts test/session3/replay-redaction.test.ts"
+K=src/keyring.ts; KT="test/completion/keyring.test.ts test/session3/survivors.test.ts"
+run K01-token-cross-purpose $K "s/if \(\!k \|\| k\.purpose \!== 'token'\) return \{ ok: false, reason: 'TOKEN_UNKNOWN_KEY' \}/if (!k) return { ok: false, reason: 'TOKEN_UNKNOWN_KEY' }/" "$KT"
+run K02-token-revoked $K "s/if \(k\.status === 'revoked'\) return \{ ok: false, reason: 'TOKEN_KEY_REVOKED' \};//" "$KT"
+run K03-token-overlap $K "s/if \(k\.status === 'retired' && now > \(k\.verifyUntil \?\? k\.signUntil\)\)/if (false)/" "$KT"
+run K04-token-alg $K "s/if \(claims\?\.alg \!== undefined && claims\.alg \!== ALG\)/if (false)/" "$KT"
+run K05-one-active-key $K "s/if \(act\.length \!== 1\) inconsistent/if (act.length < 1) inconsistent/" "$KT"
+run K06-fingerprint $K "s/if \(fp \!== fingerprint\(k\.material\)\) inconsistent/if (false) inconsistent/" "$KT"
+run K07-rotation-recovery $K "s/this\.f\.keys = this\.f\.keys\.filter\(\(k\) => \!\(k\.kid === j\.newKid && k\.status === 'pending'\)\);//" "$KT"
+run K08-audit-revoked-after $K "s/if \(k\.status === 'revoked' && k\.revokedAt \!== undefined && ts >= k\.revokedAt\)/if (false)/" "$KT"
+run K09-key-expiry $K "s/if \(this\.now\(\) >= k\.signUntil\) throw/if (false) throw/" "$KT"
+run K10-fail-before-claim $G "s/      this\.kr\.assertCanSign\('token'\);\n//" "$KT"
+run K11-legacy-downgrade $K "s/if \(\!this\.legacyOnly\) return \{ ok: false, reason: 'TOKEN_LEGACY_FORMAT_NOT_ACCEPTED' \};//" "$KT"
+run K12-historic-purpose $K "s/if \(\!k \|\| k\.purpose \!== purpose \|\| k\.status === 'pending'\)/if (!k)/" "$KT"
+D=src/dlp.ts; DT="test/session3/survivors.test.ts test/session3/dlp-split-corpus.test.ts test/completion/dlp-corpus.test.ts test/session3/replay-redaction.test.ts"
 run D01-split-off $D "s/  const sp = splitScan\(v\);\n  for/  const sp = { types: {} as Record<string, number> };\n  for/" "$DT"
 run D02-split-redaction-off $D "s/const sp = depth === 0 \? splitScan\(v\) :/const sp = false ? splitScan(v) :/" "$DT"
 run D03-minimal-runs $D "s/t0 = t; if \(has\(run\.slice\(1\)\) \|\| has\(run\.slice\(0, -1\)\)\) continue;/t0 = t;/" "$DT"
@@ -66,24 +67,47 @@ run D05-card-prefix $D "s/luhn\(m\[0\]\) && CARD_PREFIX\.test/luhn(m[0]) || CARD
 run D06-replay-terms $G "s/result: redactTerms\(j\.outcome, this\.dlpPolicyOf\(agent\.orgId\)\.terms\)\.value,/result: j.outcome,/" "$DT"
 run D07-stored-outcome-redacted $G "s/storableOutcome\(delivered\)/storableOutcome(result)/" "$DT"
 E=src/egress.ts; ET=test/session3/egress.test.ts
-run E01-allowlist $E "s/if \(\!hostAllowed\(host, o\.allowHosts\)\) throw/if (false) throw/" $ET
-run E02-private-address $E "s/if \(bad\.length\) throw/if (false) throw/" $ET
-run E03-pinning $E "s/lookup: \(_h: string, lo: any, cb[^\n]*\n//" $ET
-run E04-redirect-revalidation $E "s/if \(res\.status >= 300 && res\.status < 400 && res\.headers\.location\)/if (false)/" $ET
-run E05-scheme $E "s/if \(url\.protocol \!== 'https:' && url\.protocol \!== 'http:'\) throw/if (false) throw/" $ET
-W=src/witness/witness.ts; A2=src/witness/anchor.ts; WT=test/session3/witness.test.ts
-run W01-rollback-refusal $W "s/if \(last && cp\.seq < last\.subject\.seq\)/if (false)/" $WT
-run W02-fork-refusal $W "s/if \(same\.subject\.hash === cp\.hash\) return \{ ok: true, receipt: this\.receipt\(same\), replay: true \};/return { ok: true, receipt: this.receipt(same), replay: true };/" $WT
-run W03-receipt-key $W "s/if \(\!r \|\| typeof r\.sig \!== 'string' \|\| r\.witness \!== witnessId\(publicKeyPem\)\) return false;/if (!r) return false;/" $WT
-run W04-truncation-check $A2 "s/if \(\!head \|\| head\.seq < e\.subject\.seq\) problems\.push/if (false) problems.push/" $WT
-run W05-rewrite-check $A2 "s/else if \(bySeq\.get\(e\.subject\.seq\) \!== e\.subject\.hash\) problems\.push/else if (false) problems.push/" $WT
-run W06-witness-log-chain $W "s/if \(e\.prev \!== prev\) problems\.push/if (false) problems.push/" $WT
+run E01-allowlist $E "s/if \(\!hostAllowed\(host, o\.allowHosts\)\) throw/if (false) throw/" "$ET"
+run E02-private-address $E "s/if \(bad\.length\) throw/if (false) throw/" "$ET"
+run E03-pinning $E "s/lookup: \(_h: string, lo: any, cb[^\n]*\n//" "$ET"
+run E04-redirect-revalidation $E "s/if \(res\.status >= 300 && res\.status < 400 && res\.headers\.location\)/if (false)/" "$ET"
+run E05-scheme $E "s/if \(url\.protocol \!== 'https:' && url\.protocol \!== 'http:'\) throw/if (false) throw/" "$ET"
+W=src/witness/witness.ts; A2=src/witness/anchor.ts; WT="test/session3/witness.test.ts test/session3/survivors.test.ts"
+run W01-rollback-refusal $W "s/if \(last && cp\.seq < last\.subject\.seq\)/if (false)/" "$WT"
+run W02-fork-refusal $W "s/if \(same\.subject\.hash === cp\.hash\) return \{ ok: true, receipt: this\.receipt\(same\), replay: true \};/return { ok: true, receipt: this.receipt(same), replay: true };/" "$WT"
+run W03-receipt-key $W "s/if \(\!r \|\| typeof r\.sig \!== 'string' \|\| r\.witness \!== witnessId\(publicKeyPem\)\) return false;/if (!r) return false;/" "$WT"
+run W04-truncation-check $A2 "s/if \(\!head \|\| head\.seq < e\.subject\.seq\) problems\.push/if (false) problems.push/" "$WT"
+run W05-rewrite-check $A2 "s/else if \(bySeq\.get\(e\.subject\.seq\) \!== e\.subject\.hash\) problems\.push/else if (false) problems.push/" "$WT"
+run W06-witness-log-chain $W "s/if \(e\.prev \!== prev\) problems\.push/if (false) problems.push/" "$WT"
 M=src/mcp/gateway.ts; MT="test/session3/mcp-derived-ids.test.ts test/completion/mcp-gateway.test.ts"
 run M01-derived-ids $M "s/const requestId = supplied \?\? derived;/const requestId = supplied ?? 'mcp.' + Math.random().toString(16).slice(2);/" "$MT"
 run M02-derived-idempotency $M "s/idempotencyKey: idemSupplied \?\? \(supplied \? undefined : derived\)/idempotencyKey: idemSupplied/" "$MT"
-CN=test/session3/criteria-negative.test.ts
-run G01-delegation $G "s/if \(claimed\.length\) \{/if (false) {/" $CN
-run G02-restore-agent-keys src/sqlite/index.ts "s/const agentKeysRevoked = db\.run\([^;]*;/const agentKeysRevoked = 0;/" $CN
-run G03-adapter-breaker $G "s/>= this\.o\.adapterFailureThreshold\)/>= Infinity)/" $CN
-run G04-notifier-retry src/notifier.ts "s/if \(i < this\.o\.attempts\) await/if (false) await/" $CN
-run G05-notifier-honest src/notifier.ts "s/return \{ delivered: false, detail: \`NOT delivered after retries/return { delivered: true, detail: \`NOT delivered after retries/" $CN
+CN="test/session3/criteria-negative.test.ts test/session3/survivors.test.ts"
+run G01-delegation $G "s/if \(claimed\.length\) \{/if (false) {/" "$CN"
+run G02-restore-agent-keys src/sqlite/index.ts "s/const agentKeysRevoked = db\.run\([^;]*;/const agentKeysRevoked = 0;/" "$CN"
+run G03-adapter-breaker $G "s/>= this\.o\.adapterFailureThreshold\)/>= Infinity)/" "$CN"
+run G04-notifier-retry src/notifier.ts "s/if \(i < this\.o\.attempts\) await/if (false) await/" "$CN"
+run G05-notifier-honest src/notifier.ts "s/return \{ delivered: false, detail: \`NOT delivered after retries/return { delivered: true, detail: \`NOT delivered after retries/" "$CN"
+# ---------------- part X (Session 3 resume, Part 11 expansion): enforcement boundaries of criteria 1-3, 5, 6, 9-12, 15 not covered above
+X="$T test/advanced.test.ts test/security/failure.test.ts test/session3/criteria-negative.test.ts test/session3/survivors.test.ts test/completion/provider-boundary.test.ts"
+run X01-rate-limit $G "s/if \(this\.containment\.rateExceeded\(/if (false && this.containment.rateExceeded(/" "$X"
+run X02-loop-detect $G "s/if \(this\.containment\.loopDetected\(agent\.id, sig, now\)\)/if (false)/" "$X"
+run X03-breaker-threshold $G "s/if \(fresh && fresh\.status === 'active' && n >= this\.o\.breakerThreshold\)/if (false)/" "$X"
+run X04-approval-expiry src/approvals.ts "s/if \(a\.expiresAt <= now\) return \{ ok: false, code: 'APPROVAL_EXPIRED'/if (false) return { ok: false, code: 'APPROVAL_EXPIRED'/" "$X"
+run X05-separation-of-duties src/approvals.ts "s/if \(approver\.id === a\.requestedBy\) throw/if (false) throw/" "$X"
+run X06-approval-binding src/approvals.ts "s/if \(bindingOf\(cur, a\.expiresAt\) \!== a\.bindingHash\)/if (false)/" "$X"
+run X07-killswitch-inspect $G "s/if \(org\.suspended\) \{ tighten\('BLOCK', 'ORG_SUSPENDED'/if (false) { tighten('BLOCK', 'ORG_SUSPENDED'/" "$X"
+run X08-killswitch-execute $G "s/if \(this\.registry\.orgs\.get\(org\)\?\.suspended\) return refuse\('ORG_SUSPENDED'/if (false) return refuse('ORG_SUSPENDED'/" "$X"
+run X09-session-binding $G "s/if \(\!session \|\| session\.orgId \!== agent\.orgId \|\| session\.agentId \!== agent\.id\)/if (!session)/" "$X"
+run X10-owner-scope $G "s/if \(session\.scopeTools && \!session\.scopeTools\.includes\(p\.tool\)\)/if (false)/" "$X"
+run X11-amount-cap $G "s/if \(amount \!== undefined && grant\.maxAmount \!== undefined && amount > grant\.maxAmount\)/if (false)/" "$X"
+run X12-taint-approval $G "s/else if \(tainted && spec\.kind \!== 'read'\) tighten/else if (false) tighten/" "$X"
+run X13-pii-outbound $G "s/if \(dlp\.hasPii && outbound && dp\.piiOutbound === 'block'\)/if (false)/" "$X"
+run X14-secrets-internal-writes $G "s/if \(dlp\.hasSecrets && spec\.kind \!== 'read'\) tighten/if (dlp.hasSecrets && outbound) tighten/" "$X"
+run X15-args-binding-execute $G "s/if \(hashOf\(args\) \!== claims\.argsHash\) return refuse/if (false) return refuse/" "$X"
+run X16-session-expiry $G "s/if \(session\.expiresAt <= now\) \{ tighten/if (false) { tighten/" "$X"
+run X17-destination-allowlist $G "s/if \(offList\.length\) tighten\('BLOCK', 'DESTINATION_NOT_ALLOWED'/if (false) tighten('BLOCK', 'DESTINATION_NOT_ALLOWED'/" "$X"
+run X18-epoch-at-execute $G "s/a2\.status \!== 'active' \|\| a2\.epoch \!== claims\.epoch \|\|/a2.status !== 'active' ||/" "$X"
+run X19-audit-link src/audit.ts "s/if \(e\.prevHash \!== prev\) return/if (false) return/" "$X"
+run X20-audit-signature src/audit.ts "s/else if \(\!safeEqual\(sig, hmacHex\(this\.key, hash\)\)\) return/else if (false) return/" "$X"
+run X21-provider-concurrent src/provider/verify.ts "s/const concOk = obs\.effects\(\) - e2 === 1;/const concOk = true;/" "$X"

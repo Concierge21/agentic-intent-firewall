@@ -1,0 +1,140 @@
+{
+ "register": "AIF blocker register",
+ "session": 3,
+ "date": "2026-12-05",
+ "external_blockers": [
+  {
+   "id": "EB-1",
+   "title": "Multi-host test environment (>=3 hosts, separate failure domains, fencing, DCS/REA members)",
+   "blocks": [
+    "Q63 (all multi-host properties)",
+    "criterion 13 cross-host latency",
+    "criterion 12 multi-host counters"
+   ],
+   "owner_action": "authorize and provision (QR15-5)",
+   "status": "OPEN",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-2",
+   "title": "Provider sandboxes and credentials for every provider/operation to be supported",
+   "blocks": [
+    "any real P1/P2/P3 classification",
+    "Q63-e/f/g with real semantics",
+    "criterion 10/14 real-provider evidence"
+   ],
+   "owner_action": "name providers; supply sandbox credentials",
+   "status": "OPEN",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-3",
+   "title": "Independent reviewer (Q67)",
+   "blocks": [
+    "Q59 steps 1, 8, 11",
+    "every PASS before release",
+    "DEC-S3-16 (Q59 step 3 decision)"
+   ],
+   "owner_action": "appoint",
+   "status": "OPEN",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-4",
+   "title": "Independent security assessor (QR-NEW-5)",
+   "blocks": [
+    "release",
+    "Phase 6"
+   ],
+   "owner_action": "appoint",
+   "status": "OPEN",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-5",
+   "title": "Four separated administrative roles (QR-NEW-4)",
+   "blocks": [
+    "insider protections of G-HA",
+    "separation of key custody from DB/audit administration"
+   ],
+   "owner_action": "staffing",
+   "status": "OPEN",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-6",
+   "title": "MCP-capable agent framework and sandboxed tool (criterion 14)",
+   "blocks": [],
+   "owner_action": "name the agent frameworks/deployments that drop-in coverage must cover; provide an orchestration environment",
+   "status": "OPEN (criterion 14 FAIL): one framework and two clients on one host demonstrated; broader framework coverage and deployment-level isolation still needed",
+   "since": "Stage 1"
+  },
+  {
+   "id": "EB-7",
+   "title": "Independently administered checkpoint anchor (separate host, storage and key custody)",
+   "blocks": [
+    "criterion 15 \"independently stored checkpoints or anchors\"",
+    "Q63 CKP"
+   ],
+   "owner_action": "provide an independent witness host/authority (no paid service was created)",
+   "status": "OPEN",
+   "since": "Session 3"
+  },
+  {
+   "id": "EB-8",
+   "title": "Key custody outside the AIF host (KMS/HSM or separate key administrator)",
+   "blocks": [
+    "criterion 4 \"secure key management\""
+   ],
+   "owner_action": "choose and provide a KMS/HSM or a separate key-custody role",
+   "status": "OPEN",
+   "since": "Session 3"
+  },
+  {
+   "id": "EB-9",
+   "title": "Target production hardware and workload definition for latency acceptance",
+   "blocks": [
+    "criterion 13 acceptance on target hardware"
+   ],
+   "owner_action": "define hardware and the accepted workload envelope (the criterion itself is unchanged)",
+   "status": "OPEN",
+   "since": "Session 3"
+  },
+  {
+   "id": "EB-10",
+   "title": "Additional agent frameworks / clients and a deployment-level egress control (container platform or network firewall)",
+   "blocks": [
+    "criterion 14 PASS"
+   ],
+   "owner_action": "choose frameworks and deployment platform",
+   "status": "OPEN",
+   "since": "Session 3"
+  }
+ ],
+ "pending_decisions": [
+  {
+   "id": "DEC-S3-16",
+   "title": "Q59 step 3: Option A (re-target to completion migrations 6-7) or Option B (R12 as migration 8)",
+   "recommendation": "Option B",
+   "status": "PENDING OWNER/INDEPENDENT REVIEWER APPROVAL",
+   "package": "AIF_Q59_DECISION_PACKAGE.md"
+  },
+  {
+   "id": "QR15-8",
+   "title": "Cleanup of historical environment residue",
+   "status": "PENDING (not authorized; not performed)"
+  },
+  {
+   "id": "Q63-f acceptance",
+   "title": "Owner acceptance that no-late-effect is impossible below P1, per provider and operation",
+   "status": "PENDING (needs EB-2)"
+  }
+ ],
+ "open_items": [
+  {
+   "id": "OI-S3-1",
+   "title": "Baseline RC2 run: one failure of test/http/multiprocess.test.ts \"4 server processes: a daily limit of 100 holds\" not reproduced in 15 later runs (3 isolated + 12 under load); failure mode unknown because the first log was filtered",
+   "status": "OPEN (watch)"
+  }
+ ]
+}

@@ -74,3 +74,15 @@ For each provider **and each operation**:
 5. **Run `verifyProvider`** against the sandbox with an effect observer that reads the provider's own records (not the adapter's answers), and attest only from that report.
 
 **External permission needed:** sandbox accounts and credentials for each provider the owner wants supported. None is configured, and none was requested or created.
+
+## Session 3 additions (synthetic providers only)
+| Scenario | Test | Result |
+|---|---|---|
+| False **P1** claim (idempotent, no fencing) | `session3/provider-claims.test.ts` | verifies as **P2**; `P1.older-generation-refused` fails ("APPLIED (no fencing)") |
+| False **P3** claim (query always APPLIED / always NOT_FOUND) | same | verifies as **P4** |
+| Honest query-only provider | same | P3 |
+| P4 fallback (nothing declared or offered) | same | P4 |
+| Sequential dedup but concurrent race | `session3/survivors.test.ts` X21 | not P2 (`P2.concurrent-identical` fails) |
+| Live HTTP provider in the sandbox | sandbox runs 5–6 | unverified ⇒ P4 ⇒ refund held for approval; paid once after approval |
+
+**Still: no real provider evaluated or certified (EB-2).** A passing stub proves the harness only.
