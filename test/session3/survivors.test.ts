@@ -85,3 +85,44 @@ test('G04: the webhook notifier backs off exponentially between retries (no retr
   assert.ok(at[1] - at[0] >= 35, `first back-off ${at[1] - at[0]} ms`);
   assert.ok(at[2] - at[1] >= 75, `second back-off ${at[2] - at[1]} ms (doubled)`);
 });
+
+/* ---- second mutation run (2026-12-05): X13, X16, X18, X21 ---- */
+import { verifyProvider } from '../../src/provider/verify.ts';
+const codesOf = (r: any) => [...(r.findings ?? []).map((f: any) => f.code), ...(r.reasons ?? [])].join(' ');
+
+test('X13: with piiOutbound=block, personal data in an outbound message is BLOCKED with DLP_PII_OUTBOUND and never sent', async () => {
+  const w = world(); const s = w.session();
+  w.fw.setDlpPolicy(w.A.admin, 'orgA', { piiInWrites: 'approve', piiOutbound: 'block', terms: [] }, 0);
+  const r: any = await w.call(s.id, 'send_email', { to: 'ops@example.com', subject: 'record', body: 'Customer SSN 219-09-9999, card 4111 1111 1111 1111' });
+  assert.notEqual(r.status, 'EXECUTED'); assert.match(codesOf(r), /DLP_PII_OUTBOUND/);
+  assert.equal(w.mail.calls.filter((c: any) => c.tool === 'send_email' || c[0] === 'send_email').length, 0);
+});
+
+test('X16: an expired session authorizes nothing and says why (SESSION_EXPIRED)', async () => {
+  const w = world(); const s = w.session();
+  w.clock.t += 2 * 3_600_000;                                                        // past the default 1 h session lifetime
+  const r: any = await w.call(s.id, 'get_customer', { id: 1 });
+  assert.notEqual(r.status, 'EXECUTED'); assert.match(codesOf(r), /SESSION_EXPIRED/);
+  assert.equal(w.crm.calls.length, 0);
+});
+
+test('X18 (layer): a token issued before an agent-key rotation is refused at execute (epoch changed)', async () => {
+  const w = world(); const s = w.session();
+  const a: any = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 5 }, idempotencyKey: 'x18', requestId: 'rq-x18-epoch' });
+  assert.equal(a.status, 'AUTHORIZED');
+  w.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId);
+  const r: any = await w.fw.execute(a.execToken, { customer_id: 7, amount: 5 });
+  assert.equal(r.status, 'DENIED'); assert.equal(w.pay.calls.length, 0);
+});
+
+test('X21: a provider that deduplicates sequential retries but races concurrent ones is NOT verified P2', async () => {
+  let effects = 0; const seen = new Map<string, unknown>();
+  const racy: any = { name: 'pay', mode: 'live', validateResult: () => true, async execute(_t: string, _a: any, ctx: any) {
+    const k = ctx.stableIdempotencyKey; if (k && seen.has(k)) return seen.get(k);
+    await new Promise((r) => setTimeout(r, 5));                                       // check-then-act gap: concurrent calls all pass the check
+    effects++; const res = { applied: true }; if (k) seen.set(k, res); return res; } };
+  const rep = await verifyProvider(racy, 'issue_refund', (i: number) => ({ customer_id: 7, amount: 5 + i }) as any, { effects: () => effects });
+  const c = rep.checks.find((x: any) => x.name === 'P2.concurrent-identical')!;
+  assert.equal(c.passed, false, c.detail); assert.equal(rep.checks.find((x: any) => x.name === 'P2.same-key-same-body')!.passed, true);
+  assert.notEqual(rep.verifiedClass, 'P2'); assert.notEqual(rep.verifiedClass, 'P1');
+});
