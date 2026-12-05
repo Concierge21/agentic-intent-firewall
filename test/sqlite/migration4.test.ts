@@ -122,7 +122,11 @@ test('a backup taken BEFORE the upgrade: integrity verifies with allowStale (sch
   assert.equal(d.get<any>("SELECT status FROM approvals WHERE id=?", facts.consumedApprovalId)!.status, 'CONSUMED'); d.close();
   assert.equal(verifyDatabase(p, SECRET, { anchorDir: dir }).ok, true);
   const a = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); const { fw } = fwOnFixture(a);
-  assert.equal(codes(await refund(fw, 5, 'k-after-restore'))[0], 'ORG_SUSPENDED'); fw.close();          // kill switch on until reconciliation
+  // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
+  assert.equal(codes(await refund(fw, 5, 'k-after-restore'))[0], 'UNAUTHENTICATED');
+  const key2 = fw.rotateAgentKey('adminA', 'orgA', facts.agentId);   // adminA: the fixture's ORG_ADMIN
+  const r2 = await fw.submit({ apiKey: key2, sessionId: facts.sessionId, tool: 'issue_refund', args: { customer_id: 7, amount: 5 }, idempotencyKey: 'k-after-restore-2' } as any);
+  assert.equal(codes(r2)[0], 'ORG_SUSPENDED'); fw.close();          // kill switch on until reconciliation
 });
 
 test('an older build (migrations 1-3 only) refuses an upgraded database and changes nothing', () => {

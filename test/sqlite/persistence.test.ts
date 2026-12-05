@@ -194,7 +194,10 @@ test('backup: an online snapshot verifies, is independent of later changes, serv
   assert.deepEqual([read.status, codes(read)[0], pay.status, codes(pay)[0]], ['FAILED_CLOSED', 'RESTORE_RECOVERY_REQUIRED', 'FAILED_CLOSED', 'RESTORE_RECOVERY_REQUIRED']);
   assert.deepEqual([w.crm.calls.length, w.pay.calls.length], calls0);                                        // no adapter ran
   postRestoreLockdown(restored, w.clock.t); fw3.setKillSwitch(w.A.admin, 'orgA', false);                       // recovery completed; operator lifts the kill switch
-  assert.equal((await fw3.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 9 } })).status, 'EXECUTED');   // ...then the restored database serves
+  // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
+  assert.equal(codes(await fw3.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 9 } }))[0], 'UNAUTHENTICATED');
+  const key2 = fw3.rotateAgentKey(w.A.admin, 'orgA', w.agentId);
+  assert.equal((await fw3.submit({ apiKey: key2, sessionId: s.id, tool: 'get_customer', args: { id: 9 } })).status, 'EXECUTED');   // ...then the restored database serves
   assert.equal(codes(await w.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 10 } }))[0], 'RESTORE_RECOVERY_REQUIRED');   // and the superseded original is now refused
   fw3.close();
   const bad = dest + '.tampered'; fs.copyFileSync(dest, bad); const d = new Db({ path: bad }); d.exec('DROP TRIGGER audit_no_update'); d.run("UPDATE audit SET type='x' WHERE seq=2"); d.close();
@@ -220,11 +223,15 @@ test('restore is DANGEROUS without lockdown (an old backup forgets consumed appr
   const r = postRestoreLockdown(safe.backend as SqliteBackend, w.clock.t);
   assert.equal(r.orgs, 2); assert.ok(r.approvalsRevoked >= 1);
   assert.equal(safe.fw.approvals.get('orgA', p.approvalId!)!.status, 'REVOKED');
-  const blocked = await safe.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'k2', approvalId: p.approvalId });
-  assert.deepEqual([blocked.status, codes(blocked)[0], safe.pay.calls.length], ['DENIED', 'ORG_SUSPENDED', 0]);
+  // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
+  const dead = await safe.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'k2', approvalId: p.approvalId });
+  assert.deepEqual([dead.status, codes(dead)[0], safe.pay.calls.length], ['DENIED', 'UNAUTHENTICATED', 0]);
+  const key2 = safe.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId);
+  const blocked = await safe.fw.submit({ apiKey: key2, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'k2', approvalId: p.approvalId });
+  assert.deepEqual([blocked.status, codes(blocked)[0], safe.pay.calls.length], ['DENIED', 'ORG_SUSPENDED', 0]);   // the kill switch holds for the re-issued key
   assert.equal(safe.fw.audit.query('orgA', { type: 'admin.restore.lockdown' }).length, 1); assert.equal(safe.fw.verifyAudit(w.A.auditor, 'orgA').ok, true);
   safe.fw.setKillSwitch(w.A.admin, 'orgA', false);                                                           // an operator lifts it AFTER reconciling downstream systems
-  assert.equal((await safe.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'k3', approvalId: p.approvalId })).status, 'PENDING_APPROVAL');   // the revoked approval can never be reused
+  assert.equal((await safe.fw.submit({ apiKey: key2, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'k3', approvalId: p.approvalId })).status, 'PENDING_APPROVAL');   // the revoked approval can never be reused
   assert.equal(safe.pay.calls.length, 0); naive.fw.close(); safe.fw.close(); w.fw.close();
 });
 

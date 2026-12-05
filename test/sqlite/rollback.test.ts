@@ -212,7 +212,10 @@ test('CLI: requires an anchor directory outside the database directory; backup -
   const out = JSON.parse(rs.stdout); assert.equal(out.freshnessBefore, 'ROLLBACK'); assert.equal(out.freshnessAfter, 'FRESH'); assert.equal(out.lockdown.orgs, 2);
   assert.equal(run(['verify']).status, 0);
   const after = fwOn(openAt(w.path, w.anchorDir), w);
-  assert.equal(codes(await after.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 2 } }))[0], 'ORG_SUSPENDED');   // kill switch on until reconciliation
+  // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
+  assert.equal(codes(await after.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 2 } }))[0], 'UNAUTHENTICATED');
+  const key2 = after.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId);
+  assert.equal(codes(await after.fw.submit({ apiKey: key2, sessionId: s.id, tool: 'get_customer', args: { id: 2 } }))[0], 'ORG_SUSPENDED');   // kill switch on until reconciliation
   after.fw.close();
   const st = JSON.parse(execFileSync(process.execPath, ['--no-warnings', cli, 'anchor-status'], { env: env({}), encoding: 'utf8' }));
   assert.equal(st.report.status, 'FRESH'); assert.ok(st.events.some((e: any) => e.type === 'restore.lockdown'));

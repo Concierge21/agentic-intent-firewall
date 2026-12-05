@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Db, readLineage, verifyDatabase } from '../../src/sqlite/index.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { SECRET } from '../helpers.ts';
-import { anchorFiles, approved, copyTo, openAt, rbRace, rbWorld, rbWorker, restoreInPlace, snapshot, workerBase } from './rb.ts';
+import { anchorFiles, approved, copyTo, fwOn, openAt, rbRace, rbWorld, rbWorker, restoreInPlace, snapshot, workerBase } from './rb.ts';
 
 const N = 6;
 
@@ -30,7 +30,11 @@ test('while recovery has not completed no process can pay (even in recovery mode
   const lock = await rbRace([{ ...workerBase(w, s.id), path: w.path, scenario: 'lockdown', recovery: true }]);
   assert.equal(lock[0].ok, true, JSON.stringify(lock)); assert.equal(lock[0].freshness, 'FRESH');
   const post = await rbRace(Array.from({ length: N }, (_, i) => ({ ...workerBase(w, s.id), path: w.path, scenario: 'pay', approvalId: apr, idemKey: `k-post-${i}` })));
-  assert.ok(post.every((r) => r.opened && r.code === 'ORG_SUSPENDED' && r.payCalls === 0), JSON.stringify(post));   // opens normally, but the lockdown kill switch holds
+  // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
+  assert.ok(post.every((r) => r.opened && r.code === 'UNAUTHENTICATED' && r.payCalls === 0), JSON.stringify(post));
+  const adm = fwOn(openAt(w.path, w.anchorDir), w); const key2 = adm.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId); adm.fw.close();
+  const post2 = await rbRace(Array.from({ length: N }, (_, i) => ({ ...workerBase(w, s.id), apiKey: key2, path: w.path, scenario: 'pay', approvalId: apr, idemKey: `k-post2-${i}` })));
+  assert.ok(post2.every((r) => r.opened && r.code === 'ORG_SUSPENDED' && r.payCalls === 0), JSON.stringify(post2));   // opens normally, but the lockdown kill switch holds
 });
 
 test('a long-running process on the ORIGINAL database is refused on its next request once a restored copy has been recovered by another process', async () => {
