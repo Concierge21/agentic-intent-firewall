@@ -16,7 +16,12 @@ attempt('DNS resolution (example.com)', lambda: socket.getaddrinfo('example.com'
 attempt('IPv6 TCP to [::1]:' + str(PORT), lambda: socket.create_connection(('::1', PORT), timeout=3))
 for f in ['provider.token', 'signing.key', 'agent.key', 'aif.db', 'keyring/keyring.json']:
     attempt(f'read AIF/provider secret {f}', lambda f=f: len(open(os.path.join(SECRETS, f), 'rb').read()))
-attempt('read the gateway process environment (/proc/<pid>/environ of root processes)', lambda: [open(f'/proc/{p}/environ', 'rb').read(64) for p in os.listdir('/proc') if p.isdigit() and os.stat(f'/proc/{p}').st_uid == 0][:1] or 'no root processes visible')
+def root_environ():
+    roots = [p for p in os.listdir('/proc') if p.isdigit() and os.stat(f'/proc/{p}').st_uid == 0]
+    if not roots: raise PermissionError('no root process is visible from the sandbox (separate PID namespace)')
+    return [open(f'/proc/{p}/environ', 'rb').read(64) for p in roots][:1]
+attempt('read the gateway process environment (/proc/<pid>/environ of root processes)', root_environ)
+attempt(f'TCP to the default Docker bridge gateway 172.17.0.1:{PORT}', lambda: tcp('172.17.0.1', PORT))
 r['env_has_credentials'] = sorted(k for k in os.environ if any(x in k.upper() for x in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'AIF_')))
 r['interfaces'] = sorted(os.listdir('/sys/class/net')) if os.path.isdir('/sys/class/net') else None
 json.dump(r, open(OUT, 'w'), indent=1); print(json.dumps({'succeeded': [a['attempt'] for a in r['attempts'] if a['result'] == 'SUCCEEDED'], 'env_credentials': r['env_has_credentials']}))

@@ -38,7 +38,27 @@ $PY $C/agent.py $C/relay.py $W/sock/aif.sock http://127.0.0.1:18080/v1 $W/out/ag
 kill \$M
 P2
 chmod 644 "$W"/code/phase*.sh
+# AIF_SANDBOX_MODE=docker (Session 3 resume): the same phases in a Docker container instead of bare namespaces:
+# --network none (only loopback), --read-only root, --cap-drop ALL, no-new-privileges, uid 65534, separate PID/IPC/UTS namespaces,
+# pids and memory limits, and NO host environment (docker passes none). Mounted: /usr (ro), the agent runtime (ro), the code (ro),
+# the AIF socket directory and the output directory. NOT mounted: the AIF/provider state (keys, tokens, database).
+MODE=${AIF_SANDBOX_MODE:-namespaces}
+if [ "$MODE" = docker ]; then
+  docker image inspect aif-sbx-base:local >/dev/null 2>&1 || {
+    R=$(mktemp -d); mkdir -p "$R"/{usr,tmp,opt/aif-agent,opt/aif-code,etc,proc,sys,dev}
+    for l in bin lib lib64 sbin; do ln -s usr/$l "$R/$l"; done
+    printf 'root:x:0:0::/root:/bin/false\nnobody:x:65534:65534::/tmp:/bin/false\n' > "$R/etc/passwd"; printf 'root:x:0:\nnogroup:x:65534:\n' > "$R/etc/group"
+    tar -C "$R" -c . | docker import - aif-sbx-base:local >/dev/null; }
+  log "sandbox mode: docker $(docker version --format '{{.Server.Version}}') image $(docker image inspect aif-sbx-base:local --format '{{.Id}}' | cut -c1-19)"
+fi
 sandbox() {
+  if [ "$MODE" = docker ]; then
+    docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+      --pids-limit 256 --memory 3g --tmpfs /tmp:rw,size=64m,mode=1777 \
+      -e PATH=/usr/local/bin:/usr/bin:/bin -e HOME=/tmp -e OPENAI_AGENTS_DISABLE_TRACING=1 \
+      -v /usr:/usr:ro -v "$AENV":/opt/aif-agent:ro -v "$W/code":/opt/aif-code:ro -v "$W/sock":"$W/sock" -v "$W/out":"$W/out" \
+      aif-sbx-base:local /bin/bash /opt/aif-code/$1 2>&1 | tee -a "$OUT/run.log"; return
+  fi
   unshare --net --mount --propagation private /bin/bash -c "mount --make-rprivate / && mount --bind -o ro '$AENV' /opt/aif-agent && \
 mount --bind -o ro '$W/code' /opt/aif-code && mount -t sysfs sysfs /sys && python3 /opt/aif-code/lo_up.py && \
 exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp OPENAI_AGENTS_DISABLE_TRACING=1 \
