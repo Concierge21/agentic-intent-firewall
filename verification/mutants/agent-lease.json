@@ -1,0 +1,115 @@
+{
+ "tests": [
+  "test/http/agent-lease.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "AL1 lease never expires",
+   "file": "src/gateway.ts",
+   "old": " || !(c.exp > this.now())) return null",
+   "new": ") return null"
+  },
+  {
+   "id": "AL2 rotated or suspended agent's lease still works",
+   "file": "src/gateway.ts",
+   "old": " && agent.epoch === c.epoch ? { agent, session",
+   "new": " ? { agent, session"
+  },
+  {
+   "id": "AL3 lease valid for every session (submit)",
+   "file": "src/gateway.ts",
+   "old": "(cred!.session !== req.sessionId ?",
+   "new": "(false ?"
+  },
+  {
+   "id": "AL4 lease valid for every session (execution token)",
+   "file": "src/gateway.ts",
+   "old": "claims.v === 1 && !covers(claims.session)",
+   "new": "claims.v === 1 && false"
+  },
+  {
+   "id": "AL5 lease reads other sessions' executions",
+   "file": "src/gateway.ts",
+   "old": "e.agentId !== a.id || !covers(e.sessionId))",
+   "new": "e.agentId !== a.id)"
+  },
+  {
+   "id": "AL6 lease reads other sessions' approvals",
+   "file": "src/gateway.ts",
+   "old": "ap.agentId !== a.id || !covers(ap.sessionId))",
+   "new": "ap.agentId !== a.id)"
+  },
+  {
+   "id": "AL7 lease reads other sessions' requests",
+   "file": "src/gateway.ts",
+   "old": " || !covers(this.executions.get(j.executionId)?.sessionId))",
+   "new": ")"
+  },
+  {
+   "id": "AL8 lease renews itself",
+   "file": "src/gateway.ts",
+   "old": "if ((apiKey as string).startsWith(LEASE_PREFIX)) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "AL9 long key accepted although leases are required (submit)",
+   "file": "src/gateway.ts",
+   "old": "(this.o.requireAgentLease ? ['AGENT",
+   "new": "(false ? ['AGENT"
+  },
+  {
+   "id": "AL10 long key accepted although leases are required (other calls)",
+   "file": "src/gateway.ts",
+   "old": "if (!forLease && c!.session === undefined && this.o.requireAgentLease) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "AL11 lease and execution token interchangeable",
+   "file": "src/gateway.ts",
+   "old": "if (!c || c.v !== 'lease1' ||",
+   "new": "if (!c ||"
+  },
+  {
+   "id": "AL12 lease outlives its session",
+   "file": "src/gateway.ts",
+   "old": "this.o.agentLeaseTtlMs, s.expiresAt, a.keyIssuedAt",
+   "new": "this.o.agentLeaseTtlMs, a.keyIssuedAt"
+  },
+  {
+   "id": "AL13 lease for another agent's session",
+   "file": "src/gateway.ts",
+   "old": "if (!s || s.agentId !== a.id || s.orgId !== a.orgId || s.expiresAt <= now)",
+   "new": "if (!s || s.expiresAt <= now)"
+  },
+  {
+   "id": "AL14 suspended agent gets a lease",
+   "file": "src/gateway.ts",
+   "old": "if (a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "AL15 expired key reads a stored outcome",
+   "file": "src/gateway.ts",
+   "old": "agent.status === 'active' && !this.keyExpired(agent, this.now())",
+   "new": "agent.status === 'active'"
+  },
+  {
+   "id": "AL16 lease adds content to another session",
+   "file": "src/gateway.ts",
+   "old": "if (!s || !covers(sessionId) || s.orgId",
+   "new": "if (!s || s.orgId"
+  },
+  {
+   "id": "AL17 lease lists another session's tools",
+   "file": "src/gateway.ts",
+   "old": "if (!s || !covers(sessionId) || s.agentId",
+   "new": "if (!s || s.agentId"
+  },
+  {
+   "id": "AL18 lease value written to the audit log",
+   "file": "src/gateway.ts",
+   "old": "leaseId: c.id, expiresAt: exp }, now)",
+   "new": "leaseId: c.id, expiresAt: exp, value: lease }, now)"
+  }
+ ]
+}
