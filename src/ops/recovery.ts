@@ -11,17 +11,18 @@ import { backupDatabase, openSqliteBackend, postRestoreLockdown, verifyDatabase 
 import type { SqliteBackend } from '../sqlite/index.ts';
 import { Firewall, SimulatedAdapter } from '../index.ts';
 import { hashOf } from '../crypto.ts';
+import type { Keyring } from '../keyring.ts';
 
 export interface Manifest { id: string; at: number; file: string; bytes: number; sha256: string; auditHeads: Array<{ orgId: string; entries: number; head: string }>; uncertainExecutions: number; trustBoundary: 'same-host'; needs: string[]; manifestHash: string }
 export const fileSha = (p: string): string => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 export const TARGETS = { rpoMs: 24 * 3_600_000, rtoMs: 15 * 60_000 };
 
-export async function createPoint(b: SqliteBackend, key: string, dir: string, now: number): Promise<Manifest> {
+export async function createPoint(b: SqliteBackend, key: string, dir: string, now: number, keyring?: Keyring): Promise<Manifest> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   // an ISO-style id, not a bare millisecond number: the DLP reads about 10% of those as card numbers
   const id = `rp-${new Date(now).toISOString().replace(/[-:.]/g, '').toLowerCase()}`; const file = path.join(dir, `${id}.db`);
   const { bytes } = await backupDatabase(b.db, file);
-  const v = verifyDatabase(file, key, { allowStale: true, anchorDir: fs.mkdtempSync(path.join(os.tmpdir(), 'aif-rp-anchor-')) });
+  const v = verifyDatabase(file, key, { keyring, allowStale: true, anchorDir: fs.mkdtempSync(path.join(os.tmpdir(), 'aif-rp-anchor-')) });
   if (!v.ok) throw new Error('snapshot failed verification');
   const m = { id, at: now, file: path.basename(file), bytes, sha256: fileSha(file), auditHeads: v.orgs.map((o) => ({ orgId: o.orgId, entries: o.auditEntries, head: o.auditHead ?? '' })), uncertainExecutions: v.executions.unknown + v.executions.executing, trustBoundary: 'same-host' as const,
     needs: ['the AIF signing key or keyring (not in the recovery point)', 'a new anchor directory', 'an administrator to lift the kill switch after reconciliation'] };
@@ -37,7 +38,7 @@ export function readPoint(dir: string, id: string): Manifest {
 }
 export interface RestoreTest { point: string; ok: boolean; steps: Array<{ step: string; ok: boolean }>; durationMs: number; uncertainKept: number }
 /** Restores a COPY into a fresh temporary directory. `probe` is a tool-less read of one agent id known to exist at backup time. */
-export async function testRestore(dir: string, id: string, key: string, now: number): Promise<RestoreTest> {
+export async function testRestore(dir: string, id: string, key: string, now: number, keyring?: Keyring): Promise<RestoreTest> {
   const t0 = performance.now(); const steps: RestoreTest['steps'] = []; let uncertainKept = 0;
   const step = (s: string, ok: boolean) => { steps.push({ step: s, ok }); return ok; };
   const done = (): RestoreTest => ({ point: id, ok: steps.length >= 8 && steps.every((s) => s.ok), steps, durationMs: Math.round(performance.now() - t0), uncertainKept });
@@ -47,11 +48,11 @@ export async function testRestore(dir: string, id: string, key: string, now: num
     if (!step('the file hash matches the manifest', fs.existsSync(src) && fileSha(src) === m.sha256)) return done();
     const db = path.join(tmp, 'restored.db'); fs.copyFileSync(src, db);
     const anchorDir = path.join(tmp, 'anchors');
-    let refused = false; try { openSqliteBackend({ path: db, key, anchorDir }).close(); } catch { refused = true; }
+    let refused = false; try { openSqliteBackend({ path: db, key, keyring, anchorDir }).close(); } catch { refused = true; }
     step('a restored copy is refused without the recovery procedure', refused);
-    const b = openSqliteBackend({ path: db, key, anchorDir, recovery: true });
+    const b = openSqliteBackend({ path: db, key, keyring, anchorDir, recovery: true });
     const lock = postRestoreLockdown(b, now); step('the recovery lockdown ran', lock.orgs > 0);
-    const fw = new Firewall({ signingKey: key, backend: b, now: () => now });
+    const fw = new Firewall({ signingKey: key, keyring, backend: b, now: () => now });
     try {
       const orgs = b.db.all<{ id: string }>('SELECT id FROM orgs').map((o) => o.id);
       step('every organization is behind the kill switch', orgs.every((o) => fw.registry.orgs.get(o)?.suspended === true));

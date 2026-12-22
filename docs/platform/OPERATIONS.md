@@ -6,7 +6,7 @@ node src/ops/cycle.ts --demo /tmp/aif-demo --attack     # synthetic instance wit
 node src/ops/cycle.ts --config ops.json                 # an existing AIF database
 node src/lab/server.ts                                  # attack lab, http://127.0.0.1:8787
 ```
-`ops.json` needs: `dbPath`, `anchorDir`, `targetKeyFile`, `opsKeyFile`, `opsDir`, `orgId`, `reader` (a SECURITY_ANALYST user made for this), `breaker` (a SECURITY_ENGINEER user used only by the approved kill switch).
+`ops.json` needs: `dbPath`, `anchorDir`, `targetKeyFile`, `opsKeyFile`, `opsDir`, `orgId`, `reader` (a SECURITY_ANALYST user made for this), `breaker` (a SECURITY_ENGINEER user used only by the approved kill switch), and `keyringDir` when AIF uses a keyring (every install made with `npm start` does: `<home>/keys/ring`). Without it every signature looks altered.
 
 Exit code 0: nothing to do. 1: a person is needed (see `needsHuman`). 2: the cycle failed. Suggested schedule: hourly, plus a daily look at `needsHuman`.
 

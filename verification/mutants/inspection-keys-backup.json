@@ -4,7 +4,8 @@
   "test/completion/keyring.test.ts",
   "test/sealed-backup.test.ts",
   "test/ops/changes.test.ts",
-  "test/ops/agents.test.ts"
+  "test/ops/agents.test.ts",
+  "test/ops/keyring-install.test.ts"
  ],
  "mutants": [
   {
@@ -176,6 +177,24 @@
    "new": "['CANARY_TRIGGERED'], 2)",
    "tests": [
     "test/ops/agents.test.ts"
+   ]
+  },
+  {
+   "id": "AG1-cycle",
+   "file": "src/ops/cycle.ts",
+   "old": "cfg.keyringDir ? Keyring.load(cfg.keyringDir) : undefined",
+   "new": "undefined as Keyring | undefined",
+   "tests": [
+    "test/ops/keyring-install.test.ts"
+   ]
+  },
+  {
+   "id": "AG1-point",
+   "file": "src/ops/recovery.ts",
+   "old": "verifyDatabase(file, key, { keyring, allowStale",
+   "new": "verifyDatabase(file, key, { allowStale",
+   "tests": [
+    "test/ops/keyring-install.test.ts"
    ]
   }
  ]

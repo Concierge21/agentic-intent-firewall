@@ -6,11 +6,11 @@
  */
 import fs from 'node:fs'; import path from 'node:path'; import { randomBytes } from 'node:crypto';
 import { Firewall, SimulatedAdapter, defaultRules } from '../index.ts'; import { openSqliteBackend } from '../sqlite/index.ts';
-import { OpsBroker } from './broker.ts'; import { runAgentProcess } from './spawn.ts'; import type { RunReport } from './agents.ts';
+import { Keyring } from '../keyring.ts'; import { OpsBroker } from './broker.ts'; import { runAgentProcess } from './spawn.ts'; import type { RunReport } from './agents.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const REPO = path.resolve(import.meta.dirname, '../..');
-interface Cfg { dbPath: string; anchorDir: string; targetKeyFile: string; opsKeyFile: string; opsDir: string; orgId: string; reader: string; breaker: string }
+interface Cfg { dbPath: string; anchorDir: string; targetKeyFile: string; opsKeyFile: string; opsDir: string; orgId: string; reader: string; breaker: string; /** the instance's keyring folder; without it, everything an install with a keyring signed looks altered */ keyringDir?: string }
 
 async function demo(dir: string): Promise<Cfg> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); if (fs.readdirSync(dir).length) throw new Error('the demo directory must be empty');
@@ -28,8 +28,8 @@ async function demo(dir: string): Promise<Cfg> {
 
 try {
   const demoDir = arg('--demo'); const cfg: Cfg = demoDir ? await demo(path.resolve(demoDir)) : JSON.parse(fs.readFileSync(arg('--config') ?? '', 'utf8'));
-  const key = fs.readFileSync(cfg.targetKeyFile, 'utf8').trim(), okey = fs.readFileSync(cfg.opsKeyFile, 'utf8').trim(); const backend = openSqliteBackend({ path: cfg.dbPath, key, anchorDir: cfg.anchorDir }); const fw = new Firewall({ signingKey: key, backend });
-  const b = new OpsBroker({ dir: cfg.opsDir, key: okey, targetKey: key, breakerUser: cfg.breaker, target: { fw, backend, orgId: cfg.orgId, reader: cfg.reader, dbPath: cfg.dbPath, repo: REPO } });
+  const key = fs.readFileSync(cfg.targetKeyFile, 'utf8').trim(), okey = fs.readFileSync(cfg.opsKeyFile, 'utf8').trim(); const keyring = cfg.keyringDir ? Keyring.load(cfg.keyringDir) : undefined; const backend = openSqliteBackend({ path: cfg.dbPath, key, keyring, anchorDir: cfg.anchorDir }); const fw = new Firewall({ signingKey: key, keyring, backend });
+  const b = new OpsBroker({ dir: cfg.opsDir, key: okey, targetKey: key, targetKeyring: keyring, breakerUser: cfg.breaker, target: { fw, backend, orgId: cfg.orgId, reader: cfg.reader, dbPath: cfg.dbPath, repo: REPO } });
   if (demoDir) b.approveBaseline('ops-owner');                      // demo only: on a real instance a human approves the baseline
   const sock = path.join(cfg.opsDir, 'broker.sock'); if (fs.existsSync(sock)) fs.unlinkSync(sock); await b.listen(sock);
   const reports: RunReport[] = []; const go = async (r: Parameters<typeof runAgentProcess>[2], x = {}) => { const t = performance.now(); const rep = await runAgentProcess(b, sock, r, x); reports.push(rep); process.stderr.write(`${r}: ${rep.ok ? 'ok' : 'attention'} (${Math.round(performance.now() - t)} ms)\n`); };
