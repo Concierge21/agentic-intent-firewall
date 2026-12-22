@@ -254,6 +254,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       handler: (c) => ok(fw.monitorAudit(me(c).userId, me(c).orgId, c.query)) },
 
     /* ---- agent-facing (agent API key; the engine authenticates it again) ---- */
+    // C6: the long-lived key buys a lease for one session; the agent process then only needs the lease
+    { method: 'POST', path: '/v1/agent/lease', access: { kind: 'agent' }, body: { t: 'object', required: ['sessionId'], props: { sessionId: id(RE.session) } }, handler: (c) => ok(fw.issueAgentLease(c.agentKey, c.body.sessionId), 201) },
     { method: 'POST', path: '/v1/agent/authorize', access: { kind: 'agent' }, body: agentReqSchema,
       handler: async (c) => outcome(await fw.authorize({ apiKey: c.agentKey!, ...c.body })) },
     { method: 'POST', path: '/v1/agent/execute', access: { kind: 'agent' }, body: { t: 'object', required: ['executionToken', 'args'], props: { executionToken: { t: 'string', min: 1, max: 4096 }, args: { t: 'json-object' } } },
@@ -403,7 +405,7 @@ export function createApi(o: ApiOptions) {
           ctx.admin = tok && tok.startsWith('aift.') ? auth.authenticate(tok) ?? undefined : undefined;
           if (!ctx.admin) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
         } else {
-          const a = tok && tok.startsWith('aifk.') ? fw.agentIdentity(tok) : null;
+          const a = tok && (tok.startsWith('aifk.') || tok.startsWith('aifl.')) ? fw.agentIdentity(tok) : null;
           if (!a) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
           ctx.agent = a; ctx.agentKey = tok;
         }

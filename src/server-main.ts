@@ -9,6 +9,7 @@
  *   AIF_TRUST_PROXY        comma-separated proxy peer addresses whose X-Forwarded-For is used (default: none)
  *   AIF_CORS_ORIGINS       comma-separated exact origins (default: none)
  *   AIF_HSTS=1             send Strict-Transport-Security (only if every client reaches the API over HTTPS)
+ *   AIF_REQUIRE_AGENT_LEASE=1  the long-lived agent key only buys leases; every other agent call needs a lease (default: both accepted)
  *   AIF_DB_SYNC            FULL (default) | NORMAL
  * No adapter is registered by this program: every tool reports INTEGRATION_UNAVAILABLE until an embedding application
  * registers real adapters (Batch 5). It never simulates a successful external action.
@@ -37,7 +38,7 @@ try {
   // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
-const fw = new Firewall({ signingKey: key, keyring, backend });
+const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1' });
 const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
 const auth = new AdminAuth(fw, key, { hasher });
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);

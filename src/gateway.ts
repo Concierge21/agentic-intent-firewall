@@ -95,12 +95,20 @@ export interface FirewallOptions {
   /** Optional semantic layer (e.g. an LLM). It can ONLY tighten ALLOW -> REQUIRE_APPROVAL, never loosen anything. */
   /** Completion C5 (criterion 6): agent keys older than this are refused (default 90 days). */
   agentKeyTtlMs?: number;
+  /** C6: lifetime of an agent lease (default 15 min, at most 1 h). */
+  agentLeaseTtlMs?: number;
+  /** C6: when true the long-lived agent key is accepted ONLY for obtaining a lease; every other call needs a lease (default false: existing clients keep working). */
+  requireAgentLease?: boolean;
   /** Session 2: every state-changing action needs a session intent contract (default true). */
   requireIntentContract?: boolean;
   /** Session 2: every state-changing action needs a stable requestId (default true). */
   requireRequestId?: boolean;
   intentJudge?: (c: { instruction: string; tool: string; args: Record<string, unknown> }) => Promise<{ consistent: boolean; reason: string }>;
 }
+/** C6: a short-lived credential for ONE agent in ONE session. `v` differs from ExecClaims (1), so neither is accepted as the other. */
+interface LeaseClaims { v: 'lease1'; id: string; org: string; agent: string; session: string; epoch: number; exp: number }
+const LEASE_PREFIX = 'aifl.';
+const MAX_LEASE_TTL_MS = 3_600_000;
 interface ExecClaims {
   v: 1; jti: string; org: string; agent: string; session: string; tool: string; aud: string; argsHash: string;
   epoch: number; polv: number; apr?: string; amt?: number; idem?: string; rk: Risk; iat: number; exp: number;
@@ -195,8 +203,9 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, adapterFailureThreshold: opts.adapterFailureThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
+    if (!Number.isInteger(this.o.agentLeaseTtlMs) || this.o.agentLeaseTtlMs < 1000 || this.o.agentLeaseTtlMs > MAX_LEASE_TTL_MS) throw new AifError('CONFIG', 'agentLeaseTtlMs must be between 1000 and 3600000');
     this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
     this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
     this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
@@ -239,10 +248,18 @@ export class Firewall {
       this.housekeeping();
       let size = 0;
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
-      const agent = this.registry.authenticate(req?.apiKey);
+      const cred = this.agentCredential(req?.apiKey); const agent = cred?.agent;
       if (!agent) {
         this.audit.append('_unauthenticated', 'auth.failed', correlationId, { tool: String(req?.tool).slice(0, 80), keyFingerprint: sha256(String(req?.apiKey)).slice(0, 12) }, this.now());
         return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
+      }
+      // C6: checked BEFORE the stored outcome of an earlier request can be returned
+      const lease = cred!.session === undefined
+        ? (this.o.requireAgentLease ? ['AGENT_LEASE_REQUIRED', 'This AIF accepts the agent key only for obtaining a lease'] : undefined)
+        : (cred!.session !== req.sessionId ? ['LEASE_SESSION_MISMATCH', 'The agent lease was issued for another session'] : undefined);
+      if (lease) {
+        this.audit.append(agent.orgId, 'auth.lease_refused', correlationId, { agentId: agent.id, code: lease[0], tool: String(req.tool).slice(0, 80), sessionId: String(req.sessionId).slice(0, 64) }, this.now());
+        return this.deny(correlationId, lease[0], lease[1], 'high');
       }
       // Session 2: an identical retry of a COMPLETED logical request returns the ORIGINAL stored outcome; nothing executes again.
       const rid0 = stableRequestId(agent.id, req.requestId, req.idempotencyKey);
@@ -250,7 +267,7 @@ export class Firewall {
         const j = this.backend.intents.journal.get(agent.orgId, rid0);
         const sess = this.registry.sessions.get(req.sessionId);
         const sig = String(req.tool) + ':' + hashOf(req.args);
-        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active'
+        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active' && !this.keyExpired(agent, this.now())
             && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
           this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
           this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
@@ -509,16 +526,16 @@ export class Firewall {
   }
   /** Session 2 (MCP discovery): the tools THIS agent may call in THIS session (grants, intersected with the session scope). */
   agentToolCatalog(apiKey: unknown, sessionId: string): ToolSpec[] {
-    const a = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey);
     const s = this.registry.sessions.get(sessionId);
-    if (!s || s.agentId !== a.id || s.orgId !== a.orgId) throw new AifError('NOT_FOUND', 'session');
+    if (!s || !covers(sessionId) || s.agentId !== a.id || s.orgId !== a.orgId) throw new AifError('NOT_FOUND', 'session');
     return Object.keys(a.grants).filter((t) => !s.scopeTools?.length || s.scopeTools.includes(t)).map((t) => this.registry.tool(a.orgId, t)).filter((t): t is ToolSpec => !!t);
   }
   /** Session 2: an agent reads the state (and stored outcome) of ITS OWN logical request only. */
   agentRequestStatus(apiKey: unknown, requestId: string) {
-    const a = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey);
     const j = this.backend.intents.journal.get(a.orgId, String(requestId));
-    if (!j || j.agentId !== a.id) throw new AifError('NOT_FOUND', 'request');
+    if (!j || j.agentId !== a.id || !covers(this.executions.get(j.executionId)?.sessionId)) throw new AifError('NOT_FOUND', 'request');
     return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt, outcome: j.state === 'COMPLETED' ? j.outcome : undefined };
   }
   intentContract(userId: string, orgId: string, sessionId: string): StoredContract | undefined {
@@ -825,18 +842,44 @@ export class Firewall {
   private keyExpired(a: AgentRecord, now: number): boolean { return a.keyIssuedAt !== undefined && now - a.keyIssuedAt > this.o.agentKeyTtlMs; }
   private assertCurrent(): void { if (this.restoreBlocked()) throw new AifError('UNAVAILABLE', 'database freshness cannot be established; restore recovery required'); }
   /** Agent API key -> agent, or UNAUTHENTICATED (uniform for missing / malformed / unknown / revoked). Suspended agents authenticate but cannot act. */
-  private agentFor(apiKey: unknown): AgentRecord {
+  private agentFor(apiKey: unknown, forLease = false): { a: AgentRecord; covers: (sessionId: string | undefined) => boolean } {
     this.assertCurrent();
-    const a = typeof apiKey === 'string' ? this.registry.authenticate(apiKey) : null;
+    const c = this.agentCredential(apiKey); const a = c?.agent;
     if (!a) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
     // Session 2 (OR-9): an expired key authenticates nowhere (status, approval and ingest routes included)
     if (this.keyExpired(a, this.now())) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
-    return a;
+    if (!forLease && c!.session === undefined && this.o.requireAgentLease) throw new AifError('FORBIDDEN', 'an agent lease is required (POST /v1/agent/lease)');
+    return { a, covers: (sessionId) => c!.session === undefined || c!.session === sessionId };
+  }
+  /** Long-lived key (aifk.) or lease (aifl.) -> agent; null for ANY failure. A lease dies with its expiry, and at once when the agent is suspended, rotated or revoked (epoch). */
+  private agentCredential(raw: unknown): { agent: AgentRecord; session?: string } | null {
+    if (typeof raw !== 'string') return null;
+    if (!raw.startsWith(LEASE_PREFIX)) { const agent = this.registry.authenticate(raw); return agent ? { agent } : null; }
+    const v = this.kr.verifyToken<LeaseClaims>(raw.slice(LEASE_PREFIX.length)); const c = v.ok ? v.claims : null;
+    if (!c || c.v !== 'lease1' || !(c.exp > this.now())) return null;
+    const agent = this.registry.agents.get(c.agent);
+    return agent && agent.orgId === c.org && agent.status !== 'revoked' && agent.epoch === c.epoch ? { agent, session: c.session } : null;
+  }
+  /**
+   * C6: exchanges the long-lived agent key for a lease bound to one of the agent's own live sessions. It never outlives the
+   * session or the key. A lease cannot obtain another lease. The lease is returned once; only its id is audited.
+   */
+  issueAgentLease(apiKey: unknown, sessionId: string): { lease: string; leaseId: string; sessionId: string; expiresAt: number } {
+    const { a } = this.agentFor(apiKey, true); const now = this.now();
+    if ((apiKey as string).startsWith(LEASE_PREFIX)) throw new AifError('FORBIDDEN', 'a lease cannot be used to obtain a lease');
+    if (a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended) throw new AifError('FORBIDDEN', 'the agent or its organization is suspended');
+    const s = this.registry.sessions.get(sessionId);
+    if (!s || s.agentId !== a.id || s.orgId !== a.orgId || s.expiresAt <= now) throw new AifError('NOT_FOUND', 'session');
+    const exp = Math.min(now + this.o.agentLeaseTtlMs, s.expiresAt, a.keyIssuedAt === undefined ? Infinity : a.keyIssuedAt + this.o.agentKeyTtlMs);
+    const c: LeaseClaims = { v: 'lease1', id: randomId('lse', 9), org: a.orgId, agent: a.id, session: s.id, epoch: a.epoch, exp };
+    const lease = LEASE_PREFIX + this.kr.signToken(c);
+    this.audit.append(a.orgId, 'agent.lease.issued', this.cid(), { agentId: a.id, sessionId: s.id, leaseId: c.id, expiresAt: exp }, now);
+    return { lease, leaseId: c.id, sessionId: s.id, expiresAt: exp };
   }
   /** Authenticates an agent key for the HTTP edge (rate limiting per credential). Returns null on any failure. */
   agentIdentity(apiKey: unknown): { agentId: string; orgId: string } | null {
     this.assertCurrent();                                  // UNAVAILABLE (503), never "authenticated", on a database awaiting recovery
-    try { const a = this.agentFor(apiKey); return { agentId: a.id, orgId: a.orgId }; } catch { return null; }
+    try { const { a } = this.agentFor(apiKey, true); return { agentId: a.id, orgId: a.orgId }; } catch { return null; }
   }
 
   /** The owner application opens an agent session for the AUTHENTICATED user (userId never comes from the request body). */
@@ -851,9 +894,9 @@ export class Firewall {
   }
   /** An agent reporting content it consumed: always recorded as UNTRUSTED_EXTERNAL (it can only add taint, never vouch for content). */
   agentIngest(apiKey: unknown, sessionId: string, c: { source: string; text: string }): InjectionReport {
-    const a = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey);
     const s = this.registry.sessions.get(sessionId);
-    if (!s || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');
+    if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');
     return this.ingestContent(a.orgId, sessionId, { source: `agent-reported:${c.source}`.slice(0, 200), trust: 'UNTRUSTED_EXTERNAL', text: c.text });
   }
 
@@ -864,8 +907,9 @@ export class Firewall {
   async executeAs(apiKey: unknown, execToken: string, args: Record<string, unknown>): Promise<Outcome> {
     const correlationId = this.cid();
     const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
-    let agent: AgentRecord;
-    try { agent = this.agentFor(apiKey); } catch {
+    let agent: AgentRecord; let covers: (sessionId: string | undefined) => boolean;
+    try { ({ a: agent, covers } = this.agentFor(apiKey)); } catch (e) {
+      if (e instanceof AifError && e.code === 'FORBIDDEN') return this.deny(correlationId, 'AGENT_LEASE_REQUIRED', 'This AIF accepts the agent key only for obtaining a lease', 'high');
       this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'UNAUTHENTICATED', keyFingerprint: sha256(String(apiKey)).slice(0, 12) }, this.now());
       return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
     }
@@ -873,6 +917,10 @@ export class Firewall {
     if (claims && claims.v === 1 && (claims.agent !== agent.id || claims.org !== agent.orgId)) {
       this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'TOKEN_AGENT_MISMATCH', detail: 'execution token presented by an agent it was not issued to' }, this.now());
       return this.deny(correlationId, 'TOKEN_AGENT_MISMATCH', 'Execution token was not issued to this agent', 'high');
+    }
+    if (claims && claims.v === 1 && !covers(claims.session)) {
+      this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'LEASE_SESSION_MISMATCH', detail: 'execution token of another session than the lease' }, this.now());
+      return this.deny(correlationId, 'LEASE_SESSION_MISMATCH', 'The agent lease was issued for another session', 'high');
     }
     return this.execute(execToken, args, correlationId);
   }
@@ -886,17 +934,17 @@ export class Firewall {
   }
   /** An agent asks about ITS OWN execution, by execution id or by idempotency key. Another agent's record is NOT_FOUND. */
   agentExecutionStatus(apiKey: unknown, q: { executionId?: string; idempotencyKey?: string }) {
-    const a = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey);
     const e = q.executionId !== undefined ? this.executions.get(q.executionId)
       : this.executions.list(a.orgId).filter((x) => x.agentId === a.id && x.idemKey === q.idempotencyKey).sort((x, y) => y.authorizedAt - x.authorizedAt)[0];
-    if (!e || e.orgId !== a.orgId || e.agentId !== a.id) throw new AifError('NOT_FOUND', 'execution');
+    if (!e || e.orgId !== a.orgId || e.agentId !== a.id || !covers(e.sessionId)) throw new AifError('NOT_FOUND', 'execution');
     return Firewall.agentView(e);
   }
   /** An agent asks whether ITS OWN approval request was decided (status only). */
   agentApprovalStatus(apiKey: unknown, approvalId: string) {
-    const a = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey);
     const ap = this.approvals.get(a.orgId, approvalId);
-    if (!ap || ap.agentId !== a.id) throw new AifError('NOT_FOUND', 'approval');
+    if (!ap || ap.agentId !== a.id || !covers(ap.sessionId)) throw new AifError('NOT_FOUND', 'approval');
     return { approvalId: ap.id, status: ap.status, tool: ap.tool, expiresAt: ap.expiresAt, decidedAt: ap.decidedAt };
   }
 

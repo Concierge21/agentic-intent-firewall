@@ -93,7 +93,7 @@ test('every administrator route requires exactly the reviewed engine permission 
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'admin' && !(r.access as any).perm).map((r) => `${r.method} ${r.path}`).sort(),
       ['GET /v1/auth/session', 'GET /v1/auth/tokens', 'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/tokens/:tokenId/revoke']);
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'agent').map((r) => `${r.method} ${r.path}`).sort(),
-      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'GET /v1/agent/requests/:requestId', 'POST /v1/agent/authorize', 'POST /v1/agent/execute', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
+      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'GET /v1/agent/requests/:requestId', 'POST /v1/agent/authorize', 'POST /v1/agent/execute', 'POST /v1/agent/lease', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
   } finally { await w.close(); }
 });
 
