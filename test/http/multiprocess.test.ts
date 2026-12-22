@@ -62,7 +62,7 @@ test('4 server processes: a daily limit of 100 holds across processes (8 paralle
   const c = await cluster(4);
   try {
     const adminA = await c.login(0, 'adminA');
-    const reg = await c.R(0, 'POST', '/v1/agents', { token: adminA, body: { name: 'limited', grants: { issue_refund: { maxAmount: 1000 } }, limits: { dailySpend: 100 } } });
+    const reg = await c.R(0, 'POST', '/v1/agents', { token: adminA, body: { name: 'limited', grants: { issue_refund: { maxAmount: 1000 } }, limits: { dailySpend: 100 }, confirmPassword: PW.adminA } });
     const key = reg.json.data.apiKey; const sid = await c.session(adminA, reg.json.data.agentId);
     const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: refund(sid, 60, 'lim-' + i) })));
     const paid = ledgerLines(c.ledgerFile).reduce((n, l) => n + l.amount, 0);
@@ -118,7 +118,7 @@ test('kill -9 of a server in the middle of a payment: after restart the executio
     const retry = await call(s2.base, 'POST', '/v1/agent/submit', { token: c.w.apiKey, body: refund(sid, 45, 'k9-2') }); assert.equal(retry.status, 409); assert.ok(codesOf(retry).includes('UNRESOLVED_EXECUTION'));
     const replay = await call(s2.base, 'POST', '/v1/agent/execute', { token: c.w.apiKey, body: { executionToken: a.json.data.executionToken, args: { customer_id: 7, amount: 45 } } }); assert.equal(replay.status, 409);
     assert.equal(ledgerLines(c.ledgerFile).length, 1, 'the provider saw exactly one call');
-    const ok = await call(s2.base, 'POST', `/v1/executions/${id}/resolve`, { token: eng, body: { outcome: 'SUCCEEDED', note: 'provider ledger shows the charge for ' + id } });
+    const ok = await call(s2.base, 'POST', `/v1/executions/${id}/resolve`, { token: eng, body: { outcome: 'SUCCEEDED', note: 'provider ledger shows the charge for ' + id, confirmPassword: PW.engineerA } });
     assert.equal(ok.status, 200); assert.equal(ok.json.data.state, 'SUCCEEDED');
   } finally { await c.done(); }
 });

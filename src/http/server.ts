@@ -26,12 +26,19 @@ export type Access = { kind: 'public' } | { kind: 'agent' } | { kind: 'admin'; p
 export interface Ctx {
   req: http.IncomingMessage; ip: string; correlationId: string;
   params: Record<string, string>; query: Record<string, any>; body: any;
-  admin?: AdminIdentity; agentKey?: string; agent?: { agentId: string; orgId: string };
+  admin?: AdminIdentity; confirmed?: () => void; agentKey?: string; agent?: { agentId: string; orgId: string };
 }
 export type Reply = { status: number; data?: unknown; headers?: Record<string, string> } | { status: number; raw: string; contentType: string };
 export interface RouteDef {
   method: 'GET' | 'POST' | 'PUT'; path: string; access: Access;
   params?: Record<string, RegExp>; query?: Record<string, Schema>; body?: Schema;
+  /**
+   * The action widens authority (new account, password reset, policy, key, grant, kill switch off ...): the bearer token is not
+   * enough, the body must also carry the caller's own password as `confirmPassword`. A function decides per request. Without
+   * this, a stolen session could simply create its own approver (finding SU-1). Synchronous handlers run in the same
+   * transaction as the re-check; asynchronous ones receive `c.confirmed` and must call it inside their own.
+   */
+  stepUp?: true | ((c: Ctx) => boolean);
   handler: (c: Ctx) => Reply | Promise<Reply>;
 }
 export interface ApiOptions {
@@ -81,6 +88,8 @@ class HttpError extends Error { status: number; code: string; headers?: Record<s
 
 /* ------------------------------------------------------------------ schemas */
 const id = S.id;
+const CONFIRM: Schema = { t: 'string', min: 1, max: 1024 };
+const ONLY_CONFIRM: Schema = { t: 'object', props: { confirmPassword: CONFIRM } };
 const KINDS = ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] as const;
 const ROLES: readonly Role[] = ['SUPER_ADMIN', 'ORG_ADMIN', 'SECURITY_ENGINEER', 'SECURITY_ANALYST', 'APPROVER', 'AUDITOR'];
 const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapter', 'params'], props: {
@@ -151,22 +160,22 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
 
     /* ---- administration (engine permission per route) ---- */
     { method: 'GET', path: '/v1/status', access: A('audit:read'), handler: (c) => ok({ ...fw.serviceStatus(me(c).userId, me(c).orgId), passwordHashing: { algorithm: 'argon2id', ...auth.hasher.params, running: auth.hasher.running, queued: auth.hasher.queued } }) },
-    { method: 'POST', path: '/v1/admin/users', access: A('org:manage'), body: { t: 'object', required: ['userId', 'role', 'password'], props: { userId: id(RE.name), role: { t: 'string', max: 30, enum: ROLES }, password: { t: 'string', min: 1, max: 1024 } } },
-      handler: async (c) => ok(await auth.createUser(me(c), c.body), 201) },
+    { method: 'POST', path: '/v1/admin/users', access: A('org:manage'), stepUp: true, body: { t: 'object', required: ['userId', 'role', 'password'], props: { confirmPassword: CONFIRM, userId: id(RE.name), role: { t: 'string', max: 30, enum: ROLES }, password: { t: 'string', min: 1, max: 1024 } } },
+      handler: async (c) => ok(await auth.createUser(me(c), c.body, c.confirmed), 201) },
     { method: 'POST', path: '/v1/admin/users/:userId/disable', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.disableUser(me(c), c.params.userId)) },
-    { method: 'POST', path: '/v1/admin/users/:userId/password', access: A('org:manage'), params: { userId: RE.name }, body: { t: 'object', required: ['password'], props: { password: { t: 'string', min: 1, max: 1024 } } },
-      handler: async (c) => { await auth.resetPassword(me(c), c.params.userId, c.body.password); return ok({ reset: true }); } },
+    { method: 'POST', path: '/v1/admin/users/:userId/password', access: A('org:manage'), stepUp: true, params: { userId: RE.name }, body: { t: 'object', required: ['password'], props: { confirmPassword: CONFIRM, password: { t: 'string', min: 1, max: 1024 } } },
+      handler: async (c) => { await auth.resetPassword(me(c), c.params.userId, c.body.password, c.confirmed); return ok({ reset: true }); } },
     { method: 'GET', path: '/v1/admin/users/:userId/tokens', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.listUserTokens(me(c), c.params.userId)) },
-    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), body: toolSpecSchema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
-    { method: 'POST', path: '/v1/agents', access: A('agent:manage'),
-      body: { t: 'object', required: ['name', 'grants'], props: { name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 } } }, environment: id(RE.name) } },
+    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM } } as Schema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
+    { method: 'POST', path: '/v1/agents', access: A('agent:manage'), stepUp: true,
+      body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 } } }, environment: id(RE.name) } },
       handler: (c) => ok({ ...fw.registerAgent(me(c).userId, me(c).orgId, { name: c.body.name, grants: checkGrants(c.body.grants), limits: c.body.limits, environment: c.body.environment }), note: 'the API key is shown once; store it in the agent runtime secret store' }, 201) },
     { method: 'GET', path: '/v1/agents/:agentId', access: A('agent:suspend'), params: { agentId: RE.agent }, handler: (c) => ok(fw.agentInfo(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/agents/:agentId/suspend', access: A('agent:suspend'), params: { agentId: RE.agent }, body: { t: 'object', required: ['reason'], props: { reason: S.text(500, 1) } },
       handler: (c) => { fw.suspendAgent(me(c).userId, me(c).orgId, c.params.agentId, c.body.reason); return ok({ suspended: true }); } },
-    { method: 'POST', path: '/v1/agents/:agentId/reinstate', access: A('agent:manage'), params: { agentId: RE.agent }, handler: (c) => { fw.reinstateAgent(me(c).userId, me(c).orgId, c.params.agentId); return ok({ reinstated: true }); } },
+    { method: 'POST', path: '/v1/agents/:agentId/reinstate', access: A('agent:manage'), stepUp: true, params: { agentId: RE.agent }, body: ONLY_CONFIRM, handler: (c) => { fw.reinstateAgent(me(c).userId, me(c).orgId, c.params.agentId); return ok({ reinstated: true }); } },
     { method: 'POST', path: '/v1/agents/:agentId/revoke', access: A('agent:manage'), params: { agentId: RE.agent }, handler: (c) => { fw.revokeAgent(me(c).userId, me(c).orgId, c.params.agentId); return ok({ revoked: true }); } },
-    { method: 'POST', path: '/v1/agents/:agentId/rotate-key', access: A('agent:manage'), params: { agentId: RE.agent }, handler: (c) => ok({ apiKey: fw.rotateAgentKey(me(c).userId, me(c).orgId, c.params.agentId), note: 'shown once; the previous key and its outstanding execution tokens no longer work' }) },
+    { method: 'POST', path: '/v1/agents/:agentId/rotate-key', access: A('agent:manage'), stepUp: true, params: { agentId: RE.agent }, body: ONLY_CONFIRM, handler: (c) => ok({ apiKey: fw.rotateAgentKey(me(c).userId, me(c).orgId, c.params.agentId), note: 'shown once; the previous key and its outstanding execution tokens no longer work' }) },
     { method: 'GET', path: '/v1/agents/:agentId/scorecard', access: A('audit:read'), params: { agentId: RE.agent }, handler: (c) => ok(fw.scorecard(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/sessions', access: A('session:open'), body: { t: 'object', required: ['agentId', 'instruction'], props: { agentId: id(RE.agent), instruction: S.text(4000, 1), scopeTools: { t: 'array', max: 100, items: id(RE.tool) }, intentContract: { t: 'json-object' } } },
       handler: (c) => { const s = fw.openSessionAs(me(c).userId, me(c).orgId, c.body); return ok({ sessionId: s.id, agentId: s.agentId, userId: s.userId, scopeTools: s.scopeTools, expiresAt: s.expiresAt }, 201); } },
@@ -184,7 +193,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       } },
     /* ---- Session 2: organization DLP policy ---- */
     { method: 'GET', path: '/v1/dlp-policy', access: A('policy:read'), handler: (c) => ok(fw.dlpPolicy(me(c).userId, me(c).orgId)) },
-    { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), body: { t: 'object', required: ['policy', 'expectedVersion'], props: { policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },
+    { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['policy', 'expectedVersion'], props: { confirmPassword: CONFIRM, policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },
       handler: (c) => ok(fw.setDlpPolicy(me(c).userId, me(c).orgId, c.body.policy, c.body.expectedVersion)) },
     /* ---- Session 2: intent contracts and the execution intent journal ---- */
     { method: 'GET', path: '/v1/sessions/:sessionId/contract', access: A('session:open'), params: { sessionId: RE.session },
@@ -201,9 +210,9 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/policies/current', access: A('policy:read'), handler: (c) => ok(fw.currentPolicy(me(c).userId, me(c).orgId)) },
     { method: 'GET', path: '/v1/policies/history', access: A('policy:read'), handler: (c) => ok(fw.policyHistory(me(c).userId, me(c).orgId)) },
     { method: 'GET', path: '/v1/policies/verify', access: A('policy:read'), handler: (c) => ok(fw.verifyPolicy(me(c).userId, me(c).orgId)) },
-    { method: 'POST', path: '/v1/policies', access: A('policy:write'), body: { t: 'object', required: ['rules', 'note'], props: { rules: { t: 'json-array' }, note: S.text(500, 1) } },
+    { method: 'POST', path: '/v1/policies', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['rules', 'note'], props: { confirmPassword: CONFIRM, rules: { t: 'json-array' }, note: S.text(500, 1) } },
       handler: (c) => ok(fw.publishPolicy(me(c).userId, me(c).orgId, c.body.rules, c.body.note), 201) },
-    { method: 'PUT', path: '/v1/killswitch', access: A('killswitch'), body: { t: 'object', required: ['on'], props: { on: { t: 'bool' } } },
+    { method: 'PUT', path: '/v1/killswitch', access: A('killswitch'), stepUp: (c) => c.body.on === false, body: { t: 'object', required: ['on'], props: { confirmPassword: CONFIRM, on: { t: 'bool' } } },
       handler: (c) => { fw.setKillSwitch(me(c).userId, me(c).orgId, c.body.on); return ok({ on: c.body.on }); } },
     { method: 'GET', path: '/v1/approvals', access: A('approval:decide'), query: { status: { t: 'string', max: 20, enum: ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'REVOKED', 'CONSUMED'] } },
       handler: (c) => ok(fw.listApprovals(me(c).userId, me(c).orgId, c.query.status)) },
@@ -213,7 +222,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ }, password: { t: 'string', min: 1, max: 1024 } } },
       // C11: APPROVED also needs the caller's password (403 STEP_UP_REQUIRED / STEP_UP_FAILED); REJECTED only tightens and does not
       handler: async (c) => ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
-        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { approvalId: c.params.approvalId, decision: 'APPROVED' }) : undefined)) },
+        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }) : undefined)) },
     { method: 'POST', path: '/v1/approvals/:approvalId/revoke', access: A('approval:decide'), params: { approvalId: RE.approval },
       handler: (c) => {
         fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId);            // B4-F5: another tenant's or a non-existent id is 404 (NOT_FOUND), like every other route
@@ -222,8 +231,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       } },
     { method: 'GET', path: '/v1/executions', access: A('execution:read'), query: { state: { t: 'string', max: 20, enum: EXEC_STATES } }, handler: (c) => ok(fw.listExecutions(me(c).userId, me(c).orgId, c.query.state)) },
     { method: 'GET', path: '/v1/executions/:executionId', access: A('execution:read'), params: { executionId: RE.execution }, handler: (c) => ok(fw.getExecution(me(c).userId, me(c).orgId, c.params.executionId)) },
-    { method: 'POST', path: '/v1/executions/:executionId/resolve', access: A('execution:resolve'), params: { executionId: RE.execution },
-      body: { t: 'object', required: ['outcome', 'note'], props: { outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3) } },
+    { method: 'POST', path: '/v1/executions/:executionId/resolve', access: A('execution:resolve'), stepUp: true, params: { executionId: RE.execution },
+      body: { t: 'object', required: ['outcome', 'note'], props: { confirmPassword: CONFIRM, outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3) } },
       handler: (c) => ok(fw.resolveExecution(me(c).userId, me(c).orgId, c.params.executionId, c.body.outcome, c.body.note)) },
     { method: 'GET', path: '/v1/audit', access: A('audit:read'),
       query: { type: S.text(80, 1), agentId: id(RE.agent), tool: id(RE.tool), decision: { t: 'string', max: 20, enum: ['ALLOW', 'BLOCK', 'REQUIRE_APPROVAL'] }, from: { t: 'int', min: 0 }, to: { t: 'int', min: 0 }, correlationId: S.text(80, 1), limit: { t: 'int', min: 1, max: 5000 } },
@@ -425,17 +434,25 @@ export function createApi(o: ApiOptions) {
       for (const [k, v] of Object.entries(m.params)) { const re = def.params?.[k]; if (!re || v.length > 80 || !re.test(v)) throw new ValidationError(`path.${k}`, 'invalid identifier'); ctx.params[k] = v; }
       ctx.query = checkQuery(url.searchParams, def.query ?? {});
       const hasBody = req.headers['content-length'] !== undefined ? req.headers['content-length'] !== '0' : req.headers['transfer-encoding'] !== undefined;
-      if (def.body) {
+      if (def.body === ONLY_CONFIRM && !hasBody) ctx.body = {};
+      else if (def.body) {
         const ct = String(req.headers['content-type'] ?? '');
         if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(ct)) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'content-type must be application/json');
         const text = await readBody(req);
-        ctx.body = check(def.body, parseJson(text));
+        // a route whose only field is the confirmation accepts an empty body: the answer is then STEP_UP_REQUIRED, not a parse error
+        ctx.body = check(def.body, text.trim() === '' && def.body === ONLY_CONFIRM ? {} : parseJson(text));
       } else if (hasBody) {
         const text = await readBody(req);
         if (text.trim() !== '' && text.trim() !== '{}') throw new ValidationError('body', 'this route takes no body');
       }
-      // ---- 4. the engine
-      const reply = await Firewall.withCorrelation(correlationId, () => def.handler(ctx));
+      // ---- 4. confirmation of an authority-widening action, then the engine
+      const needs = def.stepUp !== undefined && (def.stepUp === true || def.stepUp(ctx));
+      const given = ctx.body?.confirmPassword; if (ctx.body && 'confirmPassword' in ctx.body) delete ctx.body.confirmPassword;   // never reaches a handler
+      if (needs) ctx.confirmed = await Firewall.withCorrelation(correlationId, () => auth.stepUp(ctx.admin!, given, ip, { event: 'admin.action_refused', data: { action: route, ...ctx.params } }));
+      const reply = await Firewall.withCorrelation(correlationId, () => {
+        if (!ctx.confirmed) return def.handler(ctx);
+        let out!: Reply | Promise<Reply>; fw.backend.tx(() => { ctx.confirmed!(); out = def.handler(ctx); }); return out;
+      });
       status = reply.status;
       if ('raw' in reply) send(res, reply.status, reply.raw, reply.contentType);
       else send(res, reply.status, JSON.stringify({ ok: reply.status < 400, data: reply.data, correlationId }), 'application/json; charset=utf-8', reply.headers);

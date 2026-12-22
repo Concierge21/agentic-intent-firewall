@@ -20,6 +20,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/tools': () => ({ name: `matrix_tool_${++uniq}`, kind: 'read', adapter: 'crm', params: {} }),
   'POST /v1/agents': () => ({ name: 'matrix', grants: { get_customer: {} } }),
   'POST /v1/agents/:agentId/suspend': () => ({ reason: 'matrix' }),
+  'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
   'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix' }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),

@@ -91,3 +91,13 @@ test('MCP gateway through the owner: works with no signing key and no database i
     const no: any = await cl.callTool({ name: 'issue_refund', arguments: { customer_id: 7, amount: 5000 } }); assert.ok(no.isError);
   } finally { await cl.close(); await e.stop(); }
 });
+
+test('owner: a client that sends but never reads cannot fill the memory of the process that holds the keys, and is dropped', async () => {
+  const big = 'x'.repeat(200_000); let started = 0;
+  const own = await serveEngine({ submit: async () => { started++; return { status: 'EXECUTED', result: big } as any; }, agentToolCatalog: () => [] }, { socketPath: path.join(dir(), 'e.sock'), stallMs: 600 });
+  const bad = net.connect(own.socketPath); bad.on('error', () => {}); bad.pause(); const line = JSON.stringify({ i: 1, m: 'submit', p: { apiKey: 'k', sessionId: 's', tool: 't', args: {} } }) + '\n';
+  for (let i = 0; i < 40; i++) { bad.write(line.repeat(50)); await new Promise((r) => setTimeout(r, 5)); }
+  assert.ok(started > 0 && started <= 200, `${started} of 2000 requests were taken on`);
+  const good = new EngineClient(own.socketPath); assert.equal((await good.submit({ apiKey: 'k', sessionId: 's', tool: 't', args: {} })).status, 'EXECUTED', 'others are served meanwhile');
+  await until(() => own.stats().connections === 1); await good.close(); bad.destroy(); await own.close();
+});

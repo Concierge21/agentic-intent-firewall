@@ -7,7 +7,7 @@ import { AifError } from '../types.ts';
 import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
 import type { AgentEngine } from './protocol.ts';
 
-export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number }
+export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number }
 export interface EngineOwner { socketPath: string; stats(): { connections: number; inflight: number; refused: number }; close(o?: { drainMs?: number }): Promise<void> }
 
 const STR = ['apiKey', 'sessionId', 'tool'] as const, OPT = ['idempotencyKey', 'approvalId', 'requestId'] as const;
@@ -35,8 +35,14 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
   const server = net.createServer((c) => {
     if (closing) { c.destroy(); return; }
     conns.add(c); let mine = 0;
-    const send = (m: unknown) => { if (!c.destroyed) c.write(JSON.stringify(m) + '\n'); };
-    c.on('error', () => { /* the close event follows */ }); c.on('close', () => conns.delete(c));
+    // A client that sends but never reads must not make the owner hold its replies without limit: stop reading until it catches up.
+    let stalled: NodeJS.Timeout | undefined;
+    const send = (m: unknown) => {
+      if (c.destroyed || c.write(JSON.stringify(m) + '\n') || stalled) return;
+      c.pause(); stalled = setTimeout(() => c.destroy(), o.stallMs ?? 30_000);
+    };
+    c.on('drain', () => { clearTimeout(stalled); stalled = undefined; c.resume(); });
+    c.on('error', () => { /* the close event follows */ }); c.on('close', () => { clearTimeout(stalled); conns.delete(c); });
     c.on('data', lineReader(MAX_REQUEST_FRAME, (line) => {
       let f: any; try { f = JSON.parse(line); } catch { c.destroy(); return; }
       const i = f?.i; if (!Number.isSafeInteger(i)) { c.destroy(); return; }

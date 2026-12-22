@@ -66,7 +66,7 @@ test('restore with the CLI (restore --from): every admin token issued before OR 
     const fresh = await call(servers[0].base, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: 'adminA', password: PW.adminA } }); assert.equal(fresh.status, 200);
     const t = fresh.json.data.token;
     // ...and with a key re-issued by an administrator the kill switch the lockdown turned on still refuses everything
-    const reissued = await call(servers[0].base, 'POST', `/v1/agents/${w.agentId}/rotate-key`, { token: t });
+    const reissued = await call(servers[0].base, 'POST', `/v1/agents/${w.agentId}/rotate-key`, { token: t, body: { confirmPassword: PW.adminA } });
     assert.equal(reissued.status, 200, JSON.stringify(reissued.json));
     const sub2 = await call(servers[1].base, 'POST', '/v1/agent/submit', { token: reissued.json.data.apiKey, body: { sessionId: s.sid, tool: 'get_customer', args: { id: 1 } } });
     assert.deepEqual(codesOf(sub2), ['ORG_SUSPENDED'], 'the restore lockdown turned the kill switch on');

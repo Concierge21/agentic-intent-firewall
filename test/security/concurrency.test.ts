@@ -139,7 +139,7 @@ test('race: revoking an approved approval in one process while two others submit
     for (let round = 0; round < 10; round++) {
       // the losers' refusals (APPROVAL_REUSED / REVOKED) are high-severity findings: the engine's circuit breaker suspends the agent
       // after five of them (correct containment). Reinstate it through the API so the race can be repeated.
-      if (c.w.fw.registry.agents.get(c.w.agentId)!.status === 'suspended') { breakerTrips++; assert.equal((await c.R(0, 'POST', `/v1/agents/${c.w.agentId}/reinstate`, { token: admin })).status, 200); }
+      if (c.w.fw.registry.agents.get(c.w.agentId)!.status === 'suspended') { breakerTrips++; assert.equal((await c.R(0, 'POST', `/v1/agents/${c.w.agentId}/reinstate`, { token: admin, body: { confirmPassword: PW.adminA } })).status, 200); }
       const amount = 200 + round;
       const req0 = await c.R(0, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: { sessionId: sid, tool: 'issue_refund', args: { customer_id: 9, amount }, idempotencyKey: 'rv-req-' + round } });
       const apr = req0.json?.data?.approvalId; assert.ok(apr, `round ${round}: no approval: ${req0.status} ${JSON.stringify(req0.json?.data?.findings ?? req0.json)}`);

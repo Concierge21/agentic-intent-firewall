@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { apiWorld, call } from './harness.ts';
+import { PW, apiWorld, call } from './harness.ts';
 import type { AW } from './harness.ts';
 
 const raw = (port: number, data: string, waitMs = 3000): Promise<string> => new Promise((resolve) => {
@@ -27,7 +27,7 @@ test('hostile and malformed bodies are refused before reaching the engine (400/4
       [`{"rules": ${nested(40)}, "note": "x"}`, {}, 400, 'nested too deeply'], ['{"rules": "not-an-array", "note": "x"}', {}, 400, 'must be an array'],
       ['{"rules": [], "note": 5}', {}, 400, 'must be a string'], ['{"rules": [], "note": "a\\u0000b"}', {}, 400, 'control characters'], ['[]', {}, 400, 'must be an object'],
       ['{"rules": [], "note": "x"}', { 'content-type': 'text/plain' }, 415], ['{"rules": [], "note": "x"}', { 'content-type': 'application/json; charset=latin1' }, 415],
-      [`{"rules": [], "note": "${'x'.repeat(70_000)}"}`, {}, 413], ['{"rules": [{"id": "r", "effect": "ALLOW_EVERYTHING", "priority": 1, "conditions": []}], "note": "x"}', {}, 400, 'bad effect'],
+      [`{"rules": [], "note": "${'x'.repeat(70_000)}"}`, {}, 413], ['{"rules": [{"id": "r", "effect": "ALLOW_EVERYTHING", "priority": 1, "conditions": []}], "note": "x", "confirmPassword": "' + PW.adminA + '"}', {}, 400, 'bad effect'],
     ];
     for (const [b, h, st, msg] of cases) {
       const r = await P(b, h); assert.equal(r.status, st, `${b.slice(0, 50)} -> ${r.status} ${r.text.slice(0, 120)}`);
@@ -42,7 +42,7 @@ test('hostile and malformed bodies are refused before reaching the engine (400/4
     const chunked = await raw(w.addr.port, `POST /v1/policies HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${t}\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n` + Array.from({ length: 80 }, () => '400\r\n' + 'x'.repeat(1024) + '\r\n').join('') + '0\r\n\r\n');
     assert.match(chunked, /^HTTP\/1\.1 413/, 'an oversized CHUNKED body (no content-length) is cut off at the limit');
     assert.equal(w.fw.policies.current('orgA').version, policy0, 'no policy was published');
-    assert.equal((await P('{"rules": [], "note": "valid"}')).status, 201, 'a valid request still works');
+    assert.equal((await P(JSON.stringify({ rules: [], note: 'valid', confirmPassword: PW.adminA }))).status, 201, 'a valid request still works');
   } finally { await w.close(); }
 });
 

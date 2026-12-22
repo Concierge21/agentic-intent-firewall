@@ -180,15 +180,15 @@ export class AdminAuth {
   }
 
   /**
-   * Step-up check for an APPROVAL (finding C11): the bearer token alone is not enough, the caller must also present the
+   * Step-up check for an APPROVAL (finding C11) or another action that widens authority (finding SU-1): the bearer token alone is not enough, the caller must also present the
    * password of the same account now. Charged to the same throttle scopes as a login, so it is not a second guessing channel.
    * Returns a condition the engine evaluates INSIDE the deciding transaction: a disable, a password change or a revocation of
    * the token that raced with the password check wins. Nothing reusable is issued. This is re-authentication, not a second factor.
    */
-  async stepUp(id: AdminIdentity, password: unknown, source: string, ctx: { approvalId: string; decision: string }): Promise<() => void> {
+  async stepUp(id: AdminIdentity, password: unknown, source: string, ctx: { event: string; data: Record<string, string> }): Promise<() => void> {
     this.assertCurrent();
-    const refused = (code: string, reason: string) => this.fw.recordAuthEvent(id.orgId, 'approval.decision_refused', { by: id.userId, ...ctx, code, reason, tokenId: id.tokenId, source });
-    if (typeof password !== 'string' || password === '') { refused('STEP_UP_REQUIRED', 'no_password_sent'); throw new AifError('STEP_UP_REQUIRED', 'approving requires the password of the signed-in account'); }
+    const refused = (code: string, reason: string) => this.fw.recordAuthEvent(id.orgId, ctx.event, { ...ctx.data, by: id.userId, code, reason, tokenId: id.tokenId, source });
+    if (typeof password !== 'string' || password === '') { refused('STEP_UP_REQUIRED', 'no_password_sent'); throw new AifError('STEP_UP_REQUIRED', 'this action requires the password of the signed-in account'); }
     const t = this.o.throttle, acct = `acct:${id.orgId}:${id.userId}`, ip = `ip:${source}`.slice(0, 300);
     const taken = this.auth.throttleTake([{ scope: acct, max: t.perAccount }, { scope: ip, max: t.perSource }], t.windowMs, this.now());
     if (!taken.ok) { refused('THROTTLED', 'too_many_attempts'); throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs }); }
@@ -212,7 +212,7 @@ export class AdminAuth {
   }
 
   /* ---------------- user administration (engine permission org:manage) ---------------- */
-  async createUser(id: AdminIdentity, p: { userId: string; role: Role; password: string }): Promise<{ userId: string; role: Role }> {
+  async createUser(id: AdminIdentity, p: { userId: string; role: Role; password: string }, confirmed?: () => void): Promise<{ userId: string; role: Role }> {
     this.fw.authorizeAdmin(id.userId, id.orgId, 'org:manage');
     if (!ID_RE.test(p.userId)) throw new AifError('INVALID', 'invalid user id');
     if (!ROLES.includes(p.role)) throw new AifError('INVALID', 'invalid role');
@@ -220,19 +220,21 @@ export class AdminAuth {
     const problem = passwordProblem(p.password, p.userId); if (problem) throw new AifError('INVALID', problem);
     const h = await this.hasher.hash(p.password);
     return this.fw.backend.tx(() => {
+      confirmed?.();                                                     // the caller's own account may have changed while hashing
       this.fw.registry.addUser(id.orgId, p.userId, p.role);
       this.auth.setPassword(id.orgId, p.userId, h, this.now());
       this.fw.recordAuthEvent(id.orgId, 'admin.user.created', { by: id.userId, userId: p.userId, role: p.role });
       return { userId: p.userId, role: p.role };
     });
   }
-  async resetPassword(id: AdminIdentity, userId: string, password: string): Promise<void> {
+  async resetPassword(id: AdminIdentity, userId: string, password: string, confirmed?: () => void): Promise<void> {
     this.fw.authorizeAdmin(id.userId, id.orgId, 'org:manage');
     const u = this.fw.registry.users.get(userId); if (!u || u.orgId !== id.orgId) throw new AifError('NOT_FOUND', 'user');
     if (u.role === 'SUPER_ADMIN' && id.role !== 'SUPER_ADMIN') throw new AifError('FORBIDDEN', 'only a SUPER_ADMIN can reset a SUPER_ADMIN');
     const problem = passwordProblem(password, userId); if (problem) throw new AifError('INVALID', problem);
     const h = await this.hasher.hash(password);
     this.fw.backend.tx(() => {
+      confirmed?.();
       this.auth.setPassword(id.orgId, userId, h, this.now());
       const n = this.auth.revokeUserTokens(id.orgId, userId, id.userId, this.now());
       this.fw.recordAuthEvent(id.orgId, 'admin.user.password_reset', { by: id.userId, userId, tokensRevoked: n });

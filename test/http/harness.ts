@@ -24,6 +24,11 @@ export interface ApiWorldOpts {
   /** do not set passwords / create extra users (e.g. when reusing a populated database) */
   bare?: boolean;
 }
+/** Actions that widen authority need the caller's own password (finding SU-1). The harness supplies it for a signed-in test user, unless the test sends it or asks for `unconfirmed`. */
+export const CONFIRMED = /^POST \/v1\/(admin\/users(\/[^/]+\/password)?|tools|agents|agents\/[^/]+\/(reinstate|rotate-key)|policies|executions\/[^/]+\/resolve)$|^PUT \/v1\/(dlp-policy|killswitch)$/;
+export const confirmed = (method: string, p: string, user: string | undefined, body: unknown): unknown =>
+  user && PW[user] && CONFIRMED.test(`${method} ${p}`) && (body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body) && !('confirmPassword' in body))) ? { ...(body as object), confirmPassword: PW[user] } : body;
+
 export async function apiWorld(o: ApiWorldOpts = {}) {
   const kind = o.backend ?? 'memory';
   const dir = tmpDir(); const dbPath = o.dbPath ?? path.join(dir, 'aif.db'); const anchorDir = o.anchorDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'aif-anchor-'));
@@ -46,7 +51,8 @@ export async function apiWorld(o: ApiWorldOpts = {}) {
   await hasher.warm();                                                   // listen() warms the dummy hash in the background; finish it so work counters are stable
   const base = `http://127.0.0.1:${addr.port}`;
   const tokens: Record<string, string> = {};
-  const req = (method: string, p: string, opt: { token?: string; body?: unknown; headers?: Record<string, string>; rawBody?: string } = {}) => call(base, method, p, opt);
+  const req = (method: string, p: string, opt: { token?: string; body?: unknown; headers?: Record<string, string>; rawBody?: string; unconfirmed?: boolean } = {}) =>
+    call(base, method, p, opt.unconfirmed || opt.rawBody !== undefined ? opt : { ...opt, body: confirmed(method, p, Object.keys(tokens).find((u) => tokens[u] === opt.token), opt.body) });
   const login = async (userId: string, orgId = userId.endsWith('B') ? 'orgB' : 'orgA', password = PW[userId]) => {
     const r = await req('POST', '/v1/auth/login', { body: { orgId, userId, password } });
     if (r.status !== 200) throw new Error(`login ${userId}: ${r.status} ${JSON.stringify(r.json)}`);
