@@ -1,0 +1,38 @@
+# Threat model
+
+2026-12-22. One place for every threat in the owner's mandate and the paths they use. Written by the author of the code; **no outside party has reviewed it.**
+Older detail stays in `completion/AIF_THREAT_MODEL_AND_RESIDUAL_RISKS.md` (engine), `docs/platform/THREAT_MODEL.md` (internal agents) and
+`docs/host/SECURITY.md` (remote access).
+
+**Boundaries.** B1 agent → AIF. B2 AIF → outside system. B3 AIF → database. B4 AIF → keys. B5 administrator → AIF. B6 internal agents → AIF.
+B7 source code → release. **Whoever controls the AIF computer controls B3 and B4.** AIF cannot prevent that; it can only help to detect it,
+and only with a witness on another computer (EB-7).
+
+"Waiting" marks a finished change on a High branch that the owner has not approved. It protects nobody yet.
+
+| # | Threat: what the attacker can do, and the target | Boundary and path | Enforced and prevented by | Detected by | Contained by | Recovery | Evidence | What remains |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **Direct injection.** Writes instructions to the agent. Target: business actions | B1, the prompt | Engine: grants, contract and policy decide, never the text | refused requests, incidents | circuit breakers, suspension | new session | `test/security/input-ai.test.ts` | an action inside the contract and grants is allowed |
+| 2 | **Indirect injection.** Puts instructions in email, web or tool data | B1, content that is read | Tool output is untrusted; a tainted session needs approval to change anything | injection detector | session quarantine | new session | `test/security/input-ai.test.ts`, `test/session3/criteria-negative.test.ts` | the detector misses things; tired approvers |
+| 3 | **Intent drift.** The agent slowly leaves its task | B1, a series of calls | Intent contract checked at request and again at execution | contract findings | block or hold | owner amends the contract | `test/completion/session2-enforcement.test.ts` | few multi-step examples tested |
+| 4 | **Malicious or compromised agent.** Full control of one agent and its key | B1 | Grants, amount and rate limits, no delegation, one session one agent | violations, loops, scorecard | automatic suspension, revoke | rotate key, reinstate | `test/advanced.test.ts`, `test/ops/agents.test.ts` | it can use what it was granted |
+| 5 | **Tool or adapter compromise.** The tool returns false data or does something else | B2 | Exact argument binding, result validation, redaction, provider classes | failure counters, unknown outcomes | adapter breaker | a person settles unknown outcomes | `test/completion/provider-boundary.test.ts`, `test/session3/provider-claims.test.ts` | adapters run inside AIF: a hostile adapter has AIF's rights |
+| 6 | **Credential theft.** Copies an agent key or admin token | B1, B5 | Only hashes stored, limited life, sign-in limits. Waiting: leases, password check for approvals | sign-in and token audit | revoke, rotate, kill switch | reissue | `test/http/auth.test.ts`, `test/auth/password.test.ts` | an agent key works for 90 days until leases are approved **and** required; no second factor |
+| 7 | **Privilege escalation.** Low role wants more | B5, B6 | One permission check per route, from a pinned list; requester cannot approve | `admin.denied` | nothing changes | none needed | `test/http/rbac.test.ts`, `test/security/authz.test.ts` | an owner-level account can do much alone |
+| 8 | **Cross-tenant access.** Valid account in another organization | B5 | Organization comes from the credential, never from the request; other tenants' ids answer "not found" | refused requests | nothing changes | none needed | `test/http/rbac.test.ts`, `test/security/authz.test.ts` | one database for all tenants; no separate encryption per tenant |
+| 9 | **Data exfiltration.** Makes the agent send data out | B2 | Destination allowlist, data-loss checks, organization terms | data-loss findings, `Data leaving` pattern | block, quarantine | inspect what was read | `test/completion/dlp-corpus.test.ts`, `test/session3/dlp-split-corpus.test.ts` | reordered, interleaved, long, whole-number and escaped splits pass |
+| 10 | **SSRF.** Makes AIF call an internal address | B2 | Address checks, DNS pinning, every redirect checked | block finding | block | none needed | `test/session3/egress.test.ts` | only adapters that use the egress client; storage buckets not modelled |
+| 11 | **Replay and duplicates.** Sends the same action again | B1, B3 | Single-use tokens, request ids, execution journal | replay codes | the second call never reaches the tool | reconcile | `test/executions.test.ts`, `test/http/multiprocess.test.ts` | one computer only; **not** exactly-once at the provider or across a restore |
+| 12 | **Audit tampering.** Edits or cuts the history | B3 | Append-only triggers, hash chain, signed checkpoints | chain and checkpoint checks | kill switch, after a person agrees | keep the file as evidence | `test/session3/witness.test.ts`, `test/enforcement.test.ts` | whoever holds the key can rewrite it; needs EB-7 |
+| 13 | **Signing-key compromise.** Has a key | B4 | Separate keys per purpose, private files | AIF cannot notice this by itself | revoke, `compromise()` | rotate; later signatures refused | `test/completion/keyring.test.ts`, `test/completion/x18-rotation-race.test.ts` | keys on the AIF computer (EB-8); approval and admin-token keys do not rotate |
+| 14 | **Backup poisoning.** Swaps in an old or changed database | B3, a restore | Rollback anchor refuses old copies; restore blocks everything | anchor mismatch, trial restore | AIF does not start | lockdown, reconcile, reissue | `test/http/restore.test.ts`, `test/ops/agents.test.ts` | backups on the same computer; not encrypted; not scheduled |
+| 15 | **Malicious dependency.** A package turns hostile | B7 | Two direct packages, all 99 pinned by SHA-512, install scripts off | `verification/supply-chain.mjs` | installs only what the lockfile names | previous tag | `test/ops/supply-chain.test.ts` | a package that turns bad **before** it is pinned; it runs with AIF's rights |
+| 16 | **Compromised pipeline.** Slips a change into a release | B7 | Signed change records, second person, protected files | source and criteria drift checks | the change is held | previous tag | `test/ops/changes.test.ts`, `test/ops/criteria-lock.test.ts` | no signed tags, no hosted build, all on one computer (G-2) |
+| 17 | **Insider misuse.** Administrator acts badly | B5 | Roles, requester cannot approve, two people for releases | complete audit | another administrator, kill switch | revoke, review | `test/security/authz.test.ts` | the computer's administrator is above all of this (EB-5) |
+| 18 | **Denial of service.** Floods or blocks AIF | B1, B5 | Size, time, rate and queue limits | limit events | refuses quickly, stays closed | supervised restart | `test/http/security.test.ts`, `test/http/loginload.test.ts` | no protection against network floods; one engine is a single point of failure |
+| 19 | **Recovery abuse.** Uses restore or "unknown" to repeat an action | B3, B5 | Restore kills credentials and approvals; unknown is never repeated | recovery audit | kill switch stays on | a person reconciles with the provider | `test/http/restore.test.ts`, `test/security/failure.test.ts` | password changes made after the backup are forgotten |
+
+
+## Response rules
+AIF protects, detects, contains, investigates, recovers, verifies, hardens and validates **inside its own systems**. It never attacks back, scans
+or contacts an attacker's systems. An IP address is recorded as an address, never as a person.

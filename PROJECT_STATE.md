@@ -1,11 +1,12 @@
 # AIF project state
 
-As of 2026-12-23. This continues `completion/AIF_MASTER_PROJECT_STATE.md`, which ends at Session 3 and is kept unchanged.
+As of 2026-12-22, after the completion work on `work/2026-12-completion`. This continues `completion/AIF_MASTER_PROJECT_STATE.md`, which ends at Session 3 and is kept unchanged.
 
 | Item | State |
 |---|---|
 | Newest release candidate | `host-runtime-v1-rc1` |
 | Newest checkpoint | `migration-checkpoint-2026-12-23`: the same product code, plus these documents and stricter ignore rules |
+| Work since then | Branch `work/2026-12-completion` (Low and Medium changes). Three finished High branches wait for the owner: `high/c13-engine-owner`, `high/c11-step-up`, `high/c6-agent-leases`. No new release candidate |
 | Criteria (development) | PASS 4 (1, 2, 3, 5), PARTIAL 9, FAIL 2 (13, 14) |
 | Independently accepted | 0 of 15 |
 | Production | NO-GO. Nothing is deployed, no money spent, no production data used |
@@ -22,6 +23,20 @@ As of 2026-12-23. This continues `completion/AIF_MASTER_PROJECT_STATE.md`, which
 | `completion-s3-rc1` | Session 3 | 466 |
 | `platform-v1-rc1` | Internal agents, change pipeline, attack lab | 510 |
 | `host-runtime-v1-rc1` | Local start, Host Manager, optional remote access | 550 |
+
+## Where things are written down
+
+| Question | File |
+|---|---|
+| What is proven, and how to repeat it | `VERIFICATION_EVIDENCE.md` |
+| What blocks us | `BLOCKER_REGISTER.md` |
+| Why something was decided | `DECISION_LOG.md` |
+| Threats and what remains | `THREAT_MODEL.md` |
+| What to do after a failure | `RECOVERY.md` |
+| What a release needs | `RELEASE_CHECKLIST.md` |
+| The five internal agents | `docs/platform/AGENT_MANDATE_MAP.md` |
+| Ways to run it: this computer, private remote, public | `docs/host/README.md` |
+| Customers and prices (assumptions, not facts) | `docs/platform/COMMERCIAL.md` |
 
 ## Built, and how far it is proven
 

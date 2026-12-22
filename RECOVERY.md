@@ -1,0 +1,31 @@
+# Recovery
+
+This page says which guide to use. The guides themselves are not repeated here.
+
+| Situation | Guide |
+|---|---|
+| Crash, power loss, damaged database, somebody got in | `docs/host/RECOVERY.md` |
+| Backup and restore step by step, incident playbooks | `docs/platform/OPERATIONS.md` |
+| Unknown outcomes: how the journal works | `completion/AIF_EXECUTION_AND_RECOVERY_PROTOCOL.md` |
+| Going back to an earlier version of the code | below |
+
+## The cycle
+| Step | Done by | State |
+|---|---|---|
+| Protect | engine | tested here |
+| Detect | engine incidents, defense agent (9 patterns), maintenance agent (17 checks) | tested here |
+| Contain | defense agent: quarantine, suspend. Kill switch only after a person agrees | tested here |
+| Investigate | a person, with the audit and the stored evidence hashes | by hand |
+| Recover | backup agent proves that a restore works; a person restores | tested here; **no scheduled or off-site backup** |
+| Verify | verifier agent, with separate code | tested here; same author, same computer |
+| Harden | signed change proposal, never applied by an agent | tested here |
+| Validate | attack drills, sabotage tests | tested here |
+
+## Going back to an earlier version
+1. Stop AIF. Make a backup and keep the current database.
+2. Check out the earlier tag into a **new** folder. Never move a tag.
+3. Database changes only go forward. An older version refuses to start on a newer database, so restore a backup made before the update. That starts the lockdown.
+4. Everything after that backup is missing. Compare the outside systems before you lift the kill switch.
+
+## Limits
+A restore is not exactly-once: AIF cannot know what happened after the backup. An outside action already under way cannot be recalled.

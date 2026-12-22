@@ -29,6 +29,8 @@ If a hash differs, stop: the criteria were changed.
 | 14 | Zero-code/drop-in coverage | FAIL | one framework, one small model, two clients, one host; no orchestrator-level isolation; drop-in coverage not demonstrated |
 | 15 | Immutable decision lineage | PARTIAL | witness exercised on the same host: no independent authority, host or storage (EB-7); no encryption at rest |
 
-PASS 4, PARTIAL 9, FAIL 2. The platform, host runtime and migration work changed no status.
+PASS 4, PARTIAL 9, FAIL 2. The platform, host runtime, migration and December 2026 completion work changed no status.
+
+Finished but **waiting for the owner's approval**, so not counted above: password check for approvals (11), agent leases (6), one engine owner (13). Even when approved, 6 and 11 stay PARTIAL and 13 stays FAIL.
 
 A status goes up only when every capability in the matrix has reproducible evidence of the class the criterion needs, a negative test and a sabotage test. Independent acceptance is recorded by the reviewer, never by the author.
