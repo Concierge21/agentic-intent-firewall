@@ -72,6 +72,10 @@ test('the flow sends nothing without an open, ticked confirmation, and holds pol
     await AF.submit(); assert.equal(sent, 0, 'no confirmation open');
     AF.startConfirm('APPROVED'); assert.ok(AF.holding());
     await AF.submit(); assert.equal(sent, 0, 'confirmation not ticked');
+    AF.setReviewed(true); assert.ok(!AF.ready()); await AF.submit(); assert.equal(sent, 0, 'an approval without the password is not sent');
+    AF.cancelConfirm(); AF.startConfirm('REJECTED'); AF.setReviewed(true); assert.ok(AF.ready(), 'a rejection needs no password');
+    AF.cancelConfirm(); AF.startConfirm('APPROVED'); AF.setPassword('synthetic'); assert.ok(!AF.ready(), 'a password alone is not enough'); AF.setReviewed(true); assert.ok(AF.ready());
+    AF.cancelConfirm(); AF.startConfirm('APPROVED'); assert.equal(AF.state.confirm!.password, '', 'a cancelled confirmation keeps no password');
     AF.state.record = V.approvalDetail(rec({ requestedBy: 'nw-approver', expiresAt: Date.now() + 600_000 }), Date.now()); AF.cancelConfirm(); AF.startConfirm('APPROVED');
     assert.equal(AF.state.confirm, undefined, 'a blocked record cannot even open the confirmation');
   } finally { globalThis.fetch = realFetch; AF.reset(); }

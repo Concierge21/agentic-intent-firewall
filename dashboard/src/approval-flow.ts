@@ -11,6 +11,8 @@
  * - The result shown is the backend's: "recorded" ONLY for an HTTP 200 whose record confirms this user's decision.
  *   A definitive 4xx is "refused"; a timeout, network failure, 5xx or an unverifiable 200 is "unknown". After every
  *   attempt the record is re-read and shown as "the status the backend reports now", never relabelled as success.
+ * - An approval also needs the user's password (AIF verifies it). It is kept only while the confirmation is open, is sent
+ *   once, and is forgotten as soon as submit() starts; it is never rendered back into the page.
  * - Never retried automatically.
  */
 import { ApiError, get, decide } from './api.ts';
@@ -24,7 +26,7 @@ export interface FlowState {
   id: string | null;
   record?: V.ApprovalDetail; recordError?: string; recordAt?: number; loading: boolean;
   audit?: { items: AuditRef[]; total: number } | { unavailable: string } | { error: string };
-  confirm?: { decision: Decision; reviewed: boolean; reason: string; reviewedHash: string };
+  confirm?: { decision: Decision; reviewed: boolean; reason: string; reviewedHash: string; password: string };
   inFlight: boolean; outcome?: Outcome; outcomeDecision?: Decision;
 }
 export const state: FlowState = { id: null, loading: false, inFlight: false };
@@ -66,7 +68,8 @@ export function classify(decision: Decision, userId: string, result: { data?: un
     if (definite) {
       const why: Record<string, string> = { SEPARATION_OF_DUTIES: 'separation of duties: the requester cannot decide their own request', FORBIDDEN: 'your role may not decide approvals',
         NOT_FOUND: 'no such approval in your organization', APPROVAL_MISMATCH: 'the approval does not match the record you reviewed', INVALID_STATE: 'the approval can no longer be decided',
-        CROSS_ORIGIN_REFUSED: 'the request did not come from this dashboard', INVALID_DECISION_BODY: 'the request was malformed', THROTTLED: 'too many requests' };
+        CROSS_ORIGIN_REFUSED: 'the request did not come from this dashboard', INVALID_DECISION_BODY: 'the request was malformed', THROTTLED: 'too many requests',
+        STEP_UP_REQUIRED: 'your password is needed to approve', STEP_UP_FAILED: 'your password was not accepted' };
       return { kind: 'refused', title: 'NOT decided: the backend refused this decision', detail: `${(e.code && why[e.code]) || 'refused'}: ${e.message}`, status: e.status, code: e.code, at: now };
     }
     return { kind: 'unknown', title: 'OUTCOME UNKNOWN', detail: `${e.kind === 'timeout' ? 'no answer in time' : e.kind === 'network' ? 'the dashboard server or backend could not be reached' : `the backend reported a failure (${e.status ?? e.kind}${e.code ? ' ' + e.code : ''})`}. The decision may or may not have been applied; the status the backend reports now is shown below. Do not resubmit until you have checked it.`, status: e.status, code: e.code, at: now };
@@ -110,16 +113,20 @@ export async function poll() { if (state.id && !holding() && !state.loading) { a
 
 export function startConfirm(decision: Decision) {
   if (state.inFlight || !state.record || blockedReason(state.record) !== null) return;
-  state.confirm = { decision, reviewed: false, reason: '', reviewedHash: state.record.bindingHash }; state.outcome = undefined; emit();
+  state.confirm = { decision, reviewed: false, reason: '', password: '', reviewedHash: state.record.bindingHash }; state.outcome = undefined; emit();
 }
 export function cancelConfirm() { if (state.inFlight) return; state.confirm = undefined; emit(); }
 export function setReviewed(v: boolean) { if (state.confirm && !state.inFlight) state.confirm.reviewed = v; }
 export function setReason(v: string) { if (state.confirm && !state.inFlight) state.confirm.reason = v.slice(0, 1000); }
+export function setPassword(v: string) { if (state.confirm && !state.inFlight) state.confirm.password = v.slice(0, 1024); }
+/** Everything the confirmation needs before it can be sent. */
+export const ready = () => !!state.confirm && state.confirm.reviewed && (state.confirm.decision !== 'APPROVED' || state.confirm.password !== '');
 
 /** The ONLY path that sends a decision. Single-flight; requires an open, ticked confirmation. */
 export async function submit(): Promise<void> {
   const c = state.confirm; const id = state.id;
-  if (state.inFlight || !c || !c.reviewed || !id) return;
+  if (state.inFlight || !c || !ready() || !id) return;
+  const password = c.decision === 'APPROVED' ? c.password : undefined; c.password = '';
   state.inFlight = true; emit();                                                     // set before any await: a second click is ignored
   let outcome: Outcome;
   try {
@@ -138,7 +145,7 @@ export async function submit(): Promise<void> {
     // 2. one bound request
     if (!outcome!) {
       let res: { data?: unknown; error?: unknown };
-      try { res = { data: await decide(id, c.decision, c.reviewedHash, c.reason.trim()) }; } catch (error) { res = { error }; }
+      try { res = { data: await decide(id, c.decision, c.reviewedHash, c.reason.trim(), password) }; } catch (error) { res = { error }; }
       outcome = classify(c.decision, me.userId, res, Date.now());
       if (outcome.kind === 'session') { state.inFlight = false; endSession(); return; }
     }

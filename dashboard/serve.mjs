@@ -59,7 +59,7 @@ const ALLOW = [
   ['POST', /^\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/],
 ];
 const DECISION = /^\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
-const DECISION_LIMIT = 2048;
+const DECISION_LIMIT = 2560;
 /** Browser requests must come from this dashboard's own origin (non-browser clients send neither header). */
 function sameOrigin(req) {
   const sfs = req.headers['sec-fetch-site'];
@@ -68,15 +68,16 @@ function sameOrigin(req) {
   if (o === undefined) return true;
   try { const u = new URL(o); return (u.protocol === 'http:' || u.protocol === 'https:') && u.host === req.headers.host; } catch { return false; }
 }
-/** Exact decision body: { decision, expectedBindingHash, reason? }. Returns the canonical JSON to forward, or an error message. */
+/** Exact decision body: { decision, expectedBindingHash, reason?, password? } (password: required by AIF to approve). Returns the canonical JSON to forward, or an error message. */
 function decisionBody(buf) {
   let v; try { v = JSON.parse(buf.toString('utf8')); } catch { return { err: 'body is not valid JSON' }; }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { err: 'body must be a JSON object' };
-  for (const k of Object.keys(v)) if (!['decision', 'expectedBindingHash', 'reason'].includes(k)) return { err: `unexpected field: ${String(k).slice(0, 40)}` };
+  for (const k of Object.keys(v)) if (!['decision', 'expectedBindingHash', 'reason', 'password'].includes(k)) return { err: `unexpected field: ${String(k).slice(0, 40)}` };
   if (v.decision !== 'APPROVED' && v.decision !== 'REJECTED') return { err: 'decision must be APPROVED or REJECTED' };
   if (typeof v.expectedBindingHash !== 'string' || !/^[0-9a-f]{64}$/.test(v.expectedBindingHash)) return { err: 'expectedBindingHash (64 lowercase hex) is required' };
   if (v.reason !== undefined && (typeof v.reason !== 'string' || v.reason.length > 1000)) return { err: 'reason must be a string of at most 1000 characters' };
-  return { body: JSON.stringify({ decision: v.decision, expectedBindingHash: v.expectedBindingHash, ...(v.reason !== undefined ? { reason: v.reason } : {}) }) };
+  if (v.password !== undefined && (typeof v.password !== 'string' || v.password.length < 1 || v.password.length > 1024)) return { err: 'password must be a string of 1 to 1024 characters' };
+  return { body: JSON.stringify({ decision: v.decision, expectedBindingHash: v.expectedBindingHash, ...(v.reason !== undefined ? { reason: v.reason } : {}), ...(v.password !== undefined ? { password: v.password } : {}) }) };
 }
 const allowed = (method, path) => ALLOW.some(([m, re]) => m === method && re.test(path));
 const log = (e) => { if (process.env.AIF_DASHBOARD_LOG !== '0') console.log(JSON.stringify({ t: new Date().toISOString(), ...e })); };

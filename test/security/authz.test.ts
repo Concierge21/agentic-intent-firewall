@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiWorld, codesOf } from '../http/harness.ts';
+import { PW, apiWorld, codesOf } from '../http/harness.ts';
 
 const strip = (r: any) => JSON.stringify({ s: r.status, e: r.json?.error });
 
@@ -37,10 +37,10 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const sid = await w.openSession(); const sid2 = await w.openSession();
       const req = (s: string, amt: number, key: string, approvalId?: string) => w.agent().post('/v1/agent/submit', { sessionId: s, tool: 'issue_refund', args: { customer_id: 7, amount: amt }, idempotencyKey: key, ...(approvalId ? { approvalId } : {}) });
       const apr = (await req(sid, 750, 'am-1')).json.data.approvalId;
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', decidedBy: 'superA' })).status, 400, 'decider cannot be forged');
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', status: 'CONSUMED' })).status, 400);
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverA, decidedBy: 'superA' })).status, 400, 'decider cannot be forged');
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverA, status: 'CONSUMED' })).status, 400);
       assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'MAYBE' })).status, 400);
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', reason: 'ok' })).status, 200);
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverA, reason: 'ok' })).status, 200);
       assert.equal((await w.as('approver2A').post(`/v1/approvals/${apr}/decision`, { decision: 'REJECTED' })).status, 409, 'replayed decision refused');
       assert.ok(codesOf(await req(sid2, 750, 'am-2', apr)).includes('APPROVAL_MISMATCH'), 'another session cannot use it');
       const reg = await w.as('adminA').post('/v1/agents', { name: 'second', grants: { issue_refund: { maxAmount: 1000 } } });
@@ -52,10 +52,10 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/revoke`)).status, 409, 'a consumed approval cannot be revoked into another state');
       const apr2 = (await req(sid, 760, 'am-6')).json.data.approvalId;
       assert.equal((await w.as('approverA').post(`/v1/approvals/${apr2}/revoke`)).status, 200);
-      assert.equal((await w.as('approver2A').post(`/v1/approvals/${apr2}/decision`, { decision: 'APPROVED' })).status, 409, 'revoked: cannot be approved');
+      assert.equal((await w.as('approver2A').post(`/v1/approvals/${apr2}/decision`, { decision: 'APPROVED', password: PW.approver2A })).status, 409, 'revoked: cannot be approved');
       const apr3 = (await req(sid, 770, 'am-7')).json.data.approvalId;
       w.clock.t += 16 * 60_000;
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr3}/decision`, { decision: 'APPROVED' })).status, 409, 'expired: cannot be approved');
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr3}/decision`, { decision: 'APPROVED', password: PW.approverA })).status, 409, 'expired: cannot be approved');
       assert.equal(w.pay.calls.length, 1, 'exactly one payment in all of the above');
     } finally { await w.close(); }
   });
@@ -105,7 +105,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const verB = (await w.as('adminB').get('/v1/audit/verify')).json.data; const verA = (await w.as('auditorA').get('/v1/audit/verify')).json.data;
       assert.ok(verA.checked > verB.checked, 'chains are separate per organization');
       const before = JSON.stringify([w.fw.executions.get(exId), w.fw.approvals.get('orgA', apr)?.status, w.fw.registry.agents.get(w.agentId)!.status]);
-      for (const [m, p, b] of [['POST', `/v1/approvals/${apr}/decision`, { decision: 'APPROVED' }], ['POST', `/v1/approvals/${apr}/revoke`], ['POST', `/v1/executions/${exId}/resolve`, { outcome: 'FAILED', note: 'cross tenant' }], ['POST', `/v1/agents/${w.agentId}/revoke`]] as Array<[string, string, unknown?]>)
+      for (const [m, p, b] of [['POST', `/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.adminB }], ['POST', `/v1/approvals/${apr}/revoke`], ['POST', `/v1/executions/${exId}/resolve`, { outcome: 'FAILED', note: 'cross tenant' }], ['POST', `/v1/agents/${w.agentId}/revoke`]] as Array<[string, string, unknown?]>)
         assert.equal((await w.req(m, p, { token: w.tokens.adminB, body: b })).status, 404, `${m} ${p}`);
       assert.equal(JSON.stringify([w.fw.executions.get(exId), w.fw.approvals.get('orgA', apr)?.status, w.fw.registry.agents.get(w.agentId)!.status]), before, 'nothing changed');
     } finally { await w.close(); }
@@ -134,10 +134,10 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const sid = await w.openSession('superA');
       const apr = (await w.agent().post('/v1/agent/authorize', { sessionId: sid, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'sod-x' })).json.data.approvalId;
       const api = w.auth.issueApiToken('orgA', 'superA', 'automation', 3_600_000);
-      for (const t of [w.tokens.superA, api.token]) { const r = await w.req('POST', `/v1/approvals/${apr}/decision`, { token: t, body: { decision: 'APPROVED' } }); assert.equal(r.status, 403); assert.equal(r.json.error.code, 'SEPARATION_OF_DUTIES'); }
+      for (const t of [w.tokens.superA, api.token]) { const r = await w.req('POST', `/v1/approvals/${apr}/decision`, { token: t, body: { decision: 'APPROVED', password: PW.superA } }); assert.equal(r.status, 403); assert.equal(r.json.error.code, 'SEPARATION_OF_DUTIES'); }
       const again = await w.agent().post('/v1/agent/authorize', { sessionId: sid, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'sod-y' });
       assert.equal(again.json.data.approvalId, apr, 're-requesting yields the same pending approval, not a new one with another requester');
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED' })).status, 200);
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverA })).status, 200);
     } finally { await w.close(); }
   });
 }

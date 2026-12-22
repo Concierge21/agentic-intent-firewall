@@ -1,6 +1,6 @@
 /**
  * A real AIF HTTP server process for the multi-process tests. Usage: node http-server-worker.ts '<json config>'
- *   { path, anchorDir, key, ledgerFile, payDelayMs?, payHang?, adapterTimeoutMs?, staleExecutionMs?, kdf? }
+ *   { path, anchorDir, key, ledgerFile, payDelayMs?, payHang?, adapterTimeoutMs?, staleExecutionMs?, kdf?, perAccount? }
  * Opens the SHARED SQLite database through openSqliteBackend (rollback guard on), real clock, simulated adapters; the pay
  * adapter appends every call to `ledgerFile` (the "provider's" own record, independent of AIF's database).
  * Prints "LISTENING <port>" on stdout. SIGTERM -> graceful shutdown (drain, then exit 0).
@@ -27,7 +27,7 @@ const pay = {
 fw.attestProviderClass('pay', 'P2', 'test fixture: stub double, not a provider evaluation');
 fw.registerAdapter(pay as any);
 for (const n of ['crm', 'mail', 'net']) fw.registerAdapter(new SimulatedAdapter(n, { get_customer: (a) => ({ id: a.id }) }));
-const auth = new AdminAuth(fw, cfg.key, { hasher: new PasswordHasher(cfg.kdf ?? { params: { m: 256, t: 1, p: 1 }, allowWeakForTests: true }), throttle: { perAccount: 5, perSource: 100_000, windowMs: 900_000 } });
+const auth = new AdminAuth(fw, cfg.key, { hasher: new PasswordHasher(cfg.kdf ?? { params: { m: 256, t: 1, p: 1 }, allowWeakForTests: true }), throttle: { perAccount: cfg.perAccount ?? 5, perSource: 100_000, windowMs: 900_000 } });
 const api = createApi({ fw, auth, rate: { perIpPerMinute: 1e6, perCredentialPerMinute: 1e6, loginPerIpPerMinute: 1e6, authFailuresPerIpPerMinute: 1e6 } });
 const addr = await api.listen(0, '127.0.0.1');
 process.stdout.write(`LISTENING ${addr.port}\n`);

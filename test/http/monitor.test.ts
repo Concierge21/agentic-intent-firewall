@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulatedAdapter } from '../../src/index.ts';
-import { apiWorld } from './harness.ts';
+import { PW, apiWorld } from './harness.ts';
 import type { AW } from './harness.ts';
 import { T0 } from '../helpers.ts';
 
@@ -174,7 +174,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.equal(w.fw.approvals.get('orgA', id)!.status, 'PENDING', 'reading never mutates the approval');
       // the engine agrees: an expired approval cannot be decided
       await w.login('approverA');
-      assert.equal((await w.as('approverA').post(`/v1/approvals/${id}/decision`, { decision: 'APPROVED' })).status, 409);
+      assert.equal((await w.as('approverA').post(`/v1/approvals/${id}/decision`, { decision: 'APPROVED', password: PW.approverA })).status, 409);
       // a rejected one keeps its recorded exposure under REJECTED
       const r2 = await w.refund(w.session().id, 640, 'rej-1');
       await w.as('approverA').post(`/v1/approvals/${r2.approvalId}/decision`, { decision: 'REJECTED', reason: 'no' });

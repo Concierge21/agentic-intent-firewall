@@ -143,7 +143,7 @@ test('race: revoking an approved approval in one process while two others submit
       const amount = 200 + round;
       const req0 = await c.R(0, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: { sessionId: sid, tool: 'issue_refund', args: { customer_id: 9, amount }, idempotencyKey: 'rv-req-' + round } });
       const apr = req0.json?.data?.approvalId; assert.ok(apr, `round ${round}: no approval: ${req0.status} ${JSON.stringify(req0.json?.data?.findings ?? req0.json)}`);
-      assert.equal((await c.R(1, 'POST', `/v1/approvals/${apr}/decision`, { token: ap, body: { decision: 'APPROVED' } })).status, 200);
+      assert.equal((await c.R(1, 'POST', `/v1/approvals/${apr}/decision`, { token: ap, body: { decision: 'APPROVED', password: PW.approverA } })).status, 200);
       const before = ledgerLines(c.ledgerFile).length;
       const [rv, a, b] = await Promise.all([c.R(0, 'POST', `/v1/approvals/${apr}/revoke`, { token: ap }),
         c.R(1, 'POST', '/v1/agent/submit', { token: c.w.apiKey, body: { sessionId: sid, tool: 'issue_refund', args: { customer_id: 9, amount }, idempotencyKey: `rv-a-${round}`, approvalId: apr } }),

@@ -40,7 +40,7 @@ up.listen(18805, '127.0.0.1', async () => {
   await check('approvals list');
   await p.click(`[data-review="${ID}"]`); await p.waitForSelector('[data-section="approval-detail"]'); await p.waitForTimeout(500); await check('approval detail + audit references');
   await p.click('[data-decide="APPROVED"]'); await p.waitForSelector('[data-confirm]'); await check('confirmation step');
-  await p.check('#afreviewed'); await p.click('#afconfirm'); await p.waitForSelector('[data-outcome]'); await check('decision result (backend error message)');
+  await p.fill('#afpassword', 'synthetic-password-1'); await p.check('#afreviewed'); await p.click('#afconfirm'); await p.waitForSelector('[data-outcome]'); await check('decision result (backend error message)');
   results.push(`${(await p.getAttribute('[data-outcome]', 'data-outcome')) === 'refused' ? 'PASS' : 'FAIL'}  a 409 carrying payloads is still shown as "refused", not as a success`);
   const pwned = await p.evaluate(() => window.__pwned);
   results.push(`${pwned === undefined && dialogs.length === 0 && errs.length === 0 ? 'PASS' : 'FAIL'}  no payload executed (window.__pwned=${pwned}, dialogs=${dialogs.length}, page errors=${errs.length})`);

@@ -680,10 +680,11 @@ export class Firewall {
    * and nothing changes. A refused decision (not found, wrong state, separation of duties, mismatch) is audited as
    * `approval.decision_refused` in its own transaction; that audit is best-effort and never masks the refusal itself.
    */
-  decideApproval(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string): Approval {
+  decideApproval(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string, condition?: () => void): Approval {
     const approver = this.guard(userId, orgId, 'approval:decide');
     try {
       return this.backend.tx(() => {
+        condition?.();                                                     // step-up (AdminAuth.stepUp): re-checked in the deciding transaction; throws to refuse
         if (expectedBindingHash !== undefined) {
           const cur = this.approvals.get(orgId, approvalId);
           if (!cur) throw new AifError('NOT_FOUND', 'approval');
@@ -699,7 +700,7 @@ export class Firewall {
       throw e;
     }
   }
-  private static readonly DECISION_REFUSALS = new Set(['NOT_FOUND', 'INVALID_STATE', 'SEPARATION_OF_DUTIES', 'APPROVAL_MISMATCH']);
+  private static readonly DECISION_REFUSALS = new Set(['NOT_FOUND', 'INVALID_STATE', 'SEPARATION_OF_DUTIES', 'APPROVAL_MISMATCH', 'STEP_UP_FAILED']);
   revokeApproval(userId: string, orgId: string, approvalId: string): boolean {
     this.guard(userId, orgId, 'approval:decide');
     return this.backend.tx(() => { const ok = this.approvals.revoke(orgId, approvalId); this.adminAudit(orgId, 'approval.revoked', { by: userId, approvalId, ok }); return ok; });
@@ -911,7 +912,7 @@ export class Firewall {
     const a = this.approvals.get(orgId, approvalId); if (!a) throw new AifError('NOT_FOUND', 'approval');
     return Firewall.approvalView(a);
   }
-  decideApprovalView(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string) { return Firewall.approvalView(this.decideApproval(userId, orgId, approvalId, decision, reason, expectedBindingHash)); }
+  decideApprovalView(userId: string, orgId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED', reason: string, expectedBindingHash?: string, condition?: () => void) { return Firewall.approvalView(this.decideApproval(userId, orgId, approvalId, decision, reason, expectedBindingHash, condition)); }
   getExecution(userId: string, orgId: string, executionId: string): ExecutionRecord {
     this.guard(userId, orgId, 'execution:read');
     const e = this.executions.get(executionId); if (!e || e.orgId !== orgId) throw new AifError('NOT_FOUND', 'execution');
