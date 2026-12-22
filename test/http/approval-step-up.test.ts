@@ -81,3 +81,13 @@ for (const backend of ['memory', 'sqlite'] as const) {
     } finally { await w.close(); }
   });
 }
+
+test('UI-1: a password typed into a free-text field is refused and recorded nowhere', async () => {
+  const w = await apiWorld(); try {
+    await w.login('approverA'); await w.login('adminA'); const id = await held(w);
+    for (const body of [{ decision: 'APPROVED', reason: PW.approverA, password: PW.approverA }, { decision: 'APPROVED', reason: `ok ${PW.approverA}`, password: PW.approverA }, { decision: 'APPROVED', reason: PW.approverA }]) { const r = await w.req('POST', `/v1/approvals/${id}/decision`, { token: w.tokens.approverA, body }); assert.ok([400, 403].includes(r.status), String(r.status)); assert.ok(!JSON.stringify(r.json).includes(PW.approverA)); }
+    const n = await w.req('POST', '/v1/policies', { token: w.tokens.adminA, unconfirmed: true, body: { rules: [], note: `x ${PW.adminA}`, confirmPassword: PW.adminA } } as any); assert.equal(n.status, 400);
+    assert.equal(w.fw.approvals.get('orgA', id)!.status, 'PENDING'); assert.ok(!w.fw.audit.exportJsonl('orgA').includes(PW.approverA) && !w.fw.audit.exportJsonl('orgA').includes(PW.adminA));
+    assert.equal((await w.req('POST', `/v1/approvals/${id}/decision`, { token: w.tokens.approverA, body: { decision: 'APPROVED', reason: 'checked', password: PW.approverA } })).status, 200);
+  } finally { await w.close(); }
+});

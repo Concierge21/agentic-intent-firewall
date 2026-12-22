@@ -194,6 +194,13 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   /* ---------- J. failures and uncertain outcomes (fixture) ---------- */
   const F = await open('fake-approver', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, FD); await toApprovals(F.p);
   const expect = { a0: 'unknown', b0: 'unknown', c0: 'unknown', d0: 'unknown', e0: 'not_submitted', f0: 'not_submitted' };
+  // UI-1: a late focus() or a poll that ends during the confirmation once moved a filled-in password into the Reason box (about 1 in 10)
+  let strayed = 0; for (let i = 0; i < 25; i++) {
+    const id = `apr_00000000000000${i % 2 ? 'a0' : 'b0'}`; if (await F.p.$('#afback')) await F.p.click('#afback'); await F.p.click(`[data-section="approvals"] [data-review="${id}"]`); await F.p.waitForSelector(`[data-approval="${id}"]`);
+    await F.p.click('[data-decide="APPROVED"]'); await F.p.fill('#afpassword', 'synthetic-password-1'); await F.p.check('#afreviewed'); await F.p.waitForTimeout(60);
+    if (!(await F.p.evaluate(() => document.querySelector('#afpassword').value.length === 20 && document.querySelector('#afreason').value === '' && !document.querySelector('#afconfirm').disabled))) strayed++; await F.p.click('#afcancel');
+  }
+  ok('a password filled in at once stays in the password box, never in the recorded reason', strayed === 0, `${strayed} of 25`);
   for (const [m, want] of Object.entries(expect)) {
     const id = `apr_00000000000000${m}`;
     if (await F.p.$('#afback')) await F.p.click('#afback');

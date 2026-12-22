@@ -109,7 +109,7 @@ export async function open(id: string) {
 export function close() { if (state.inFlight) return; reset(); emit(); }
 export function reset() { Object.assign(state, { id: null, record: undefined, recordError: undefined, audit: undefined, confirm: undefined, outcome: undefined, outcomeDecision: undefined, loading: false, inFlight: false }); }
 /** Background refresh of an open detail (never while confirming or in flight). */
-export async function poll() { if (state.id && !holding() && !state.loading) { await refreshRecord(); emit(); } }
+export async function poll() { if (state.id && !holding() && !state.loading) { await refreshRecord(); if (!holding()) emit(); } }
 
 export function startConfirm(decision: Decision) {
   if (state.inFlight || !state.record || blockedReason(state.record) !== null) return;

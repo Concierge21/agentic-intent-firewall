@@ -413,7 +413,7 @@ function confirmPanel(d: LiveData, r: NonNullable<typeof AF.state.record>, c: No
 export function wireApprovals() {
   document.querySelectorAll<HTMLButtonElement>('[data-review]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); void AF.open(b.dataset.review!); }));
   document.getElementById('afback')?.addEventListener('click', () => AF.close());
-  document.querySelectorAll<HTMLButtonElement>('[data-decide]').forEach((b) => b.addEventListener('click', () => { AF.startConfirm(b.dataset.decide as AF.Decision); requestAnimationFrame(() => document.getElementById('afreason')?.focus()); }));
+  document.querySelectorAll<HTMLButtonElement>('[data-decide]').forEach((b) => b.addEventListener('click', () => { AF.startConfirm(b.dataset.decide as AF.Decision); document.getElementById('afreason')?.focus(); }));   // at once: a late focus() could catch a password being typed or filled in
   document.getElementById('afcancel')?.addEventListener('click', () => AF.cancelConfirm());
   const rs = document.getElementById('afreason') as HTMLTextAreaElement | null; rs?.addEventListener('input', () => AF.setReason(rs.value));
   const pw = document.getElementById('afpassword') as HTMLInputElement | null; if (pw && AF.state.confirm) pw.value = AF.state.confirm.password;

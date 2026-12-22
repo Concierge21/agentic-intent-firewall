@@ -89,6 +89,11 @@ class HttpError extends Error { status: number; code: string; headers?: Record<s
 /* ------------------------------------------------------------------ schemas */
 const id = S.id;
 const CONFIRM: Schema = { t: 'string', min: 1, max: 1024 };
+/** UI-1: free text goes into the audit log for good, so a password that slipped into the wrong box is refused before anything is recorded. */
+function noPasswordIn(body: any, password: unknown): void {
+  if (typeof password !== 'string' || password.length < 6) return;
+  for (const k of ['reason', 'note', 'label']) if (typeof body?.[k] === 'string' && body[k].includes(password)) throw new AifError('INVALID', `the ${k} contains your password; nothing was recorded. Remove it and try again`);
+}
 const ONLY_CONFIRM: Schema = { t: 'object', props: { confirmPassword: CONFIRM } };
 const KINDS = ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] as const;
 const ROLES: readonly Role[] = ['SUPER_ADMIN', 'ORG_ADMIN', 'SECURITY_ENGINEER', 'SECURITY_ANALYST', 'APPROVER', 'AUDITOR'];
@@ -223,8 +228,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       // Batch 7.4: optional expectedBindingHash binds the decision to the reviewed record (409 APPROVAL_MISMATCH otherwise)
       body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ }, password: { t: 'string', min: 1, max: 1024 } } },
       // C11: APPROVED also needs the caller's password (403 STEP_UP_REQUIRED / STEP_UP_FAILED); REJECTED only tightens and does not
-      handler: async (c) => ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
-        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }) : undefined)) },
+      handler: async (c) => (noPasswordIn(c.body, c.body.password), ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
+        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }) : undefined))) },
     { method: 'POST', path: '/v1/approvals/:approvalId/revoke', access: A('approval:decide'), params: { approvalId: RE.approval },
       handler: (c) => {
         fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId);            // B4-F5: another tenant's or a non-existent id is 404 (NOT_FOUND), like every other route
@@ -450,6 +455,7 @@ export function createApi(o: ApiOptions) {
       // ---- 4. confirmation of an authority-widening action, then the engine
       const needs = def.stepUp !== undefined && (def.stepUp === true || def.stepUp(ctx));
       const given = ctx.body?.confirmPassword; if (ctx.body && 'confirmPassword' in ctx.body) delete ctx.body.confirmPassword;   // never reaches a handler
+      noPasswordIn(ctx.body, given);
       if (needs) ctx.confirmed = await Firewall.withCorrelation(correlationId, () => auth.stepUp(ctx.admin!, given, ip, { event: 'admin.action_refused', data: { action: route, ...ctx.params } }));
       const reply = await Firewall.withCorrelation(correlationId, () => {
         if (!ctx.confirmed) return def.handler(ctx);

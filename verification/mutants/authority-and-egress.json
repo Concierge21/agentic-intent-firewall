@@ -239,6 +239,24 @@
    "tests": [
     "test/http/agent-lease.test.ts"
    ]
+  },
+  {
+   "id": "UI1-decision",
+   "file": "src/http/server.ts",
+   "old": "(noPasswordIn(c.body, c.body.password), ok(",
+   "new": "(ok(",
+   "tests": [
+    "test/http/approval-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "UI1-pipeline",
+   "file": "src/http/server.ts",
+   "old": "      noPasswordIn(ctx.body, given);\n",
+   "new": "",
+   "tests": [
+    "test/http/approval-step-up.test.ts"
+   ]
   }
  ]
 }
