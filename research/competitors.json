@@ -1,0 +1,138 @@
+{
+ "asOf": "2026-12-22",
+ "warning": "Secondary sources, several written by competitors. Verify with the vendor before any public comparison. No product was tested by AIF.",
+ "competitors": [
+  {
+   "name": "Microsoft Agent Governance Toolkit",
+   "scope": "Runtime policy toolkit for agents",
+   "license": "Open source, MIT",
+   "enforcement": "In the application, before each tool call",
+   "authorization": "YAML, OPA Rego, Cedar; vendor claims <0.1 ms p99 for the policy engine",
+   "gapsOrUnknown": "Not confirmed: approvals, uncertain outcomes",
+   "pricing": "Free",
+   "source": "https://opensource.microsoft.com/blog/2026/04/02/introducing-the-agent-governance-toolkit-open-source-runtime-security-for-ai-agents/",
+   "sourceType": "vendor post"
+  },
+  {
+   "name": "Microsoft Agent 365",
+   "scope": "Registry and governance for agents",
+   "license": "Proprietary",
+   "enforcement": "Entra, Purview and Defender",
+   "authorization": "Entra identities",
+   "gapsOrUnknown": "Coverage of non-Microsoft agents needs checking",
+   "pricing": "$15 per user per month",
+   "source": "https://arcjet.com/compare/ai-agent-security-platforms",
+   "sourceType": "competitor page"
+  },
+  {
+   "name": "Zenity (F5 announced the purchase on 3 Dec 2026, about $700M)",
+   "scope": "Agent inventory, posture, runtime governance",
+   "license": "Proprietary",
+   "enforcement": "Hooks and an MCP gateway",
+   "authorization": "not stated",
+   "gapsOrUnknown": "Which actions are blocked and which only detected needs checking",
+   "pricing": "Quoted",
+   "source": "https://alicelabs.ai/en/insights/best-ai-security-platforms-2026",
+   "sourceType": "third-party list"
+  },
+  {
+   "name": "Palo Alto Prisma AIRS (bought Protect AI, Portkey, Koi)",
+   "scope": "AI gateway, posture, red teaming, runtime",
+   "license": "Proprietary",
+   "enforcement": "Gateway, network or code",
+   "authorization": "Agent identity offered",
+   "gapsOrUnknown": "not stated",
+   "pricing": "Quoted",
+   "source": "https://arcjet.com/compare/ai-agent-security-platforms",
+   "sourceType": "competitor page"
+  },
+  {
+   "name": "Check Point AI Security (bought Lakera)",
+   "scope": "Guardrail API, red teaming",
+   "license": "Proprietary",
+   "enforcement": "API call that the application waits for",
+   "authorization": "not stated",
+   "gapsOrUnknown": "Agent discovery in early access",
+   "pricing": "Quoted",
+   "source": "https://arcjet.com/compare/ai-agent-security-platforms",
+   "sourceType": "competitor page"
+  },
+  {
+   "name": "SentinelOne Prompt Security",
+   "scope": "Employee AI use, MCP gateway",
+   "license": "Proprietary",
+   "enforcement": "Endpoint, browser, MCP gateway",
+   "authorization": "not stated",
+   "gapsOrUnknown": "not stated",
+   "pricing": "Quoted",
+   "source": "https://alicelabs.ai/en/insights/best-ai-security-platforms-2026",
+   "sourceType": "third-party list"
+  },
+  {
+   "name": "Arcjet",
+   "scope": "Checks inside code and coding-agent hooks",
+   "license": "Proprietary, SDKs",
+   "enforcement": "In process, before the tool runs",
+   "authorization": "Leaves authorization to the customer",
+   "gapsOrUnknown": "Does not cover tools that bypass its checks",
+   "pricing": "Not public",
+   "source": "https://arcjet.com/compare/ai-agent-security-platforms",
+   "sourceType": "own page"
+  },
+  {
+   "name": "ActionProxy",
+   "scope": "Approval gateway for tool calls",
+   "license": "Open source, Apache-2.0",
+   "enforcement": "Gateway adapter",
+   "authorization": "Exact, expiring, single-use grants; separation of duties",
+   "gapsOrUnknown": "v0.1 preview; no dedicated mechanism for uncertain outcomes; chain not externally anchored",
+   "pricing": "Free",
+   "source": "https://github.com/ActionProxy/actionproxy",
+   "sourceType": "project page"
+  },
+  {
+   "name": "agent-custody",
+   "scope": "Policy gateway with signed receipts",
+   "license": "Open source, Apache-2.0",
+   "enforcement": "Gateway and Claude Code hook",
+   "authorization": "Cedar or Rego",
+   "gapsOrUnknown": "not reviewed",
+   "pricing": "Free; team plan $50 per month",
+   "source": "https://www.everydev.ai/tools/agent-custody",
+   "sourceType": "directory"
+  },
+  {
+   "name": "Permit.io MCP Gateway",
+   "scope": "Authorization plus MCP gateway",
+   "license": "Partly open source",
+   "enforcement": "Gateway",
+   "authorization": "Agent AND person must both be allowed",
+   "gapsOrUnknown": "Approvals on Enterprise plans",
+   "pricing": "Free to 1,000 users; Pro from $25 per month",
+   "source": "https://workos.com/blog/best-authorization-platforms-ai-agent-permissions-2026",
+   "sourceType": "competitor page"
+  },
+  {
+   "name": "Oso for Agents",
+   "scope": "Authorization and agent monitoring",
+   "license": "Proprietary",
+   "enforcement": "Hosted decision service",
+   "authorization": "Polar policies",
+   "gapsOrUnknown": "Approvals not documented",
+   "pricing": "$0 to 3 users; $15 per user per month",
+   "source": "https://workos.com/blog/best-authorization-platforms-ai-agent-permissions-2026",
+   "sourceType": "competitor page"
+  },
+  {
+   "name": "Cerbos",
+   "scope": "Policy decision point",
+   "license": "Engine open source, hub not",
+   "enforcement": "Self-run service",
+   "authorization": "Policy as code",
+   "gapsOrUnknown": "Approvals not documented",
+   "pricing": "Hub from $25 per month",
+   "source": "https://workos.com/blog/best-authorization-platforms-ai-agent-permissions-2026",
+   "sourceType": "competitor page"
+  }
+ ]
+}

@@ -1,0 +1,292 @@
+{
+ "collected": "2026-12-22",
+ "collectedBy": "web research by the implementing assistant; not customer evidence",
+ "items": [
+  {
+   "id": "opp-dlp-timestamps",
+   "title": "Stop reading timestamps as card numbers",
+   "problem": "About one in ten 13-digit millisecond timestamps in a write is held as a credit card; ordinary traffic would wait for approval",
+   "kind": "product",
+   "scores": {
+    "security": 2,
+    "acceptance": 4,
+    "demand": 0,
+    "commercial": 4,
+    "compatibility": 5,
+    "complexity": 1,
+    "maintenance": 1,
+    "risk": 2
+   },
+   "sources": [
+    {
+     "ref": "src/dlp.ts line 29; measured 200 of 2,000 consecutive timestamps",
+     "type": "internal"
+    },
+    {
+     "ref": "evidence/dlp-timestamp-measurement.log",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-mcp-stateless",
+   "title": "Support the MCP 2026-07-28 stateless protocol",
+   "problem": "The MCP gateway binds one AIF session to one connection; the current protocol removed connections-level sessions, so newer clients will not fit",
+   "kind": "integration",
+   "scores": {
+    "security": 2,
+    "acceptance": 5,
+    "demand": 1,
+    "commercial": 4,
+    "compatibility": 5,
+    "complexity": 3,
+    "maintenance": 2,
+    "risk": 2
+   },
+   "sources": [
+    {
+     "url": "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+     "type": "primary"
+    },
+    {
+     "ref": "src/mcp/gateway.ts; SDK pinned at 1.32.2",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-single-writer",
+   "title": "Single-writer process for the durable store",
+   "problem": "Four processes on one database miss the 50 ms limit (73-105 ms at p99): criterion 13 fails",
+   "kind": "product",
+   "scores": {
+    "security": 1,
+    "acceptance": 5,
+    "demand": 0,
+    "commercial": 3,
+    "compatibility": 3,
+    "complexity": 4,
+    "maintenance": 3,
+    "risk": 3
+   },
+   "sources": [
+    {
+     "ref": "completion/AIF_PERFORMANCE_REPORT.md",
+     "type": "internal"
+    },
+    {
+     "ref": "evidence of Session 3, latency-after-run1 and run2",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-framework-hooks",
+   "title": "Adapters for agents that do not go through MCP",
+   "problem": "A gateway sees only traffic routed through it; built-in shell and file tools and direct API calls bypass it",
+   "kind": "integration",
+   "scores": {
+    "security": 4,
+    "acceptance": 5,
+    "demand": 1,
+    "commercial": 4,
+    "compatibility": 3,
+    "complexity": 4,
+    "maintenance": 4,
+    "risk": 3
+   },
+   "sources": [
+    {
+     "url": "https://arcjet.com/compare/ai-agent-security-platforms",
+     "type": "vendor"
+    },
+    {
+     "ref": "criterion 14 FAIL",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-delegation",
+   "title": "Attenuated delegation between agents",
+   "problem": "AIF refuses all delegation; multi-agent products need a child that can never hold more than its parent, with one revocation",
+   "kind": "security",
+   "scores": {
+    "security": 4,
+    "acceptance": 3,
+    "demand": 1,
+    "commercial": 4,
+    "compatibility": 3,
+    "complexity": 4,
+    "maintenance": 3,
+    "risk": 4
+   },
+   "sources": [
+    {
+     "url": "https://www.biometricupdate.com/202611/nist-sets-10-principles-for-ai-agent-identity-and-authorization",
+     "type": "press"
+    },
+    {
+     "url": "https://workos.com/blog/best-authorization-platforms-ai-agent-permissions-2026",
+     "type": "vendor"
+    },
+    {
+     "ref": "test/session3/criteria-negative C5",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-key-custody",
+   "title": "Keys outside the AIF host",
+   "problem": "One host holds the token, audit and checkpoint keys; whoever owns it can rewrite history",
+   "kind": "security",
+   "scores": {
+    "security": 5,
+    "acceptance": 5,
+    "demand": 0,
+    "commercial": 3,
+    "compatibility": 3,
+    "complexity": 4,
+    "maintenance": 3,
+    "risk": 3
+   },
+   "sources": [
+    {
+     "ref": "completion/AIF_THREAT_MODEL_AND_RESIDUAL_RISKS.md, EB-8",
+     "type": "internal"
+    },
+    {
+     "ref": "completion/aif_blocker_register.json",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-uncertain-execution",
+   "title": "Lead with uncertain-outcome handling",
+   "problem": "Approval plus signed audit is common and free; few products describe what happens when a payment times out after it was sent",
+   "kind": "commercial",
+   "scores": {
+    "security": 2,
+    "acceptance": 2,
+    "demand": 1,
+    "commercial": 5,
+    "compatibility": 5,
+    "complexity": 1,
+    "maintenance": 1,
+    "risk": 1
+   },
+   "sources": [
+    {
+     "url": "https://github.com/ActionProxy/actionproxy",
+     "type": "primary"
+    },
+    {
+     "ref": "src/eij.ts and test/completion/provider-boundary.test.ts",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-design-partners",
+   "title": "Three to five design partners before more features",
+   "problem": "No customer evidence exists for any feature or price",
+   "kind": "commercial",
+   "scores": {
+    "security": 1,
+    "acceptance": 1,
+    "demand": 1,
+    "commercial": 5,
+    "compatibility": 3,
+    "complexity": 1,
+    "maintenance": 1,
+    "risk": 1
+   },
+   "sources": [
+    {
+     "ref": "no customer interview is recorded in this repository",
+     "type": "internal"
+    },
+    {
+     "ref": "docs/platform/COMMERCIAL.md",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-short-leases",
+   "title": "Short-lived agent credentials",
+   "problem": "Agent keys live 90 days; criterion 6 stays partial",
+   "kind": "security",
+   "scores": {
+    "security": 4,
+    "acceptance": 5,
+    "demand": 0,
+    "commercial": 2,
+    "compatibility": 4,
+    "complexity": 2,
+    "maintenance": 1,
+    "risk": 2
+   },
+   "sources": [
+    {
+     "ref": "completion/AIF_15_CRITERIA_ACCEPTANCE_REGISTER.md, criterion 6",
+     "type": "internal"
+    },
+    {
+     "url": "https://www.biometricupdate.com/202611/nist-sets-10-principles-for-ai-agent-identity-and-authorization",
+     "type": "press"
+    }
+   ]
+  },
+  {
+   "id": "opp-marketplace",
+   "title": "Integration marketplace",
+   "problem": "Would need many third-party integrations and a review process AIF does not have",
+   "kind": "reject",
+   "scores": {
+    "security": 0,
+    "acceptance": 0,
+    "demand": 0,
+    "commercial": 1,
+    "compatibility": 2,
+    "complexity": 5,
+    "maintenance": 5,
+    "risk": 4
+   },
+   "sources": [
+    {
+     "ref": "three reference integrations do not exist yet",
+     "type": "internal"
+    }
+   ]
+  },
+  {
+   "id": "opp-model-guardrail",
+   "title": "Own prompt-injection model",
+   "problem": "Several large vendors sell this; AIF contains injection by taint without a model",
+   "kind": "reject",
+   "scores": {
+    "security": 1,
+    "acceptance": 0,
+    "demand": 0,
+    "commercial": 1,
+    "compatibility": 2,
+    "complexity": 5,
+    "maintenance": 5,
+    "risk": 3
+   },
+   "sources": [
+    {
+     "url": "https://alicelabs.ai/en/insights/best-ai-security-platforms-2026",
+     "type": "vendor"
+    },
+    {
+     "ref": "src/injection.ts",
+     "type": "internal"
+    }
+   ]
+  }
+ ]
+}
