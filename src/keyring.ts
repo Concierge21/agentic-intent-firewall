@@ -3,7 +3,7 @@
  * revocation, expiry, overlap windows and crash-safe recovery.
  *
  * Purposes (never interchangeable): 'token' (execution authorization), 'audit' (audit-chain entry signatures),
- * 'checkpoint' (audit checkpoints). Each signature binds a domain string, the purpose, the algorithm and the key id, so
+ * 'checkpoint' (audit checkpoints), 'approval' (human decisions). Each signature binds a domain string, the purpose, the algorithm and the key id, so
  * a MAC made for one purpose can never verify for another, and the algorithm is fixed by the key entry, never by the input.
  *
  * Custody: the keyring lives in its own directory (keyring.json, mode 0600, plus an append-only, hash-chained
@@ -22,11 +22,13 @@ import { AifError } from './types.ts';
 import { canonical } from './crypto.ts';
 import { modeTooOpen } from './platform.ts';
 
-export type KeyPurpose = 'token' | 'audit' | 'checkpoint';
-export const PURPOSES: readonly KeyPurpose[] = ['token', 'audit', 'checkpoint'];
+export type KeyPurpose = 'token' | 'audit' | 'checkpoint' | 'approval';
+export const PURPOSES: readonly KeyPurpose[] = ['token', 'audit', 'checkpoint', 'approval'];
+/** Keyrings made before this purpose existed stay valid; addPurpose() adds the missing key. */
+const OPTIONAL: readonly KeyPurpose[] = ['approval'];
 export type KeyStatus = 'pending' | 'active' | 'retired' | 'revoked';
 export const ALG = 'HS256';
-const DOMAIN: Record<KeyPurpose, string> = { token: 'aif-token|v2', audit: 'aif-audit|v2', checkpoint: 'aif-audit-checkpoint|v2' };
+const DOMAIN: Record<KeyPurpose, string> = { token: 'aif-token|v2', audit: 'aif-audit|v2', checkpoint: 'aif-audit-checkpoint|v2', approval: 'aif-approval|v2' };
 
 export interface KeyEntry {
   kid: string; purpose: KeyPurpose; alg: typeof ALG; ver: number; created: number;
@@ -65,6 +67,7 @@ export function checkKeyring(f: KeyringFile, _now: number): void {
   }
   for (const p of PURPOSES) {
     const act = f.keys.filter((k) => k.purpose === p && k.status === 'active');
+    if (OPTIONAL.includes(p) && !f.keys.some((k) => k.purpose === p)) continue;
     if (act.length !== 1) inconsistent(`purpose ${p} has ${act.length} active keys (exactly 1 required)`);
   }
 }
@@ -197,6 +200,14 @@ export class Keyring {
   }
 
   /* ------------------------------------------------------------ operations (operator CLI, filesystem custody) */
+  has(purpose: KeyPurpose): boolean { this.refresh(); return this.f.keys.some((k) => k.purpose === purpose); }
+  /** Adds the first key of a purpose to a keyring that was made before that purpose existed. */
+  addPurpose(purpose: KeyPurpose): KeyEntry {
+    this.mustBeFile(); this.refresh(true); if (!OPTIONAL.includes(purpose)) throw new AifError('VALIDATION', 'this purpose cannot be added');
+    if (this.f.keys.some((k) => k.purpose === purpose)) throw new AifError('CONFLICT', `the keyring already has a ${purpose} key`);
+    const k = this.newKey(purpose, 1, this.now(), 'active'); this.event({ op: 'created', kid: k.kid, purpose, fp: fingerprint(k.material) });
+    this.f.keys.push(k); checkKeyring(this.f, this.now()); this.persist(); return { ...k, material: '[REDACTED]' };
+  }
   /**
    * Two-phase rotation. Phase 1 durably records a journal and the new key as 'pending'; phase 2 atomically activates it and
    * retires the old key (it stops signing now; token keys keep verifying for the overlap window; audit and checkpoint keys
@@ -311,6 +322,13 @@ export class Keyring {
     return `k2:${k.kid}:${mac(k.material, `${DOMAIN.audit}|${ALG}|${k.kid}|${hash}`)}`;
   }
   verifyAudit(hash: string, sig: string, ts: number): VerifyResult { return this.verifyHistoric('audit', hash, sig, ts); }
+  /** A human decision. Verified when it is USED, so a revoked key authorizes nothing, whenever it signed (unlike history). */
+  signApproval(data: string): string { const k = this.signingKey('approval'); return `k2:${k.kid}:${mac(k.material, `${DOMAIN.approval}|${ALG}|${k.kid}|${data}`)}`; }
+  verifyApproval(data: string, sig: string): boolean {
+    if (typeof sig !== 'string' || !sig.startsWith('k2:')) return false;                 // never the old single-key format once this key exists
+    this.refresh(); const [, kid, hex] = sig.split(':'); const k = this.f.keys.find((x) => x.kid === kid);
+    return !!k && k.purpose === 'approval' && (k.status === 'active' || k.status === 'retired') && !!hex && eq(hex, mac(k.material, `${DOMAIN.approval}|${k.alg}|${k.kid}|${data}`));
+  }
   signCheckpoint(canonicalBody: string): { kid: string; sig: string } {
     if (this.legacyOnly) return { kid: 'legacy', sig: createHmac('sha256', Buffer.from(this.f.legacy!, 'base64url')).update('aif-audit-checkpoint:' + canonicalBody).digest('hex') };
     const k = this.signingKey('checkpoint');

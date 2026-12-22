@@ -13,7 +13,7 @@ export const REQUIRED_FIELDS = ['title', 'problem', 'value', 'outcome', 'risk', 
 export interface ChangeRequest extends Record<(typeof REQUIRED_FIELDS)[number], string> { id: string; version: number; evidence: string[]; declaredClass: RiskClass; baseCommit: string; patch: string }
 
 /** Never changeable through this pipeline, whoever asks: acceptance criteria, historical evidence, and the agents' own permissions. */
-const PROTECTED: RegExp[] = [/^completion\//, /^BATCH\d/, /^HANDOFF/, /^test\/fixtures\//, /^src\/ops\/matrix\.ts$/, /^src\/ops\/changes\.ts$/, /^docs\/platform\/criteria-lock\.json$/];
+const PROTECTED: RegExp[] = [/^completion\//, /^ACCEPTANCE_CRITERIA\.md$/, /^CLAUDE\.md$/, /^BATCH\d/, /^HANDOFF/, /^test\/fixtures\//, /^src\/ops\/matrix\.ts$/, /^src\/ops\/changes\.ts$/, /^docs\/platform\/criteria-lock\.json$/];
 const HIGH: RegExp[] = [/^src\/(gateway|crypto|keys|keyring|eij|executions|approvals|audit|registry|policy|intent|containment|dlp|injection|normalize|egress|backend|ports|types)\.ts$/, /^src\/(sqlite|auth|witness|ops|provider|http|mcp|owner|host)\//, /^sandbox\//];
 const LOW_NEW: RegExp[] = [/^docs\//, /^test\/.+\.test\.ts$/, /^research\//];
 

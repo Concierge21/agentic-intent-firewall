@@ -61,7 +61,7 @@ test('a new version starts from zero, only its author may revise it, and an old 
 test('protected paths and hostile patches are refused at the door', () => {
   const m = miniRepo(); const base = m.base; const deny = (patch: string, code: any = { name: 'AifError' }) => assert.throws(() => validateChange(chg(base, patch)), code);
   deny(m.patch({ 'completion/criteria.md': 'weaker\n' }), { code: 'PROTECTED_PATH' }); const one = m.patch({ 'docs/a.md': 'x\n' });
-  for (const p of ['src/ops/matrix.ts', 'src/ops/changes.ts', 'BATCH5_REPORT.md', 'docs/platform/criteria-lock.json']) deny(one.replaceAll('docs/a.md', p), { code: 'PROTECTED_PATH' });
+  for (const p of ['src/ops/matrix.ts', 'src/ops/changes.ts', 'BATCH5_REPORT.md', 'docs/platform/criteria-lock.json', 'ACCEPTANCE_CRITERIA.md', 'CLAUDE.md']) deny(one.replaceAll('docs/a.md', p), { code: 'PROTECTED_PATH' });
   deny(one.replaceAll('docs/a.md', '../outside.md')); deny(one.replaceAll('docs/a.md', '.git/config')); deny(one.replace('+++ b/docs/a.md', '+++ b/src/gateway.ts')); deny('nothing'); deny('diff --git a/x b/y\nrename from x\nrename to y\n');
   assert.throws(() => validateChange({ ...chg(base, one), rollbackPlan: '' }), /rollbackPlan/); assert.throws(() => validateChange({ ...chg(base, one), evidence: [] }), /evidence/); assert.throws(() => validateChange({ ...chg(base, one), approved: true }), /unknown field/);
 });

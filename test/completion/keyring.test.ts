@@ -28,9 +28,9 @@ const auth = (w: any, s: any, key: string, amount = 5) => w.fw.authorize({ apiKe
 test('init: one active key per purpose, distinct material, 0600 files, events carry fingerprints and never material', () => {
   const { dir, kr } = setup();
   const d = kr.describe();
-  assert.deepEqual(d.map((k) => k.purpose).sort(), ['audit', 'checkpoint', 'token']);
+  assert.deepEqual(d.map((k) => k.purpose).sort(), ['approval', 'audit', 'checkpoint', 'token']);
   assert.ok(d.every((k) => k.status === 'active' && k.alg === 'HS256' && /^[a-z]+-v1-[0-9a-f]{8}$/.test(k.kid)));
-  const f = file(dir); assert.equal(new Set(f.keys.map((k: any) => k.material)).size, 3);
+  const f = file(dir); assert.equal(new Set(f.keys.map((k: any) => k.material)).size, 4);
   assert.equal(statSync(join(dir, 'keyring.json')).mode & 0o777, 0o600);
   assert.equal(statSync(join(dir, 'keyring-events.log')).mode & 0o777, 0o600);
   const ev = readFileSync(join(dir, 'keyring-events.log'), 'utf8');
@@ -231,4 +231,16 @@ test('no key material appears in audit entries or outcomes', async () => {
   const mats = file(w.dir).keys.map((k: any) => k.material);
   const blob = JSON.stringify(w.fw.audit.query('orgA')) + JSON.stringify(w.fw.audit.query('_unauthenticated'));
   for (const m of mats) assert.ok(!blob.includes(m));
+});
+
+for (const backend of ['memory', 'sqlite'] as const) test(`[${backend}] approvals have their own key: rotation keeps open decisions, a compromised key voids them, and the single root key signs none`, async () => {
+  const held = async (w: any, k: string) => { const s = w.session(); const p = await auth(w, s, k, 900); assert.equal(p.status, 'PENDING_APPROVAL', JSON.stringify(p.findings)); w.fw.decideApproval(w.A.approver, 'orgA', p.approvalId, 'APPROVED', 'checked it'); return { s, id: p.approvalId }; };
+  const use = (w: any, h: any, k: string) => w.fw.authorize({ apiKey: w.apiKey, sessionId: h.s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 900 }, idempotencyKey: k, requestId: `rq-${k}`, approvalId: h.id });
+  const w = setup({ backend }); const kid = w.kr.active('approval').kid; const a = await held(w, 'apkey-1'); assert.ok(w.fw.approvals.get('orgA', a.id)!.sig!.startsWith(`k2:${kid}:`)); w.kr.rotate('approval'); assert.notEqual(w.kr.active('approval').kid, kid); assert.equal((await use(w, a, 'apkey-1')).status, 'AUTHORIZED', 'decided under the old key');
+  const w2 = setup({ backend }); const b = await held(w2, 'apkey-2'); w2.kr.compromise('approval', 'test'); const r = await use(w2, b, 'apkey-2'); assert.equal(r.status, 'PENDING_APPROVAL', 'a human must decide again'); assert.notEqual(r.approvalId, b.id); assert.equal(r.execToken, undefined); assert.ok(r.findings.some((f: any) => f.code === 'APPROVAL_SIGNATURE')); if (w2.fw.registry.agents.get(w2.agentId)!.status !== 'active') w2.fw.reinstateAgent(w2.A.admin, 'orgA', w2.agentId); const c = await held(w2, 'apkey-3'); const again = await use(w2, c, 'apkey-3'); assert.equal(again.status, 'AUTHORIZED', JSON.stringify(again.findings));
+});
+test('approvals: another purpose, the old format and a changed decision never verify; an older keyring still loads and can be given the key', async () => {
+  const { kr, dir } = setup(); const d = 'decision'; const good = kr.signApproval(d); assert.equal(kr.verifyApproval(d, good), true);
+  for (const bad of [kr.signAudit(d), good.replace(/^k2:[^:]+/, 'k2:' + kr.active('audit').kid), createHmac('sha256', SECRET).update(d).digest('hex'), good.slice(0, -1), good + '0', 'k2:', '', undefined as any]) assert.equal(kr.verifyApproval(d, bad), false, String(bad)); assert.equal(kr.verifyApproval(d + 'x', good), false);
+  const f = file(dir); f.keys = f.keys.filter((k: any) => k.purpose !== 'approval'); save(dir, f); const old = Keyring.load(dir, { now: () => T0 }); assert.equal(old.has('approval'), false); assert.throws(() => old.rotate('approval'), /no active approval key/); old.addPurpose('approval'); assert.equal(old.has('approval'), true); assert.throws(() => old.addPurpose('approval'), { code: 'CONFLICT' }); assert.throws(() => old.addPurpose('token'), { code: 'VALIDATION' }); assert.equal(Keyring.load(dir, { now: () => T0 }).has('approval'), true, 'saved');
 });

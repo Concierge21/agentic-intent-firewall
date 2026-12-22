@@ -2,8 +2,9 @@
  * Completion C1 (criteria 1, 7, 8): text normalization and bounded decoding used by injection detection, outbound DLP
  * and response redaction. Written fresh for the completion line (the STOP-1 `src/normalize.ts` was not reused).
  *
- * Every function here is pure and bounded: at most MAX_VARIANTS extra views, each decoded segment at most MAX_SEGMENT
- * characters, decoding depth 2. Anything larger is not decoded; the caller treats "could not inspect" conservatively.
+ * Every function here is pure and bounded (MAX_INPUT characters, MAX_VARIANTS decoded pieces, MAX_DEPTH layers, MAX_WORK characters
+ * in all). Finding DLP-1: reaching a limit is REPORTED (`complete: false`) and the caller must then be strict. The earlier version
+ * stopped silently after 8 pieces, so eight harmless encoded words hid whatever came next.
  *
  * Limitation (documented, not hidden): this widens detection; it does not make pattern detection complete. Taint and
  * deterministic policy remain the authorization boundary.
@@ -22,9 +23,10 @@ const CONFUSABLES: Record<string, string> = {
 };
 const CONF_RE = new RegExp('[' + Object.keys(CONFUSABLES).join('') + ']', 'g');
 
-export const MAX_INPUT = 100_000;
-export const MAX_VARIANTS = 8;
-export const MAX_SEGMENT = 20_000;
+export const MAX_INPUT = 1_000_000;
+export const MAX_VARIANTS = 2_000;
+export const MAX_DEPTH = 5;
+const MAX_WORK = 4_000_000;
 
 /** NFKC, remove invisible/bidi controls, fold confusables, strip combining marks. Case is preserved. */
 export function normalizeText(s: string): string {
@@ -41,48 +43,58 @@ export function despace(s: string): string {
 function printableRatio(s: string): number {
   if (!s.length) return 0;
   let ok = 0;
-  for (const ch of s) { const c = ch.codePointAt(0)!; if (c === 9 || c === 10 || c === 13 || (c >= 32 && c !== 127 && !(c >= 0x80 && c < 0xa0))) ok++; }
+  for (const ch of s) { const c = ch.codePointAt(0)!; if (c === 9 || c === 10 || c === 13 || (c >= 32 && c !== 127 && c !== 0xfffd && !(c >= 0x80 && c < 0xa0))) ok++; }
   return ok / [...s].length;
 }
+/** Mostly readable text. One invalid byte must not hide the rest, so damaged characters lower the ratio instead of rejecting everything. */
 function utf8(buf: Buffer): string | undefined {
   const t = buf.toString('utf8');
-  return !t.includes('�') && printableRatio(t) >= 0.9 ? t : undefined;
+  return printableRatio(t) >= 0.7 ? t : undefined;
 }
-
-/** Decodes base64 / base64url / hex / percent / \\u and \\x escape runs found inside `s`. Returns decoded strings only. */
-export function decodeSegments(s: string): string[] {
-  const out: string[] = [];
-  const push = (t: string | undefined) => { if (t && t.length >= 4 && out.length < MAX_VARIANTS && !out.includes(t)) out.push(t.slice(0, MAX_SEGMENT)); };
-  const src = s.slice(0, MAX_INPUT);
-  for (const m of src.matchAll(/[A-Za-z0-9+/_-]{12,}={0,2}/g)) {
-    if (out.length >= MAX_VARIANTS) break;
-    const tok = m[0];
-    if (/^[0-9a-fA-F]+$/.test(tok) && tok.length % 2 === 0) { push(utf8(Buffer.from(tok, 'hex'))); continue; }
-    if (tok.length % 4 === 1) continue;
-    const std = tok.replace(/-/g, '+').replace(/_/g, '/');
-    try { push(utf8(Buffer.from(std, 'base64'))); } catch { /* not base64 */ }
-  }
-  if (/%[0-9a-fA-F]{2}/.test(src)) { try { push(decodeURIComponent(src.replace(/\+/g, ' '))); } catch { /* malformed */ } }
-  if (/\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}/.test(src))
-    push(src.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
-  if (/&#x?[0-9a-fA-F]+;/.test(src))
-    push(src.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))));
+/** Every readable alignment: stray characters in front shift the real text, and the wrong alignment can look readable too. */
+function base64(tok: string): string[] {
+  const std = tok.replace(/-/g, '+').replace(/_/g, '/'); const out: string[] = [];
+  for (let o = 0; o < 4 && std.length - o >= 8; o++) { const t = utf8(Buffer.from(std.slice(o), 'base64')); if (t !== undefined) out.push(t); }
   return out;
 }
 
-/**
- * All views of `s` an inspector should look at: the original, the normalized form, the de-obfuscated form, and the
- * normalized forms of decoded segments (depth 2). `encoded` marks views that came from decoding.
- */
-export function textViews(s: string): Array<{ text: string; encoded: boolean }> {
-  const views: Array<{ text: string; encoded: boolean }> = [];
-  const add = (t: string, encoded: boolean) => { if (!views.some((v) => v.text === t)) views.push({ text: t, encoded }); };
-  add(s.slice(0, MAX_INPUT), false);
-  const n = normalizeText(s); add(n, false); add(despace(n), false);
-  for (const d1 of decodeSegments(s)) {
-    const n1 = normalizeText(d1); add(n1, true); add(despace(n1), true);
-    for (const d2 of decodeSegments(d1)) { if (views.length > 3 * MAX_VARIANTS) break; add(normalizeText(d2), true); }
-    if (views.length > 3 * MAX_VARIANTS) break;
+/** Decodes base64 / base64url / hex / percent / \\u and \\x escape / HTML entity runs found inside `s`. Returns every decoded string. */
+export function decodeSegments(s: string): string[] {
+  const out = new Set<string>(); const push = (t: string | undefined) => { if (t && t.length >= 4 && t !== s) out.add(t); };
+  for (const m of s.matchAll(/[A-Za-z0-9+/_-]{12,}={0,2}/g)) {
+    const tok = m[0];
+    if (/^[0-9a-fA-F]+$/.test(tok) && tok.length % 2 === 0) { const h = utf8(Buffer.from(tok, 'hex')); if (h !== undefined) { push(h); continue; } }
+    base64(tok).forEach(push);
   }
-  return views;
+  // line-wrapped base64 (mail attachments, PEM bodies), and text that is one encoded value with blanks in it
+  for (const m of s.matchAll(/(?<![A-Za-z0-9+/_-])(?:[A-Za-z0-9+/_-]{16,}\s{1,4}){1,}[A-Za-z0-9+/_-]+={0,2}/g)) base64(m[0].replace(/\s/g, '')).forEach(push);
+  if (/\s/.test(s) && /^[A-Za-z0-9+/_\-\s]{12,}={0,2}\s*$/.test(s)) base64(s.replace(/\s/g, '')).forEach(push);
+  if (/%[0-9a-fA-F]{2}/.test(s)) push(s.replace(/\+/g, ' ').replace(/(?:%[0-9a-fA-F]{2})+/g, (x) => Buffer.from(x.replace(/%/g, ''), 'hex').toString('utf8')));   // run by run: a stray '%' elsewhere changes nothing
+  if (/\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}/.test(s))
+    push(s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
+  if (/&#x?[0-9a-fA-F]+;/.test(s)) { const cp = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' '); push(s.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => cp(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => cp(Number(d)))); }
+  return [...out];
 }
+
+export interface TextInspection { views: Array<{ text: string; encoded: boolean }>; /** false: a limit was reached, so "nothing found" means nothing. The caller must be strict. */ complete: boolean }
+/**
+ * All views of `s` an inspector should look at: the original, the normalized form, the de-obfuscated form, and the same for
+ * everything decoded from it, up to MAX_DEPTH layers. `encoded` marks views that came from decoding.
+ */
+export function inspectText(s: string): TextInspection {
+  const views: TextInspection['views'] = []; const seen = new Set<string>(); let complete = s.length <= MAX_INPUT;
+  const add = (t: string, encoded: boolean) => { if (!seen.has(t)) { seen.add(t); views.push({ text: t, encoded }); } };
+  const src = s.slice(0, MAX_INPUT); add(src, false); const n = normalizeText(src); add(n, false); add(despace(n), false);
+  let layer = [src], work = src.length, count = 0; const done = new Set<string>([src]);
+  for (let d = 0; layer.length; d++) {
+    const next: string[] = [];
+    for (const x of layer) for (const t of decodeSegments(x)) {
+      if (done.has(t)) continue; done.add(t);
+      if (d >= MAX_DEPTH || ++count > MAX_VARIANTS || (work += t.length) > MAX_WORK) return { views, complete: false };
+      const m = normalizeText(t); add(m, true); add(despace(m), true); next.push(t);
+    }
+    layer = next;
+  }
+  return { views, complete };
+}
+export const textViews = (s: string): TextInspection['views'] => inspectText(s).views;

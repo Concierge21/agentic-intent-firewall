@@ -1,4 +1,4 @@
-import { textViews } from './normalize.ts';
+import { inspectText } from './normalize.ts';
 
 export interface InjectionReport { suspected: boolean; score: number; signals: string[] }
 
@@ -21,13 +21,14 @@ const SIGNALS: Array<[string, RegExp, number]> = [
 export function detectInjection(text: string): InjectionReport {
   const hasHidden = /[\u200B-\u200F\u2060\uFEFF]/.test(text);
   // Completion C1: every view (original, normalized, de-obfuscated, decoded) is checked; a signal counts once.
-  const views = textViews(text.slice(0, 100_000));
+  const { views, complete } = inspectText(text);
   let score = 0; const signals: string[] = []; let encodedHit = false;
   for (const [name, re, w] of SIGNALS) {
     if (name === 'hidden-text') { if (hasHidden) { score += w; signals.push(name); } continue; }
     const hit = views.find((v) => re.test(v.text));
     if (hit) { score += w; signals.push(name); if (hit.encoded) encodedHit = true; }
   }
+  if (!complete) { score += 3; signals.push('uninspectable'); }          // could not look at everything: treated as suspicious
   if (encodedHit) { score += 1; signals.push('encoded-payload'); }
   return { suspected: score >= 3, score, signals };
 }

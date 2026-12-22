@@ -2,7 +2,7 @@ import { hashOf, hmacHex, randomId, randomSecret, safeEqual, sha256 } from '../c
 import type { Keyring } from '../keyring.ts';
 import { redact } from '../audit.ts';
 import type { AuditEntry } from '../audit.ts';
-import { applyDecision, bindingOf, boundFields, checkApproval } from '../approvals.ts';
+import { applyDecision, type ApprovalKeys, bindingOf, boundFields, checkApproval } from '../approvals.ts';
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from '../approvals.ts';
 import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
@@ -149,8 +149,8 @@ const approvalOf = (r: Row): Approval => ({
   reason: r.reason ?? undefined, sig: r.sig ?? undefined, summary: P(r.summary),
 });
 export class SqliteApprovals implements ApprovalPort {
-  private db: Db; private key: Buffer | string;
-  constructor(db: Db, key: Buffer | string) { this.db = db; this.key = key; }
+  private db: Db; private key: ApprovalKeys;
+  constructor(db: Db, key: Buffer | string, keyring?: Keyring) { this.db = db; this.key = { root: key, keyring }; }
   create(b: BindingInput & { requestedBy: string; summary: Approval['summary'] }, now: number, ttlMs: number): Approval {
     return this.db.tx(() => {
       const bound = boundFields(b); const dedupeKey = hashOf(bound);

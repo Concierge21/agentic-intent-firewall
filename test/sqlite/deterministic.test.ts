@@ -15,7 +15,7 @@ test('approval compare-and-set is the LAST line of defense: with a stale APPROVE
   const stale = structuredClone(other.fw.approvals.get('orgA', apr)!); assert.equal(stale.status, 'APPROVED');
   const validate = other.fw.approvals.validate.bind(other.fw.approvals);
   (other.fw.approvals as any).validate = (org: string, id: string, b: any, now: number) =>          // it read the approval BEFORE the first use committed:
-    (id === apr ? checkApproval(SECRET, structuredClone(stale), b, now) : validate(org, id, b, now));   // the same pure rules, applied to the stale record
+    (id === apr ? checkApproval({ root: SECRET }, structuredClone(stale), b, now) : validate(org, id, b, now));   // the same pure rules, applied to the stale record
   assert.equal((await pay(w.fw, w, s.id, 750, 'k-first', apr)).status, 'EXECUTED');               // first use (approval now CONSUMED in the database)
   assert.equal(w.fw.executions.list('orgA').filter((e) => e.state === 'SUCCEEDED').length, 1);  // finished: no in-flight duplicate to hide behind
   const second = await pay(other.fw, w, s.id, 750, 'k-second', apr);                              // new idempotency key, same args, stale APPROVED view

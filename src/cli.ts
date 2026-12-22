@@ -112,11 +112,12 @@ async function main() {
       const sub = rest[0]; const purpose = flag('purpose') as KeyPurpose;
       if (sub === 'init') { const kr = Keyring.init(dir, { includeLegacyKey: has('include-legacy-key') ? loadSigningKey() : undefined }); out({ initialized: dir, keys: kr.describe() }); }
       else if (sub === 'status') { const kr = Keyring.load(dir); out({ recovery: kr.recovery, keys: kr.describe() }); }
+      else if (sub === 'add') { const k = Keyring.load(dir).addPurpose(purpose); out({ added: purpose, active: k.kid, note: 'decisions made before this moment are no longer accepted: approve again' }); }
       else if (sub === 'rotate') { const kr = Keyring.load(dir); const k = kr.rotate(purpose); out({ rotated: purpose, active: k.kid }); }
       else if (sub === 'revoke') { const kr = Keyring.load(dir); kr.revoke(String(flag('kid')), String(flag('reason') ?? '')); out({ revoked: flag('kid') }); }
       else if (sub === 'compromise') { const kr = Keyring.load(dir); const since = flag('since'); out(kr.compromise(purpose, String(flag('reason') ?? ''), since ? Date.parse(since) : undefined)); }
       else if (sub === 'repair') out({ repaired: Keyring.repair(dir, purpose, String(flag('keep'))) });
-      else throw new Error('usage: cli.ts keys <init [--include-legacy-key]|status|rotate --purpose P|revoke --kid K --reason R|compromise --purpose P --reason R [--since ISO]|repair --purpose P --keep KID> [--dir D]');
+      else throw new Error('usage: cli.ts keys <init [--include-legacy-key]|status|add --purpose approval|rotate --purpose P|revoke --kid K --reason R|compromise --purpose P --reason R [--since ISO]|repair --purpose P --keep KID> [--dir D]');
       break;
     }
     default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;

@@ -107,6 +107,7 @@ test('detection thresholds: ordinary mistakes are not attacks', () => {
   assert.deepEqual(detect([e(1, ['NO_GRANT']), e(2, ['UNKNOWN_TOOL']), e(3, ['DLP_PII_WRITE']), e(4, ['DESTINATION_NOT_ALLOWED']), e(5, ['POLICY'])], { chainOk: true, unauthenticatedFailures: 3 }), []);
   assert.deepEqual(detect([1, 2, 3].map((i) => e(i, ['NO_GRANT'], i * 11 * 60_000)), { chainOk: true, unauthenticatedFailures: 0 }), [], 'three refusals spread over half an hour');
   assert.equal(detect([1, 2, 3].map((i) => e(i, ['NO_GRANT'])), { chainOk: true, unauthenticatedFailures: 0 })[0].rule, 'PRIVILEGE_PROBING');
+  const decoy = detect([e(1, ['CANARY_TRIGGERED'])], { chainOk: true, unauthenticatedFailures: 0 })[0]; assert.equal(decoy.rule, 'DECOY_TOUCHED'); assert.equal(decoy.action, 'suspend_target_agent', 'one touch is enough');
 });
 
 test('research: external text taints the run, so the register waits for a human; injected text blocks it; unsourced or invented demand is refused', async () => {

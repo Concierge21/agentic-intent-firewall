@@ -57,7 +57,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   const fresh: FreshnessReport = { status: 'FRESH', blocked: false, detail: 'in-memory database (no file to roll back)' };
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
-    registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key), audit: new SqliteAudit(db, o.key, o.keyring),
+    registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key, o.keyring), audit: new SqliteAudit(db, o.key, o.keyring),
     ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db),
     tx: (fn) => db.tx(fn), txDurable: (fn) => db.txGroup(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.reportCached() : fresh),   // S3: read-side gate, at most once per event-loop turn

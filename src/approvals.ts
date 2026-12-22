@@ -1,3 +1,4 @@
+import type { Keyring } from './keyring.ts';
 import { hashOf, hmacHex, randomId, safeEqual } from './crypto.ts';
 import { AifError } from './types.ts';
 import type { ImpactReport } from './impact.ts';
@@ -15,11 +16,15 @@ export interface BindingInput { orgId: string; agentId: string; sessionId: strin
 export const bindingOf = (b: BindingInput, expiresAt: number) => hashOf({ ...b, expiresAt });
 const binding = bindingOf;
 export const boundFields = (b: BindingInput): BindingInput => ({ orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion });
-export const approvalSig = (key: Buffer | string, a: Pick<Approval, 'id' | 'status' | 'decidedBy' | 'bindingHash'>) =>
-  hmacHex(key, hashOf({ id: a.id, status: a.status, by: a.decidedBy, binding: a.bindingHash }));
+type Signed = Pick<Approval, 'id' | 'status' | 'decidedBy' | 'bindingHash'>;
+/** Criterion 4: with a keyring that has an approval key, decisions are signed by it (rotatable, revocable); otherwise by the single key. */
+export interface ApprovalKeys { root: Buffer | string; keyring?: Keyring }
+const signedData = (a: Signed) => hashOf({ id: a.id, status: a.status, by: a.decidedBy, binding: a.bindingHash });
+export const approvalSig = (k: ApprovalKeys, a: Signed): string => (k.keyring?.has('approval') ? k.keyring.signApproval(signedData(a)) : hmacHex(k.root, signedData(a)));
+export const approvalSigOk = (k: ApprovalKeys, a: Signed, sig: string): boolean => (k.keyring?.has('approval') ? k.keyring.verifyApproval(signedData(a), sig) : safeEqual(sig, hmacHex(k.root, signedData(a))));
 
 /** Pure decision rules shared by every backend (a SQL backend applies them to a private copy). Mutates `a` or throws. */
-export function applyDecision(key: Buffer | string, a: Approval, approver: UserRecord, decision: 'APPROVED' | 'REJECTED', reason: string, now: number): void {
+export function applyDecision(key: ApprovalKeys, a: Approval, approver: UserRecord, decision: 'APPROVED' | 'REJECTED', reason: string, now: number): void {
   if (a.orgId !== approver.orgId) throw new AifError('NOT_FOUND', 'approval');             // cross-tenant looks like "not found"
   if (a.status !== 'PENDING') throw new AifError('INVALID_STATE', `approval is ${a.status}`);
   if (a.expiresAt <= now) throw new AifError('INVALID_STATE', 'approval expired');
@@ -31,13 +36,13 @@ export type ApprovalCheck =
   | { ok: true; approval: Approval }
   | { ok: false; code: string; detail: string; severity: 'info' | 'low' | 'high'; expire?: boolean };
 /** Pure validation of an approval against the CURRENT request. Never mutates. */
-export function checkApproval(key: Buffer | string, a: Approval | undefined, cur: BindingInput, now: number): ApprovalCheck {
+export function checkApproval(key: ApprovalKeys, a: Approval | undefined, cur: BindingInput, now: number): ApprovalCheck {
   if (!a) return { ok: false, code: 'APPROVAL_UNKNOWN', detail: 'approval not found', severity: 'high' };
   if (a.status === 'CONSUMED') return { ok: false, code: 'APPROVAL_REUSED', detail: 'approval was already used', severity: 'high' };
   if (a.status === 'PENDING') return { ok: false, code: 'APPROVAL_PENDING', detail: 'approval is still pending', severity: 'info' };
   if (a.status !== 'APPROVED') return { ok: false, code: `APPROVAL_${a.status}`, detail: `approval is ${a.status}`, severity: 'low' };
   if (a.expiresAt <= now) return { ok: false, code: 'APPROVAL_EXPIRED', detail: 'approval expired', severity: 'low', expire: true };
-  if (!a.sig || !safeEqual(a.sig, approvalSig(key, a))) return { ok: false, code: 'APPROVAL_SIGNATURE', detail: 'approval signature invalid', severity: 'high' };
+  if (!a.sig || !approvalSigOk(key, a, a.sig)) return { ok: false, code: 'APPROVAL_SIGNATURE', detail: 'approval signature invalid', severity: 'high' };
   if (bindingOf(cur, a.expiresAt) !== a.bindingHash)
     return { ok: false, code: 'APPROVAL_MISMATCH', detail: 'request differs from what was approved (parameters, session, agent or policy version changed)', severity: 'high' };
   return { ok: true, approval: a };
@@ -56,8 +61,8 @@ export class UnconfiguredNotifier implements Notifier {
  */
 export class ApprovalStore {
   private items = new Map<string, Approval>();
-  private key: Buffer | string;
-  constructor(key: Buffer | string) { this.key = key; }
+  private key: ApprovalKeys;
+  constructor(key: Buffer | string, keyring?: Keyring) { this.key = { root: key, keyring }; }
 
   create(b: BindingInput & { requestedBy: string; summary: Approval['summary'] }, now: number, ttlMs: number): Approval {
     const bound: BindingInput = { orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion };

@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { normalizeText, textViews } from './normalize.ts';
+import { inspectText, normalizeText } from './normalize.ts';
 
 interface Pattern { type: string; re: RegExp; validate?: (m: string) => boolean }
 function ibanOk(m: string): boolean {
@@ -30,18 +30,23 @@ const PATTERNS: Pattern[] = [
   { type: 'SSN', re: /\b\d{3}-\d{2}-\d{4}\b/g },
   { type: 'CREDIT_CARD', re: /\b(?:\d[ -]?){13,19}\b/g, validate: (m) => luhn(m) && !EPOCH_MS.test(m) },
   { type: 'IBAN', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g, validate: ibanOk },
-  { type: 'EMAIL', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+  { type: 'EMAIL', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
 ];
 const SECRET_TYPES = new Set(['PRIVATE_KEY', 'API_SECRET', 'JWT', 'PASSWORD_ASSIGNMENT']);
 
 export interface DlpScan { counts: Record<string, number>; hasSecrets: boolean; hasPii: boolean; /** Completion C1: something sensitive was only visible after normalization or decoding */ encoded: boolean; encodedTypes: string[] }
-function strings(v: unknown, out: string[] = [], depth = 0): string[] {
-  if (depth > 8) return out;
-  if (typeof v === 'string') out.push(v);
-  else if (Array.isArray(v)) v.forEach((x) => strings(x, out, depth + 1));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.push(k); strings(x, out, depth + 1); }
+/** Every key and string at every depth. Finding DLP-1: this used to stop at depth 8 without saying so, and a secret below it was sent out. */
+function strings(v: unknown, numbers: number[] = []): string[] {
+  const out: string[] = []; const todo: unknown[] = [v];          // no recursion: depth cannot exhaust the stack
+  while (todo.length) {
+    const x = todo.pop();
+    if (typeof x === 'string') out.push(x); else if (typeof x === 'number') numbers.push(x);
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (!Array.isArray(x)) out.push(k); todo.push(y); }
+  }
   return out;
 }
+/** A card number sent as a JSON number. The real card prefix is required, because many ids are long numbers. */
+const numberCard = (n: number): boolean => Number.isSafeInteger(n) && n > 1e12 && luhn(String(n)) && CARD_PREFIX.test(String(n)) && !EPOCH_MS.test(String(n));
 function matchTypes(s: string): Record<string, number> {
   const c: Record<string, number> = {};
   for (const p of PATTERNS) for (const m of s.matchAll(p.re)) { if (p.validate && !p.validate(m[0])) continue; c[p.type] = (c[p.type] ?? 0) + 1; }
@@ -109,13 +114,17 @@ export function splitScan(v: unknown): SplitScan {
 
 export function scanValue(v: unknown): DlpScan {
   const counts: Record<string, number> = {}; const encodedTypes = new Set<string>();
-  for (const s of strings(v)) {
+  const numbers: number[] = []; let complete = true;
+  for (const s of strings(v, numbers)) {
     const direct = matchTypes(s);
     for (const [t, n] of Object.entries(direct)) counts[t] = (counts[t] ?? 0) + n;
-    for (const view of textViews(s).slice(1)) {           // views beyond the raw string: normalized, de-obfuscated, decoded
+    const seen = inspectText(s); complete &&= seen.complete;
+    for (const view of seen.views.slice(1)) {           // views beyond the raw string: normalized, de-obfuscated, decoded
       for (const t of Object.keys(matchTypes(view.text))) if (!direct[t]) { encodedTypes.add(t); counts[t] = (counts[t] ?? 0) + 1; }
     }
   }
+  for (const n of numbers) if (numberCard(n)) counts.CREDIT_CARD = (counts.CREDIT_CARD ?? 0) + 1;
+  if (!complete) counts.SCAN_INCOMPLETE = 1;               // counts as sensitive: "could not look" is never "clean"
   // Session 3: values split across fields (a split secret is a secret; a split card number is PII; incomplete = sensitive)
   const sp = splitScan(v);
   for (const [t, n] of Object.entries(sp.types)) { counts[t] = (counts[t] ?? 0) + n; encodedTypes.add(t); }
@@ -136,6 +145,8 @@ export function maskText(t: string): string {
 
 /** Keys whose values are masked whatever their content (structure-preserving redaction). */
 const SENSITIVE_KEY = /^(?:pass(?:word|wd)?|pwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|authorization|ssn|social[_-]?security(?:[_-]?number)?|card[_-]?number|cc[_-]?number|cvv|cvc|iban|account[_-]?number|private[_-]?key)$/i;
+/** Two masked names may be equal: number them, so no value is lost. defineProperty: a name like __proto__ stays plain data. */
+function put(o: Record<string, unknown>, k: string, v: unknown): void { let n = k; for (let i = 2; Object.hasOwn(o, n); i++) n = `${k}#${i}`; Object.defineProperty(o, n, { value: v, enumerable: true, writable: true, configurable: true }); }
 export interface Redaction { value: unknown; counts: Record<string, number>; redacted: number }
 /**
  * Completion C2 (criterion 8): structure-preserving redaction of a tool result before it reaches the agent.
@@ -149,6 +160,12 @@ export function redactValue(v: unknown, depth = 0): Redaction {
   // Session 3: fragments of a value split across fields are redacted in place (same leaf order as splitScan)
   const sp = depth === 0 ? splitScan(v) : { leafIdx: new Map<number, string>(), incomplete: false, types: {} };
   let leaf = 0;
+  // a field NAME can carry a value too (a map keyed by mail address or token)
+  const safeKey = (k: string): string => {
+    const direct = Object.keys(matchTypes(k)), seen = inspectText(k), hidden = seen.views.slice(1).flatMap((w) => Object.keys(matchTypes(w.text))).find((t) => !direct.includes(t));
+    if (hidden || !seen.complete) { bump(hidden ? 'ENCODED_' + hidden : 'SCAN_INCOMPLETE'); return `[REDACTED:${hidden ? 'ENCODED_' + hidden : 'SCAN_INCOMPLETE'}]`; }
+    if (!direct.length) return k; for (const t of direct) bump(t); return maskText(k);
+  };
   const walk = (x: unknown, d: number, key?: string): unknown => {
     if (d > 16) { bump('DEPTH'); return '[REDACTED:DEPTH]'; }
     if (typeof x === 'string') {
@@ -157,17 +174,19 @@ export function redactValue(v: unknown, depth = 0): Redaction {
     }
     if (key !== undefined && SENSITIVE_KEY.test(key) && x !== null && x !== undefined && typeof x !== 'object') { bump('KEY'); return '[REDACTED:KEY]'; }
     if (typeof x === 'string') {
-      const direct = matchTypes(x);
-      for (const view of textViews(x).slice(1)) {
+      const direct = matchTypes(x); const seen = inspectText(x);
+      for (const view of seen.views.slice(1)) {
         const hidden = Object.keys(matchTypes(view.text)).filter((t) => !direct[t]);
         if (hidden.length) { bump('ENCODED_' + hidden[0]); return `[REDACTED:ENCODED_${hidden[0]}]`; }
       }
+      if (!seen.complete) { bump('SCAN_INCOMPLETE'); return '[REDACTED:SCAN_INCOMPLETE]'; }
       if (!Object.keys(direct).length) return x;
       for (const [t, n] of Object.entries(direct)) { counts[t] = (counts[t] ?? 0) + n; redacted += n; }
       return maskText(x);
     }
+    if (typeof x === 'number' && numberCard(x)) { bump('CREDIT_CARD'); return '[REDACTED:CREDIT_CARD]'; }
     if (Array.isArray(x)) return x.map((y) => walk(y, d + 1));
-    if (x && typeof x === 'object') { const o: Record<string, unknown> = {}; for (const [k, y] of Object.entries(x)) o[k] = walk(y, d + 1, k); return o; }
+    if (x && typeof x === 'object') { const o: Record<string, unknown> = {}; for (const [k, y] of Object.entries(x)) put(o, safeKey(k), walk(y, d + 1, k)); return o; }
     return x;
   };
   return { value: walk(v, depth), counts, redacted };
@@ -252,7 +271,7 @@ export function countTerms(v: unknown, terms: string[]): number {
   if (!terms.length) return 0;
   const lower = terms.map((t) => normalizeTerm(t));
   let n = 0;
-  for (const s of strings(v)) for (const view of textViews(s)) { const t = normalizeTerm(view.text); for (const term of lower) if (t.includes(term)) { n++; } }
+  for (const s of strings(v)) for (const view of inspectText(s).views) { const t = normalizeTerm(view.text); for (const term of lower) if (t.includes(term)) { n++; } }
   return n;
 }
 function normalizeTerm(s: string): string { return s.toLowerCase().replace(/\s+/g, ' '); }
@@ -269,7 +288,7 @@ export function redactTerms(v: unknown, terms: string[]): { value: unknown; reda
       return out;
     }
     if (Array.isArray(x)) return x.map((y) => walk(y, d + 1));
-    if (x && typeof x === 'object') { const o: Record<string, unknown> = {}; for (const [k, y] of Object.entries(x)) o[k] = walk(y, d + 1); return o; }
+    if (x && typeof x === 'object') { const o: Record<string, unknown> = {}; for (const [k, y] of Object.entries(x)) { const hit = countTerms(k, terms); if (hit) redacted++; put(o, hit ? '[REDACTED:ORG_TERM]' : k, walk(y, d + 1)); } return o; }
     return x;
   };
   return { value: walk(v, 0), redacted };

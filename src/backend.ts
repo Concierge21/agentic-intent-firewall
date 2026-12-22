@@ -55,7 +55,7 @@ export class MemoryDlpPolicies {
 export function createMemoryBackend(key: Buffer | string, keyring?: Keyring): Backend {
   const registry = new Registry();
   return {
-    kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key), audit: new AuditLog(key, keyring),
+    kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key, keyring), audit: new AuditLog(key, keyring),
     ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
   };
 }

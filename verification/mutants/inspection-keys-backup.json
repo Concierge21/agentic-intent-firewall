@@ -1,0 +1,182 @@
+{
+ "tests": [
+  "test/security/inspection-limits.test.ts",
+  "test/completion/keyring.test.ts",
+  "test/sealed-backup.test.ts",
+  "test/ops/changes.test.ts",
+  "test/ops/agents.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "DLP-depth",
+   "file": "src/dlp.ts",
+   "old": "const x = todo.pop();",
+   "new": "const x = todo.pop(); if (out.length > 8) break;",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-variants",
+   "file": "src/normalize.ts",
+   "old": "export const MAX_VARIANTS = 2_000;",
+   "new": "export const MAX_VARIANTS = 8;",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-silent-limit",
+   "file": "src/normalize.ts",
+   "old": "return { views, complete: false };",
+   "new": "return { views, complete };",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-incomplete-ignored",
+   "file": "src/dlp.ts",
+   "old": "if (!complete) counts.SCAN_INCOMPLETE = 1;",
+   "new": "",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-incomplete-redact",
+   "file": "src/dlp.ts",
+   "old": "if (!seen.complete) { bump('SCAN_INCOMPLETE'); return '[REDACTED:SCAN_INCOMPLETE]'; }",
+   "new": "",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-injection-incomplete",
+   "file": "src/injection.ts",
+   "old": "if (!complete) {",
+   "new": "if (false) {",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-email-quadratic",
+   "file": "src/dlp.ts",
+   "old": "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@",
+   "new": "\\b[A-Za-z0-9._%+-]+@",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-number-scan",
+   "file": "src/dlp.ts",
+   "old": "if (numberCard(n)) counts",
+   "new": "if (false) counts",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-key-redact",
+   "file": "src/dlp.ts",
+   "old": "put(o, safeKey(k), walk",
+   "new": "put(o, k, walk",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-broken-byte",
+   "file": "src/normalize.ts",
+   "old": ">= 0.7 ? t",
+   "new": ">= 0.99 ? t",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "DLP-shift",
+   "file": "src/normalize.ts",
+   "old": "for (let o = 0; o < 4",
+   "new": "for (let o = 0; o < 1",
+   "tests": [
+    "test/security/inspection-limits.test.ts"
+   ]
+  },
+  {
+   "id": "KEY-revoked-approval",
+   "file": "src/keyring.ts",
+   "old": "k.purpose === 'approval' && (k.status === 'active' || k.status === 'retired')",
+   "new": "k.purpose === 'approval'",
+   "tests": [
+    "test/completion/keyring.test.ts"
+   ]
+  },
+  {
+   "id": "KEY-approval-legacy",
+   "file": "src/keyring.ts",
+   "old": "if (typeof sig !== 'string' || !sig.startsWith('k2:')) return false;                 // never",
+   "new": "if (typeof sig === 'string' && !sig.startsWith('k2:') && sig.length === 64) return true; // never",
+   "tests": [
+    "test/completion/keyring.test.ts"
+   ]
+  },
+  {
+   "id": "BAK-last-flag",
+   "file": "src/sealed-backup.ts",
+   "old": "b[11] = last ? 1 : 0;",
+   "new": "b[11] = 0;",
+   "tests": [
+    "test/sealed-backup.test.ts"
+   ]
+  },
+  {
+   "id": "BAK-no-auth",
+   "file": "src/sealed-backup.ts",
+   "old": "final()])); } catch { throw",
+   "new": "final()])); } catch { return; throw",
+   "tests": [
+    "test/sealed-backup.test.ts"
+   ]
+  },
+  {
+   "id": "BAK-keeps-plain",
+   "file": "src/cli.ts",
+   "old": "} finally { if (key) for",
+   "new": "} finally { if (false) for",
+   "tests": [
+    "test/sealed-backup.test.ts"
+   ]
+  },
+  {
+   "id": "BAK-host-off",
+   "file": "src/host/manager.ts",
+   "old": "now >= this.nextBackup) void",
+   "new": "false) void",
+   "tests": [
+    "test/sealed-backup.test.ts"
+   ]
+  },
+  {
+   "id": "OPS-criteria",
+   "file": "src/ops/changes.ts",
+   "old": "/^ACCEPTANCE_CRITERIA\\.md$/, ",
+   "new": "",
+   "tests": [
+    "test/ops/changes.test.ts"
+   ]
+  },
+  {
+   "id": "OPS-decoy",
+   "file": "src/ops/detect.ts",
+   "old": "['CANARY_TRIGGERED'], 1)",
+   "new": "['CANARY_TRIGGERED'], 2)",
+   "tests": [
+    "test/ops/agents.test.ts"
+   ]
+  }
+ ]
+}
