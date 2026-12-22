@@ -90,8 +90,9 @@ export class OpsBroker {
   private points() { return this.journal.list('recovery.point').map((e) => { const t = this.journal.list('recovery.tested').filter((x) => x.body.point === e.body.id).at(-1); return { id: e.body.id as string, at: e.body.at as number, bytes: e.body.bytes as number, uncertainExecutions: e.body.uncertainExecutions as number, trustBoundary: 'same-host', state: !t ? 'UNVERIFIED' : t.body.ok ? 'VERIFIED' : 'FAILED', restoreMs: (t?.body.durationMs ?? null) as number | null }; }); }
   private events(): SecEvent[] {
     const T = this.o.target; const codes = (e: any): string[] => [...((e.data.findings as any[]) ?? []).map((f) => f?.code), e.data.code].filter((c) => typeof c === 'string' && CODE.test(c));
-    return T.fw.queryAudit(T.reader, T.orgId).filter((e) => ['decision', 'exec.rejected', 'incident.raised', 'admin.denied', 'admin.killswitch', 'fail_closed'].includes(e.type))
-      .map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, agentId: e.data.agentId as string | undefined, sessionId: ((e.data.provenance as any)?.sessionId ?? e.data.sessionId) as string | undefined, decision: e.data.decision as string | undefined, codes: codes(e) }));
+    const extra = (e: any): string[] => (e.type === 'provenance.ingest' && Array.isArray(e.data.injectionSignals) && e.data.injectionSignals.length && e.data.trust === 'UNTRUSTED_EXTERNAL' && e.data.injectionScore >= 0 && this.o.target.fw.registry.sessions.get(e.data.sessionId)?.injectionSuspected ? ['PROMPT_INJECTION_CONTENT'] : []);
+    return T.fw.queryAudit(T.reader, T.orgId).filter((e) => ['decision', 'exec.rejected', 'incident.raised', 'provenance.ingest', 'admin.denied', 'admin.killswitch', 'fail_closed'].includes(e.type))
+      .map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, agentId: e.data.agentId as string | undefined, sessionId: ((e.data.provenance as any)?.sessionId ?? e.data.sessionId) as string | undefined, decision: e.data.decision as string | undefined, codes: [...codes(e), ...extra(e)] }));
   }
 
   private async handle(tool: string, a: any, ctx: { agentId: string; requestId?: string }): Promise<unknown> {
