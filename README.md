@@ -325,3 +325,6 @@ Dashboard (executive overview, live monitor, approval/incident/integration cente
 | 3 | HTTP API, administrator authentication, migration 5 | `BATCH3_VERIFICATION_REPORT.md`, HANDOFF Batch 3 record |
 | 4 | security validation; defects F1-F6 fixed | `BATCH4_SECURITY_VALIDATION_REPORT.md`, HANDOFF Batch 4 record |
 | 5 | final validation, documentation, release packaging (no code change) | `BATCH5_RELEASE_REPORT.md`, HANDOFF Batch 5 record |
+
+## Platform v1 (2026-12-22, development)
+Five internal agents, a controlled change pipeline and the attack lab: start at [docs/platform/README.md](docs/platform/README.md).

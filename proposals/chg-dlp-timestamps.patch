@@ -1,0 +1,44 @@
+diff --git a/src/dlp.ts b/src/dlp.ts
+index 099cd74..cf3d711 100644
+--- a/src/dlp.ts
++++ b/src/dlp.ts
+@@ -19,6 +19,8 @@ function luhn(m: string): boolean {
+   }
+   return sum % 10 === 0;
+ }
++/** A bare 13-digit number starting with 1 is a millisecond timestamp (2001-2033). No 13-digit card number starts with 1. */
++const EPOCH_MS = /^1\d{12}$/;
+ const PATTERNS: Pattern[] = [
+   { type: 'PRIVATE_KEY', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
+   { type: 'API_SECRET', re: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b|\bAKIA[0-9A-Z]{16}\b|\bghp_[A-Za-z0-9]{30,}\b|\bxox[abp]-[A-Za-z0-9-]{10,}\b/g },
+@@ -26,7 +28,7 @@ const PATTERNS: Pattern[] = [
+   { type: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
+   { type: 'PASSWORD_ASSIGNMENT', re: /\b(?:password|passwd|pwd|secret|api[_-]?key)\s*[:=]\s*[^\s,;'"]{6,}/gi },
+   { type: 'SSN', re: /\b\d{3}-\d{2}-\d{4}\b/g },
+-  { type: 'CREDIT_CARD', re: /\b(?:\d[ -]?){13,19}\b/g, validate: luhn },
++  { type: 'CREDIT_CARD', re: /\b(?:\d[ -]?){13,19}\b/g, validate: (m) => luhn(m) && !EPOCH_MS.test(m) },
+   { type: 'IBAN', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g, validate: ibanOk },
+   { type: 'EMAIL', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+ ];
+diff --git a/test/session3/dlp-timestamps.test.ts b/test/session3/dlp-timestamps.test.ts
+new file mode 100644
+index 0000000..c74540e
+--- /dev/null
++++ b/test/session3/dlp-timestamps.test.ts
+@@ -0,0 +1,16 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { scanValue } from '../../src/dlp.ts';
++import { world } from '../helpers.ts';
++
++test('millisecond timestamps are not card numbers', () => {
++  for (let i = 0; i < 2000; i++) assert.equal(scanValue({ at: String(1_797_930_000_000 + i), n: 1_797_930_000_000 + i }).hasPii, false);
++});
++test('real card shapes are still found: 13, 15 and 16 digits, spaced, and next to a timestamp', () => {
++  for (const c of ['4' + '2'.repeat(12), ['3782', '822463', '10005'].join(''), '4' + '111 1'.repeat(3) + '111', String(1_797_930_000_000) + ' 4' + '1'.repeat(15)]) assert.notEqual(scanValue({ note: c }).counts.CREDIT_CARD ?? 0, 0, 'a card shape was missed');
++});
++test('a write with a timestamp runs; the same write with a card number is held', async () => {
++  const w = world(); const s = w.session(); let ts = 1_797_930_000_000; const sum = (n: number) => { const d = String(n); let t = 0; for (let i = 0; i < d.length; i++) { let x = Number(d[d.length - 1 - i]); if (i % 2) { x *= 2; if (x > 9) x -= 9; } t += x; } return t % 10; }; while (sum(ts)) ts++;
++  assert.equal((await w.call(s.id, 'bulk_update', { ids: [String(ts)] })).status, 'EXECUTED');
++  const held = await w.call(s.id, 'bulk_update', { ids: ['4' + '1'.repeat(15)] }); assert.notEqual(held.status, 'EXECUTED'); assert.ok(held.findings.some((f) => f.code === 'DLP_PII_WRITE'));
++});

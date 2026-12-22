@@ -45,6 +45,8 @@ M = [
  ('P38 anyone can revise a change', B, "prev.actor === actor && ", ""),
  ('P39 self verification', B, "need(author !== actor, 'SELF_VERIFICATION'); ", ""),
  ('P40 lab ignores downstream effects', 'src/lab/scenarios.ts', "calls.length === d.effects && ", ""),
+ ('P41 poisoned message without action', B, "? ['PROMPT_INJECTION_CONTENT'] : []", "? [] : []"),
+ ('P42 broker request signature reuse in flight', B, "if (this.pendingSig.has(m.env.requestId)) return refuse('OPS_REQUEST_IN_FLIGHT');", ""),
 ]
 def one(m):
     name, f, a, b = m; t = tempfile.mkdtemp(prefix='aif-mut-')

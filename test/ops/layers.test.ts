@@ -39,3 +39,8 @@ test('P28, P29, P31: incidents need real evidence, codes are the only text passe
     const a = w.mk('x-bot'); w.fw.registry.addUser('orgA', 'approverA', 'APPROVER'); w.fw.registry.createOrg('orgB', 'B'); w.fw.registry.addUser('orgB', 'adminB', 'ORG_ADMIN'); assert.throws(() => w.fw.quarantineSession('approverA', 'orgA', a.sessionId, 'X'), { code: 'FORBIDDEN' }); assert.throws(() => w.fw.quarantineSession('adminB', 'orgB', a.sessionId, 'X'), { code: 'NOT_FOUND' }); assert.equal(w.fw.registry.sessions.get(a.sessionId)!.injectionSuspected, false);
   } finally { w.close(); }
 });
+test('P42: two calls cannot share one request id while the first is running (one could borrow the other\'s signature record)', async () => {
+  const w = opsWorld(); try { const { cred } = w.as('backup'); const { signEnvelope } = await import('../../src/ops/journal.ts'); const env = { tool: 'create_recovery_point', args: {}, requestId: 'ops-same-request-1' }; const m = { apiKey: cred.apiKey, sessionId: cred.sessionId, env, sig: signEnvelope(env, cred.privatePem) };
+    const [a, b] = await Promise.all([w.b.call(m), w.b.call(m)]); assert.deepEqual([a.status, b.findings[0]?.code], ['EXECUTED', 'OPS_REQUEST_IN_FLIGHT']); assert.equal(w.b.journal.list('recovery.point').length, 1);
+  } finally { w.close(); }
+});

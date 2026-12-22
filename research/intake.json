@@ -31,7 +31,7 @@
   {
    "id": "opp-mcp-stateless",
    "title": "Support the MCP 2026-07-28 stateless protocol",
-   "problem": "The MCP gateway binds one AIF session to one connection; the current protocol removed connections-level sessions, so newer clients will not fit",
+   "problem": "The MCP gateway binds one AIF session to one connection; the current protocol removed connection-level sessions, so newer clients will not fit",
    "kind": "integration",
    "scores": {
     "security": 2,

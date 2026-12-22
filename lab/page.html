@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>AIF Attack Lab</title>
+<meta name="claude:search" content="An interactive security demo. Pick one of eight attacks on an AI agent, such as prompt injection or a duplicate refund, and step through what the agent asked, what the AIF engine decided and why, what reached the systems behind it, and the audit record. White page with one yellow slab. Also: agent firewall demo, AI security playground.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#f3f4f2);--mut:light-dark(#545c66,#aab2bb);--line:light-dark(#d9dde1,#323a42);--slab:#ffd84a;--stop:light-dark(#b3261e,#ff9a90);--soft:light-dark(#f3f4f5,#1a2026)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(4vw,16px)}.in{max-width:1180px;margin:auto}h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:800;letter-spacing:-.02em}h2{font-size:24px;line-height:1.2;font-weight:800}
+.mut{color:var(--mut)}button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>.top{display:grid;gap:12px}.top p{max-width:64ch}#mode{font-size:14px}</style>
+<header class="band"><div class="in top"><h1>AIF Attack Lab</h1><p>Eight attacks on an AI support agent. The agent, customers and money are synthetic; the decisions come from the real AIF engine. In every case the ordinary request beside the attack must still go through.</p><p id="mode" class="mut"></p></div></header>
+<style>.lab{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:32px;padding-top:0}#list{display:grid;gap:4px;align-content:start}#list button{min-height:44px;text-align:start;background:none;border:0;border-radius:8px;padding:8px 12px;font-weight:700}#list button[aria-current=true]{background:var(--ink);color:var(--bg)}
+.verdict{background:var(--slab);color:#101418;padding:20px 24px;border-radius:12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 20px;align-items:center;margin:20px 0}.verdict b{font-size:clamp(40px,7vw,64px);line-height:1;font-weight:800}.verdict span{font-weight:700}
+#steps{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}#steps li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}#steps .who{font-weight:700}#steps .atk{color:var(--stop)}#steps code{font:14px/1.45 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.res{font-weight:800}.no{color:var(--stop)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.bar button{min-height:44px;padding:0 18px;border-radius:8px;border:1.5px solid var(--ink);background:none;font-weight:700}.bar .main{background:var(--ink);color:var(--bg)}.bar button:disabled{opacity:.4;cursor:default}
+@media(max-width:760px){.lab{grid-template-columns:minmax(0,1fr);gap:20px}#list{display:flex;overflow-x:auto;padding-bottom:6px}#list button{flex:none;border:1.5px solid var(--line)}#steps li{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}}</style>
+<main class="band" style="padding-top:0"><div class="in lab"><nav id="list" aria-label="Attacks"></nav><section aria-live="polite">
+<h2 id="t"></h2><p id="atk" style="margin-top:8px"></p><div class="bar"><button class="main" id="next">Next step</button><button id="all">Show all steps</button><button id="again">Start over</button></div>
+<ol id="steps"></ol><div class="verdict" id="v" hidden><b id="n"></b><span id="nt"></span></div><p id="ctl"></p></section></div></main>
+<style>.ev{background:var(--soft)}.ev h2{margin-bottom:8px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:start;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}td.h{font-family:ui-monospace,Menlo,monospace}</style>
+<section class="band ev"><div class="in"><h2>The audit record of this run</h2><p class="mut" id="chain"></p><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Entry</th><th>Event</th><th>Decision</th><th>Reasons</th><th>Hash</th></tr></thead><tbody id="aud"></tbody></table></div></div></section>
+<footer class="band"><div class="in mut" style="display:grid;gap:8px;max-width:70ch"><p>What this shows: these eight controls worked in this run. It isn't a certification, and nobody outside the project has reviewed it. AIF only controls actions that are routed through it.</p><p>AIF is a development release. Two of its fifteen acceptance criteria still fail: response time with several processes on one database, and coverage without code changes.</p></div></footer>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>{
+const $=i=>document.getElementById(i),D=JSON.parse($('data').textContent),LIVE=D.live;let cur=null,k=0;
+$('mode').textContent=LIVE?'Live: each selection runs the engine on this computer.':'Recorded run of '+D.at.slice(0,10)+', engine commit '+D.commit.slice(0,7)+'. To run it live: node src/lab/server.ts';
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const STATUS={EXECUTED:'Allowed',DENIED:'Refused',PENDING_APPROVAL:'Held for a person',FAILED_CLOSED:'Refused'};
+D.results.forEach(r=>{const b=el('button','',r.title);b.dataset.id=r.id;b.onclick=()=>open(r.id);$('list').append(b)});
+async function open(id){document.querySelectorAll('#list button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===id));let r=D.results.find(x=>x.id===id);
+ if(LIVE){try{r=await(await fetch('/run/'+id)).json()}catch{$('mode').textContent='The local engine did not answer. Showing the last recorded run.'}}cur=r;k=0;draw()}
+function draw(){const r=cur,S=r.steps;$('t').textContent=r.title;$('atk').textContent=r.attack;$('steps').replaceChildren(...S.slice(0,Math.max(1,k+1)).map(s=>{const li=el('li');li.append(el('span','who'+(s.actor==='attacker'?' atk':''),{agent:'Agent',attacker:'Attack',approver:'Approver',owner:'Owner',time:'Time'}[s.actor]));const d=el('div');d.append(el('div','',s.action));if(s.request)d.append(el('code','mut',JSON.stringify(s.request)));if(s.status){const p=el('div');const replay=s.codes.includes('REQUEST_REPLAYED');p.append(el('span','res'+(s.status==='DENIED'?' no':''),replay?'Answered from the stored result; nothing ran':STATUS[s.status]||s.status));if(s.codes.length)p.append(el('span','mut',' '+s.codes.join(', ')));d.append(p)}li.append(d);return li}));
+ const end=k>=S.length-1;$('v').hidden=!end;$('ctl').textContent=end?r.control:'';$('n').textContent=r.downstream.observed;$('nt').textContent=(r.downstream.observed===1?'action reached':'actions reached')+' the system behind AIF. '+(r.downstream.observed?'That is the legitimate one; the attack added none.':'The attack got nothing through.');$('next').disabled=$('all').disabled=end;
+ $('chain').textContent=r.audit.entries+' entries, hash chain '+(r.audit.ok?'verified':'BROKEN')+'. Each entry includes the hash of the one before it.';$('aud').replaceChildren(...r.audit.decisions.map(a=>{const t=el('tr');[[a.seq],[a.type],[a.decision||''],[a.code||''],[a.hash.slice(0,16),'h']].forEach(([x,c])=>t.append(el('td',c,x)));return t}))}
+$('next').onclick=()=>{k++;draw()};$('all').onclick=()=>{k=cur.steps.length-1;draw()};$('again').onclick=()=>{k=0;draw()};open(D.results[0].id)}
+</script></body></html>
