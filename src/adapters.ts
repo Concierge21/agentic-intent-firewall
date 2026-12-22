@@ -22,6 +22,8 @@ export interface Adapter {
   /** Completion C4 (R17RD): the VERIFIED capability class of the provider behind this adapter. Undeclared = 'P4'.
    *  Declaring a class is a claim that must be backed by a provider evaluation (AIF_PROVIDER_CAPABILITY_MATRIX.md). */
   providerClass?: import('./eij.ts').ProviderClass;
+  /** C9: where this adapter connects. A live adapter that declares nothing can reach the network only through src/egress.ts. */
+  network?: import('./netguard.ts').NetworkDeclaration;
   execute(tool: string, args: Record<string, unknown>, ctx: AdapterContext): Promise<unknown>;
   /** Session 2 (P3+): ask the provider whether the request with this stable idempotency key was applied. */
   queryOutcome?(stableIdempotencyKey: string): Promise<'APPLIED' | 'NOT_FOUND' | 'UNKNOWN'>;

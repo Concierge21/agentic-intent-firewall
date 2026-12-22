@@ -26,7 +26,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
   'POST /v1/sessions/:sessionId/content': () => ({ source: 'matrix', trust: 'UNTRUSTED_EXTERNAL', text: 'hello' }),
   'POST /v1/policy/simulate': () => ({ agentId: FAKE.agentId, tool: 'get_customer', args: { id: 1 } }),
-  'POST /v1/policies': () => ({ rules: [], note: 'matrix' }),
+  'POST /v1/policies': () => ({ rules: [], note: 'matrix' }), 'POST /v1/canaries': () => ({ label: 'matrix' }),
   'PUT /v1/killswitch': () => ({ on: false }),
   'POST /v1/approvals/:approvalId/decision': () => ({ decision: 'REJECTED', reason: 'matrix' }),
   'POST /v1/executions/:executionId/resolve': () => ({ outcome: 'FAILED', note: 'matrix note' }),
@@ -55,7 +55,7 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/policies/current': 'policy:read',
   'GET /v1/policies/history': 'policy:read',
   'GET /v1/policies/verify': 'policy:read',
-  'POST /v1/policies': 'policy:write',
+  'POST /v1/policies': 'policy:write', 'POST /v1/canaries': 'integration:manage',
   'PUT /v1/killswitch': 'killswitch',
   'GET /v1/approvals': 'approval:decide',
   'GET /v1/approvals/:approvalId': 'approval:decide',
@@ -105,7 +105,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 47, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
+      assert.equal(adminRoutes.length, 48, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;

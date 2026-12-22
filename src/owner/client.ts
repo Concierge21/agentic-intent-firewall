@@ -3,7 +3,7 @@ import type { ProtectedRequest } from '../gateway.ts';
 import { AifError } from '../types.ts';
 import type { Outcome, ToolSpec } from '../types.ts';
 import { MAX_REPLY_FRAME, MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
-import type { AgentEngine } from './protocol.ts';
+import type { AgentEngine, AgentLease } from './protocol.ts';
 
 /** Raised inside the client only. `sent` is the whole point: false = the engine cannot have seen it, true = it may have acted. */
 class Lost extends Error { sent: boolean; code: string; constructor(code: string, sent: boolean) { super(code); this.code = code; this.sent = sent; } }
@@ -52,5 +52,6 @@ export class EngineClient implements AgentEngine {
     }
   }
   agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { return this.call('catalog', { apiKey, sessionId }); }
+  issueAgentLease(apiKey: string, sessionId: string): Promise<AgentLease> { return this.call('lease', { apiKey, sessionId }); }
   async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
 }

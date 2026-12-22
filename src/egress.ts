@@ -16,6 +16,7 @@ import https from 'node:https';
 import net from 'node:net';
 import { privateV4, privateV6 } from './dlp.ts';
 import { AdapterRejected } from './adapters.ts';
+import { withPermit } from './netguard.ts';
 import type { Adapter, AdapterContext } from './adapters.ts';
 
 export type Resolver = (host: string) => Promise<Array<{ address: string; family: 4 | 6 }>>;
@@ -61,7 +62,7 @@ export async function egressFetch(raw: string, init: { method?: string; headers?
     connectedTo.push(address);
     const res = await new Promise<{ status: number; headers: Record<string, string>; body: string }>((ok, err) => {
       const lib = url.protocol === 'https:' ? https : http;
-      const req = lib.request(url, {
+      const req = withPermit(url.hostname, Number(url.port || (url.protocol === 'https:' ? 443 : 80)), () => lib.request(url, {
         method, headers: { ...(init.headers ?? {}), ...(body ? { 'content-length': String(Buffer.byteLength(body)) } : {}) },
         lookup: (_h: string, lo: any, cb: (e: Error | null, a: any, f?: number) => void) => (lo?.all ? cb(null, [{ address, family }]) : cb(null, address, family)),   // PINNED
         servername: url.protocol === 'https:' ? url.hostname : undefined, signal: init.signal, timeout: o.timeoutMs ?? 10_000,
@@ -70,7 +71,7 @@ export async function egressFetch(raw: string, init: { method?: string; headers?
         r.on('data', (c: Buffer) => { n += c.length; if (n > (o.maxBytes ?? 1_000_000)) { req.destroy(new EgressRefused('EGRESS_RESPONSE_TOO_LARGE', 'response too large')); return; } chunks.push(c); });
         r.on('end', () => ok({ status: r.statusCode ?? 0, headers: Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k, String(v)])), body: Buffer.concat(chunks).toString('utf8') }));
         r.on('error', err);
-      });
+      }));
       req.on('timeout', () => req.destroy(new Error('egress timeout'))); req.on('error', err);
       if (body) req.write(body); req.end();
     });

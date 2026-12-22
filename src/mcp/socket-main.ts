@@ -14,12 +14,15 @@ import { openSqliteBackend } from '../sqlite/index.ts';
 import { keyringFromEnv } from '../keyring.ts';
 import { HttpProviderAdapter } from '../http-adapter.ts';
 import { createMcpGateway } from './gateway.ts';
+import { LeasingEngine } from '../owner/protocol.ts';
 
 const env = (k: string) => { const v = process.env[k]; if (!v) { process.stderr.write(`aif-mcp-socket: missing ${k}\n`); process.exit(2); } return v; };
 const read = (k: string) => fs.readFileSync(env(k), 'utf8').trim();
 const key = read('AIF_SIGNING_KEY_FILE');
 const keyring = keyringFromEnv() ?? undefined;
-const fw = new Firewall({ signingKey: key, keyring, adapterTimeoutMs: Number(process.env.AIF_ADAPTER_TIMEOUT_MS ?? 3000), backend: openSqliteBackend({ path: env('AIF_DB'), key, keyring, anchorDir: env('AIF_ANCHOR_DIR') }) });
+const leases = process.env.AIF_REQUIRE_AGENT_LEASE === '1';
+const fw = new Firewall({ signingKey: key, keyring, requireAgentLease: leases, adapterTimeoutMs: Number(process.env.AIF_ADAPTER_TIMEOUT_MS ?? 3000), backend: openSqliteBackend({ path: env('AIF_DB'), key, keyring, anchorDir: env('AIF_ANCHOR_DIR') }) });
+const engine = leases ? new LeasingEngine(fw) : fw;
 const providerUrl = env('AIF_SANDBOX_PROVIDER_URL'); const providerToken = read('AIF_SANDBOX_PROVIDER_TOKEN_FILE');
 fw.registerAdapter(new SimulatedAdapter('crm', { get_customer: (a) => ({ id: a.id, name: 'Ada Example', tier: 'gold', open_orders: 2 }) }));
 fw.registerAdapter(new HttpProviderAdapter('ops', providerUrl, providerToken));
@@ -32,7 +35,7 @@ const agentKey = read('AIF_AGENT_KEY_FILE'); const sessionId = read('AIF_SESSION
 const sock = env('AIF_MCP_SOCKET');
 try { fs.unlinkSync(sock); } catch { /* not there */ }
 const srv = net.createServer((conn) => {
-  const gw = createMcpGateway(fw, { apiKey: agentKey, sessionId, name: 'aif-mcp-gateway' });
+  const gw = createMcpGateway(engine, { apiKey: agentKey, sessionId, name: 'aif-mcp-gateway' });
   void gw.connect(new StdioServerTransport(conn, conn));
   conn.on('close', () => { void gw.close(); });
 });

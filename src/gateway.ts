@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { destinationDomains, domainListed, domainOf } from './destinations.ts';
+import { canaryPrint, findCanaries, makeCanary } from './canary.ts';
+import { guardFor, runGuarded } from './netguard.ts';
 import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256 } from './crypto.ts';
 import { Keyring } from './keyring.ts';
 import { UnconfiguredNotifier } from './approvals.ts';
@@ -69,7 +72,7 @@ const CATEGORY: Record<string, string> = {
   OUTSIDE_OWNER_SCOPE: 'Privilege escalation', SESSION_INVALID: 'Unauthorized access', AMOUNT_CAP: 'Financial violation',
   DAILY_SPEND_LIMIT: 'Financial violation', DLP_SECRETS: 'Suspicious data transfer', SSRF_BLOCKED: 'Suspicious data transfer',
   RATE_LIMITED: 'Excessive API usage', LOOP_DETECTED: 'Repeated execution', DUPLICATE_OPERATION: 'Repeated execution',
-  CIRCUIT_BREAKER: 'Agent suspension', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
+  CIRCUIT_BREAKER: 'Agent suspension', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
   POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
   EXECUTION_RECOVERED: 'Execution outcome unknown', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
 };
@@ -142,20 +145,6 @@ function validateArgs(spec: ToolSpec, args: unknown): string | null {
   // B4-F6: spend is kept in integer micro-units; above this the SQLite ledger cannot represent it (and memory would accept it): refuse up front, identically
   if (spec.amountField && (a[spec.amountField] as number) > MAX_AMOUNT) return `amount exceeds the largest supported value (${MAX_AMOUNT})`;
   return null;
-}
-function domainOf(v: string): string {
-  if (v.includes('@')) return v.slice(v.lastIndexOf('@') + 1).toLowerCase();
-  try { return new URL(v).hostname.toLowerCase(); } catch { return ''; }
-}
-/**
- * Every recipient in a destination field (B4-F2): "a@x.com, b@y.com", "a@x.com; b@y.com", "Name <a@x.com>", newline-separated.
- * Returns one domain per address-like token ('' when a token cannot be understood); words without '@' or '://' next to
- * addresses (display names) are ignored. No address at all -> [''] (unknown, so external).
- */
-function destinationDomains(v: string): string[] {
-  const toks = v.split(/[\s,;]+/).map((t) => t.replace(/^[<"'(]+|[>"')]+$/g, '')).filter(Boolean);
-  const addr = toks.filter((t) => t.includes('@') || t.includes('://'));
-  return addr.length ? addr.map(domainOf) : [''];
 }
 class ExecutionTimeout extends Error {}
 class DispatchRefused extends Error { code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED'; constructor(code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED') { super(code); this.code = code; } }
@@ -355,14 +344,18 @@ export class Firewall {
 
       const ac = new AbortController();
       const stableKey = claims.rid ? idempotencyKeyFor(org, claims.rid, claims.oph!) : undefined;
-      const call: Promise<unknown> = Promise.resolve().then(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal }));
+      const net = adapter.mode === 'live' ? guardFor(adapter.name, adapter.network) : undefined;   // C9: a live adapter reaches only what it declared or egress.ts validated
+      const guarded = <T>(fn: () => T): T => (net ? runGuarded(net, fn) : fn());
+      const call: Promise<unknown> = Promise.resolve().then(() => guarded(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal })));
       let timedOut = false; let result: unknown; let failure: Error | undefined;
       try {
         result = await withTimeout(call, this.o.adapterTimeoutMs, () => { timedOut = true; ac.abort(); });
+        if (net?.refused.length) throw new Error(`EGRESS_UNDECLARED: the adapter tried to reach ${net.refused[0]}, which it did not declare`);   // even when it hid the error
         if (!adapter.validateResult(result)) throw new Error('adapter result failed validation');
       } catch (e) { failure = e as Error; }
 
       if (failure) {
+        if (net?.refused.length) this.audit.append(org, 'egress.refused', correlationId, { agentId: agent.id, tool: spec.name, adapter: adapter.name, executionId: claims.jti, targets: net.refused.slice(0, 10) }, this.now());
         // Only a read (no side effects by definition) or an explicit AdapterRejected PROVES nothing happened.
         // A timeout, a dropped connection or an unparseable reply does NOT: the operation may have completed.
         const definitive = failure instanceof AdapterRejected || !rec.sideEffecting;
@@ -674,6 +667,13 @@ export class Firewall {
     this.guard(userId, orgId, 'agent:manage');
     const ag = this.ownedAgent(orgId, agentId);
     return this.backend.tx(() => { const key = this.registry.rotateKey(ag); this.registry.setKeyIssuedAt(agentId, this.now()); this.adminAudit(orgId, 'admin.agent.key_rotated', { by: userId, agentId }); return key; });
+  }
+  /** Makes a decoy value to plant in the organization's own data (src/canary.ts). Returned once; only its fingerprint and label are recorded. */
+  createCanary(userId: string, orgId: string, label: string): { value: string; fingerprint: string } {
+    this.guard(userId, orgId, 'integration:manage');
+    if (typeof label !== 'string' || label.trim().length < 3 || label.length > 200) throw new AifError('INVALID', 'label: 3 to 200 characters that say where the decoy is planted');
+    const value = makeCanary(this.key, orgId), fingerprint = canaryPrint(value);
+    this.backend.tx(() => this.adminAudit(orgId, 'admin.canary.created', { by: userId, fingerprint, label })); return { value, fingerprint };
   }
   /** Emergency kill switch: every protected request and every outstanding token for the org stops working. */
   setKillSwitch(userId: string, orgId: string, on: boolean): void {
@@ -1068,6 +1068,9 @@ export class Firewall {
     if (this.keyExpired(agent, now)) { tighten('BLOCK', 'AGENT_KEY_EXPIRED', 'Agent key is older than the maximum key lifetime; rotate it', 'high'); return done(); }
     if (!session || session.orgId !== agent.orgId || session.agentId !== agent.id) { tighten('BLOCK', 'SESSION_INVALID', 'Session does not exist or is not bound to this agent and organization', 'high'); return done(); }
     if (session.expiresAt <= now) { tighten('BLOCK', 'SESSION_EXPIRED', 'Session has expired'); return done(); }
+    // A planted decoy in the arguments: looked for before anything else can refuse, so probing for tools reveals it as well
+    const decoys = findCanaries(this.key, agent.orgId, p.args);
+    if (decoys.length) { tighten('BLOCK', 'CANARY_TRIGGERED', `The request carries a planted decoy (${decoys.map((c) => c.print + (c.foreign ? ', planted by another organization' : '')).join('; ')}); no legitimate workflow sends it`, 'critical'); return done(); }
     spec = this.registry.tool(agent.orgId, p.tool);
     if (!spec) { tighten('BLOCK', 'UNKNOWN_TOOL', `Tool '${String(p.tool).slice(0, 60)}' is not a registered protected tool (default deny)`, 'high'); return done(); }
     if (!agent.grants[p.tool]) { tighten('BLOCK', 'NO_GRANT', `Agent holds no permission for '${p.tool}'`, 'high'); return done(); }
@@ -1084,7 +1087,7 @@ export class Firewall {
       if (!chk.ok) tighten('BLOCK', 'SSRF_BLOCKED', `Unsafe URL in '${f}': ${chk.reason}`, 'high');
     }
     const dest = spec.destinationField ? String(p.args[spec.destinationField] ?? '') : '';
-    const trusted = (dom: string) => !!dom && org.trustedDomains.some((d) => dom === d || dom.endsWith('.' + d));
+    const trusted = (dom: string) => domainListed(dom, org.trustedDomains);
     const domains = spec.destinationField ? destinationDomains(dest) : [];
     // B4-F2: external if ANY recipient is outside the trusted domains (previously only the text after the LAST '@' was looked at)
     const destinationExternal = !!spec.destinationField && domains.some((dom) => !trusted(dom));
@@ -1104,6 +1107,7 @@ export class Firewall {
 
     if (amount !== undefined && grant.maxAmount !== undefined && amount > grant.maxAmount)
       tighten('BLOCK', 'AMOUNT_CAP', `Amount ${amount} exceeds this agent's hard cap of ${grant.maxAmount} for '${p.tool}'`, 'high');
+    const lim = this.toolLimit(agent, spec, p.args, now); if (lim) tighten('BLOCK', lim.code, lim.detail, 'medium');
     const sig = p.tool + ':' + argsHash;
     if (this.containment.rateExceeded(agent.id, now, agent.limits.perMinute ?? this.o.rateLimitPerMinute)) tighten('BLOCK', 'RATE_LIMITED', 'Agent exceeded its per-minute request limit', 'medium');
     if (this.containment.loopDetected(agent.id, sig, now)) tighten('BLOCK', 'LOOP_DETECTED', 'Identical action repeated beyond the loop threshold; execution authority will be suspended', 'critical');
@@ -1193,6 +1197,21 @@ export class Firewall {
     return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains });
   }
 
+  /**
+   * C12: limits per tool (grant.maxPerMinute, grant.maxCount) and per kind of action (limits.perMinuteByKind). They count AUTHORIZED
+   * operations, so a held or refused request does not use them up. A bulk size that cannot be read is refused, not guessed.
+   */
+  private toolLimit(agent: AgentRecord, spec: ToolSpec, args: Record<string, unknown>, now: number): { code: string; detail: string } | undefined {
+    const g = agent.grants[spec.name] ?? {}; const n = (k: string) => this.backend.counters.count(agent.id, 'sig', k, now - 60_000);
+    if (g.maxCount !== undefined) {
+      const v = spec.countField ? args[spec.countField] : undefined; const c = Array.isArray(v) ? v.length : typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+      if (c === undefined || c > g.maxCount) return { code: 'BULK_LIMIT', detail: `'${spec.name}' would affect ${c ?? 'an unknown number of'} records; this agent may affect at most ${g.maxCount} at once` };
+    }
+    if (g.maxPerMinute !== undefined && n('#tool|' + spec.name) >= g.maxPerMinute) return { code: 'TOOL_RATE_LIMITED', detail: `This agent may run '${spec.name}' at most ${g.maxPerMinute} times a minute` };
+    const k = agent.limits.perMinuteByKind?.[spec.kind];
+    return k !== undefined && n('#kind|' + spec.kind) >= k ? { code: 'KIND_RATE_LIMITED', detail: `This agent may run at most ${k} '${spec.kind}' actions a minute` } : undefined;
+  }
+
   private rejectOversize(agent: AgentRecord, req: ProtectedRequest, policyVersion: number): Inspection {
     return { decision: 'BLOCK', risk: 'HIGH', riskScore: -1, riskFactors: ['not classified'], reasons: ['Request exceeds the maximum size'], findings: [{ code: 'REQUEST_TOO_LARGE', severity: 'medium', detail: 'Request exceeds the maximum size' }], matchedRules: [], agent, session: this.registry.sessions.get(req.sessionId), argsHash: 'oversize', policyVersion, agentEpoch: agent.epoch, taintCount: 0, injection: false };
   }
@@ -1221,7 +1240,7 @@ export class Firewall {
    * mutation, and everything after it cannot fail. Either the whole claim succeeds or NOTHING changes.
    * (Single-process guarantee. A shared store must implement this same check-then-mutate unit as one transaction.)
    */
-  private claim(r: { insp: Inspection; spec: ToolSpec; session: SessionRecord; idemKey?: string; correlationId: string; now: number }):
+  private claim(r: { insp: Inspection; spec: ToolSpec; session: SessionRecord; args: Record<string, unknown>; idemKey?: string; correlationId: string; now: number }):
     { ok: true; execId: string } | { ok: false; code: string; detail: string; severity: Severity } {
     const { insp, spec, session, now } = r; const agent = insp.agent; const orgId = agent.orgId;
     const fail = (code: string, detail: string, severity: Severity = 'medium') => ({ ok: false as const, code, detail, severity });
@@ -1249,10 +1268,13 @@ export class Firewall {
       const ck = checkAction(contract.contract, this.backend.intents.usage(session.id), { tool: spec.name, kind: spec.kind, resource: insp.resource, destinationDomains: insp.destinationDomains ?? [], amount: insp.amount });
       if (ck.deviations.length) return fail(ck.deviations[0].code, ck.deviations[0].detail, 'high');
     }
+    const lim = this.toolLimit(fresh, spec, r.args, now); if (lim) return fail(lim.code, lim.detail);   // C12: re-checked in the commit transaction
     if (insp.approval && !this.approvals.consume(insp.approval.id, orgId))              // compare-and-set: the first (and only failable) mutation
       return fail('APPROVAL_REUSED', 'approval was already used', 'high');
     // ---- from here on nothing can fail ----
     const execId = randomId('jti');
+    if (fresh.grants[spec.name]?.maxPerMinute !== undefined) this.backend.counters.record(agent.id, 'sig', '#tool|' + spec.name, now);
+    if (fresh.limits.perMinuteByKind?.[spec.kind] !== undefined) this.backend.counters.record(agent.id, 'sig', '#kind|' + spec.kind, now);
     if (r.idemKey) this.containment.idemRecord(orgId, agent.id, r.idemKey, insp.argsHash);
     if (spec.kind !== 'read') this.backend.intents.recordUsage(session.id, spec.name, insp.amount);
     // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a
@@ -1269,7 +1291,7 @@ export class Firewall {
     let status: Outcome['status']; let notify: Approval | undefined; let execId: string | undefined;
 
     if (insp.decision === 'ALLOW' && spec && session) {
-      const cl = this.claim({ insp, spec, session, idemKey: spec.requiresIdempotencyKey ? req.idempotencyKey : undefined, correlationId, now });
+      const cl = this.claim({ insp, spec, session, args: req.args, idemKey: spec.requiresIdempotencyKey ? req.idempotencyKey : undefined, correlationId, now });
       if (cl.ok) execId = cl.execId;
       else {   // lost a race (or state changed): NOTHING was claimed, so downgrade and fall through
         insp.findings.push({ code: cl.code, severity: cl.severity, detail: cl.detail }); insp.reasons.push(cl.detail);

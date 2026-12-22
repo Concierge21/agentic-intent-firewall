@@ -104,3 +104,16 @@ test('an expired agent key cannot read the stored outcome of an earlier request,
 test('lease lifetime is bounded by configuration checks', () => {
   for (const agentLeaseTtlMs of [0, 999, 3_600_001, 1.5, NaN, Infinity]) assert.throws(() => new Firewall({ signingKey: SECRET, agentLeaseTtlMs }), /agentLeaseTtlMs/);
 });
+
+test('lease: an MCP gateway works against an engine that requires leases, renews in time, and stops when the agent is suspended', async () => {
+  const { LeasingEngine } = await import('../../src/owner/protocol.ts'); const { serveEngine } = await import('../../src/owner/server.ts'); const { EngineClient } = await import('../../src/owner/client.ts'); const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const w = await apiWorld({ fw: { requireAgentLease: true, agentLeaseTtlMs: 60_000 } }); const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-ls-')); fs.chmodSync(d, 0o700); const own = await serveEngine(w.fw, { socketPath: path.join(d, 'e.sock') }); const c = new EngineClient(own.socketPath);
+  try {
+    const s = w.session().id; const q = (id: number) => ({ apiKey: w.apiKey, sessionId: s, tool: 'get_customer', args: { id } }); const issued = () => w.fw.audit.query('orgA', { type: 'agent.lease.issued' }).length;
+    assert.equal((await c.submit(q(1))).findings[0].code, 'AGENT_LEASE_REQUIRED', 'the bare key alone is refused');
+    const e = new LeasingEngine(c, () => w.clock.t); const rs = await Promise.all([2, 3, 4].map((i) => e.submit(q(i)))); assert.ok(rs.every((r) => r.status === 'EXECUTED')); assert.equal(issued(), 1, 'one lease for calls at the same time'); assert.ok((await e.agentToolCatalog(w.apiKey, s)).length > 0);
+    w.clock.t += 41_000; assert.equal((await e.submit(q(5))).status, 'EXECUTED'); assert.equal(issued(), 2, 'renewed before it ends');
+    w.fw.suspendAgent('adminA', 'orgA', w.agentId, 'test'); for (let i = 6; i < 9; i++) assert.equal((await e.submit(q(i))).status, 'DENIED'); w.fw.reinstateAgent('adminA', 'orgA', w.agentId); assert.equal((await e.submit(q(9))).status, 'EXECUTED', 'a new lease after reinstatement');
+    assert.equal((await e.submit({ ...q(10), apiKey: 'aifk.x.y' })).findings[0].code, 'UNAUTHENTICATED');
+  } finally { await c.close(); await own.close(); await w.close(); }
+});

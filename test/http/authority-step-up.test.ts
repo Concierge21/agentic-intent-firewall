@@ -14,7 +14,7 @@ const WIDENS = ['POST /v1/admin/users', 'POST /v1/admin/users/:userId/password',
 const WITHOUT = ['POST /v1/admin/users/:userId/disable', 'POST /v1/agents/:agentId/suspend', 'POST /v1/agents/:agentId/revoke', 'POST /v1/approvals/:approvalId/revoke',   // tighten only
   'POST /v1/approvals/:approvalId/decision',                                                                                                                         // its own check: approval-step-up.test.ts
   'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/tokens/:tokenId/revoke',                                                                          // self-service (password asks for the current one)
-  'POST /v1/sessions', 'POST /v1/sessions/:sessionId/content', 'PUT /v1/sessions/:sessionId/contract', 'POST /v1/audit/checkpoint', 'POST /v1/policy/simulate'].sort();   // daily work inside existing grants and policy
+  'POST /v1/sessions', 'POST /v1/sessions/:sessionId/content', 'PUT /v1/sessions/:sessionId/contract', 'POST /v1/audit/checkpoint', 'POST /v1/canaries', 'POST /v1/policy/simulate'].sort();   // daily work inside existing grants and policy
 const own = 'thief-picked-' + 'password-91';
 const acts = (w: AW): Array<[string, string, Record<string, unknown>]> => [
   ['POST', '/v1/admin/users', { userId: 'ghostA', role: 'APPROVER', password: own }], ['POST', '/v1/admin/users/approverA/password', { password: own }],

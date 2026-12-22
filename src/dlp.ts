@@ -19,6 +19,8 @@ function luhn(m: string): boolean {
   }
   return sum % 10 === 0;
 }
+/** A bare 13-digit number starting with 1 is a millisecond timestamp (2001-2033). No 13-digit card number starts with 1. */
+const EPOCH_MS = /^1\d{12}$/;
 const PATTERNS: Pattern[] = [
   { type: 'PRIVATE_KEY', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   { type: 'API_SECRET', re: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b|\bAKIA[0-9A-Z]{16}\b|\bghp_[A-Za-z0-9]{30,}\b|\bxox[abp]-[A-Za-z0-9-]{10,}\b/g },
@@ -26,7 +28,7 @@ const PATTERNS: Pattern[] = [
   { type: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   { type: 'PASSWORD_ASSIGNMENT', re: /\b(?:password|passwd|pwd|secret|api[_-]?key)\s*[:=]\s*[^\s,;'"]{6,}/gi },
   { type: 'SSN', re: /\b\d{3}-\d{2}-\d{4}\b/g },
-  { type: 'CREDIT_CARD', re: /\b(?:\d[ -]?){13,19}\b/g, validate: luhn },
+  { type: 'CREDIT_CARD', re: /\b(?:\d[ -]?){13,19}\b/g, validate: (m) => luhn(m) && !EPOCH_MS.test(m) },
   { type: 'IBAN', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g, validate: ibanOk },
   { type: 'EMAIL', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
 ];

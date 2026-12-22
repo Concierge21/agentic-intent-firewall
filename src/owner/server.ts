@@ -52,6 +52,7 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
         try {
           if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
           else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId) }); }
+          else if (f.m === 'lease' && engine.issueAgentLease) { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'lease needs apiKey and sessionId'); send({ i, r: await engine.issueAgentLease(f.p.apiKey, f.p.sessionId) }); }
           else throw new AifError('INVALID', 'unknown operation');
         } catch (e) { send({ i, e: e instanceof AifError ? { code: e.code, message: e.message } : { code: 'INTERNAL', message: 'internal error' } }); }   // no internal detail crosses the socket
         finally { inflight--; mine--; if (!inflight) idle?.(); }

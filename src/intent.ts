@@ -16,6 +16,7 @@
  *
  * Amendments go through Firewall.amendIntentContract (RBAC 'session:open', audited, version increments).
  */
+import { domainListed } from './destinations.ts';
 import { AifError } from './types.ts';
 import type { Decision, ToolKind } from './types.ts';
 
@@ -71,7 +72,7 @@ export function validateContract(raw: unknown): IntentContract {
 }
 
 const resOk = (pat: string[], v: string) => pat.some((p) => (p.endsWith('*') ? v.startsWith(p.slice(0, -1)) : v === p));
-const domOk = (pat: string[], d: string) => !!d && pat.some((p) => d === p || d.endsWith('.' + p));
+const domOk = (pat: string[], d: string) => domainListed(d, pat);
 
 /**
  * Compares one proposed action with the contract and with what the session has already done. Returns every deviation

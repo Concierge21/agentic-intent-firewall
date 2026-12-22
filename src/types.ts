@@ -51,8 +51,9 @@ export interface AgentRecord {
   status: 'active' | 'suspended' | 'revoked';
   /** Bumped on suspend/revoke/rotate: invalidates every outstanding execution token. */
   epoch: number;
-  grants: Record<string, { maxAmount?: number }>;
-  limits: { perMinute?: number; dailySpend?: number };
+  /** maxPerMinute and maxCount (affected records, from the tool's countField): C12 limits per tool */
+  grants: Record<string, { maxAmount?: number; maxPerMinute?: number; maxCount?: number }>;
+  limits: { perMinute?: number; dailySpend?: number; perMinuteByKind?: Partial<Record<ToolKind, number>> };
   environment: string;
   keyIssuedAt?: number;
 }

@@ -38,7 +38,7 @@ export class OpsBroker {
     fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
     this.journal = new OpsJournal(path.join(o.dir, 'journal.db'), o.key);
     this.fw = new Firewall({ signingKey: o.key, now, backend: openSqliteBackend({ path: path.join(o.dir, 'control-plane.db'), key: o.key, anchorDir: path.join(o.dir, 'anchors') }), adapterTimeoutMs: 15 * 60_000, sessionTtlMs: 3_600_000, agentKeyTtlMs: 3_600_000 });
-    this.fw.registerAdapter({ name: 'ops', mode: 'live', validateResult: (r) => r !== null && typeof r === 'object', execute: (tool, args, ctx) => this.handle(tool, args as any, ctx) });
+    this.fw.registerAdapter({ name: 'ops', mode: 'live', network: { processes: true }, validateResult: (r) => r !== null && typeof r === 'object', execute: (tool, args, ctx) => this.handle(tool, args as any, ctx) });
     this.bootstrap();
   }
   private now() { return (this.o.now ?? Date.now)(); }

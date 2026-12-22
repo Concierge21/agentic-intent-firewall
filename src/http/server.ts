@@ -108,12 +108,12 @@ function checkToolParams(spec: ToolSpec): void {
   if (keys.length > 100) throw new ValidationError('body.params', 'at most 100 parameters');
   for (const k of keys) { if (!RE.tool.test(k)) throw new ValidationError(`body.params.${k}`, 'invalid parameter name'); if (!['string', 'number', 'boolean', 'object', 'array'].includes((spec.params as any)[k])) throw new ValidationError(`body.params.${k}`, 'invalid type'); }
 }
-function checkGrants(g: Record<string, unknown>): Record<string, { maxAmount?: number }> {
-  const out: Record<string, { maxAmount?: number }> = {};
+function checkGrants(g: Record<string, unknown>): Record<string, { maxAmount?: number; maxPerMinute?: number; maxCount?: number }> {
+  const out: Record<string, { maxAmount?: number; maxPerMinute?: number; maxCount?: number }> = {};
   if (Object.keys(g).length > 200) throw new ValidationError('body.grants', 'too many grants');
   for (const [k, v] of Object.entries(g)) {
     if (!RE.tool.test(k)) throw new ValidationError(`body.grants.${k}`, 'invalid tool name');
-    out[k] = check({ t: 'object', props: { maxAmount: { t: 'number', min: 0, max: 1e12 } } }, v, `body.grants.${k}`);
+    out[k] = check({ t: 'object', props: { maxAmount: { t: 'number', min: 0, max: 1e12 }, maxPerMinute: { t: 'int', min: 1, max: 100_000 }, maxCount: { t: 'int', min: 1, max: 1_000_000 } } }, v, `body.grants.${k}`);
   }
   return out;
 }
@@ -168,7 +168,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/admin/users/:userId/tokens', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.listUserTokens(me(c), c.params.userId)) },
     { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM } } as Schema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
     { method: 'POST', path: '/v1/agents', access: A('agent:manage'), stepUp: true,
-      body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 } } }, environment: id(RE.name) } },
+      body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 }, perMinuteByKind: { t: 'object', props: Object.fromEntries(KINDS.map((k) => [k, { t: 'int', min: 1, max: 100_000 }])) as Record<string, Schema> } } }, environment: id(RE.name) } },
       handler: (c) => ok({ ...fw.registerAgent(me(c).userId, me(c).orgId, { name: c.body.name, grants: checkGrants(c.body.grants), limits: c.body.limits, environment: c.body.environment }), note: 'the API key is shown once; store it in the agent runtime secret store' }, 201) },
     { method: 'GET', path: '/v1/agents/:agentId', access: A('agent:suspend'), params: { agentId: RE.agent }, handler: (c) => ok(fw.agentInfo(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/agents/:agentId/suspend', access: A('agent:suspend'), params: { agentId: RE.agent }, body: { t: 'object', required: ['reason'], props: { reason: S.text(500, 1) } },
@@ -182,6 +182,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'POST', path: '/v1/sessions/:sessionId/content', access: A('session:open'), params: { sessionId: RE.session },
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
       handler: (c) => ok(fw.ingestAs(me(c).userId, me(c).orgId, c.params.sessionId, c.body)) },
+    // A decoy only adds an alarm, so it needs no confirmation
+    { method: 'POST', path: '/v1/canaries', access: A('integration:manage'), body: { t: 'object', required: ['label'], props: { label: S.text(200, 3) } }, handler: (c) => ok({ ...fw.createCanary(me(c).userId, me(c).orgId, c.body.label), note: 'shown once; plant it in data no workflow should ever send' }, 201) },
     /* ---- Session 2 (P-29): signed audit checkpoints (store them off-host) ---- */
     { method: 'POST', path: '/v1/audit/checkpoint', access: A('integration:manage'), handler: (c) => ok(fw.auditCheckpoint(me(c).userId, me(c).orgId), 201) },
     // Read-only, so a GET (AUDITOR routes are GET only). checkpoints = JSON array, URL-encoded; 16 KB cap (~60 checkpoints per call).

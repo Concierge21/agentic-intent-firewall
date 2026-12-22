@@ -4,7 +4,7 @@
  * guard changes: the owner runs the ordinary Firewall. What changes is that all callers share one group commit and one page cache
  * instead of competing for SQLite's single write lock.
  *
- * Only two agent-level operations cross the socket. There is no administrative operation, no raw authorize/execute (an
+ * Only agent-level operations cross the socket (submit, tool catalog, lease). There is no administrative operation, no raw authorize/execute (an
  * execution token never leaves the owner) and no storage access. Safety does NOT depend on the ownership lock: a second engine on
  * the same database is still correct, only slower.
  *
@@ -17,6 +17,28 @@ import type { Outcome, ToolSpec } from '../types.ts';
 export interface AgentEngine {
   submit(req: ProtectedRequest): Promise<Outcome>;
   agentToolCatalog(apiKey: string, sessionId: string): ToolSpec[] | Promise<ToolSpec[]>;
+  /** C6: exchanges the agent key for a short-lived lease of this session. */
+  issueAgentLease?(apiKey: string, sessionId: string): AgentLease | Promise<AgentLease>;
+}
+export interface AgentLease { lease: string; leaseId: string; sessionId: string; expiresAt: number }
+/**
+ * C6: the long-lived key goes out only to obtain a lease; every other call carries the lease. Renewed when a third of its time is left.
+ * When no lease can be had, the call is made with the key and the engine gives its own answer (suspended, expired,
+ * AGENT_LEASE_REQUIRED ...): this wrapper never decides anything and never repeats a call.
+ */
+export class LeasingEngine implements AgentEngine {
+  private e: AgentEngine; private held = new Map<string, { lease: string; renewAt: number }>(); private pending = new Map<string, Promise<string>>(); private now: () => number;
+  constructor(e: AgentEngine, now: () => number = Date.now) { this.e = e; this.now = now; }
+  private async credential(apiKey: string, sessionId: string): Promise<string> {
+    const k = sessionId + '|' + apiKey; const h = this.held.get(k); if (h && this.now() < h.renewAt) return h.lease;
+    let p = this.pending.get(k);
+    if (!p) { p = (async () => { try { const l = await this.e.issueAgentLease!(apiKey, sessionId); const t = this.now(); this.held.set(k, { lease: l.lease, renewAt: t + (l.expiresAt - t) * 2 / 3 }); return l.lease; } catch { this.held.delete(k); return apiKey; } finally { this.pending.delete(k); } })(); this.pending.set(k, p); }
+    return p;
+  }
+  /** A lease refused as no longer valid (rotation, suspension) is dropped, so the NEXT call asks for a new one. */
+  private drop(apiKey: string, sessionId: string): void { this.held.delete(sessionId + '|' + apiKey); }
+  async submit(req: ProtectedRequest): Promise<Outcome> { const r = await this.e.submit({ ...req, apiKey: await this.credential(req.apiKey, req.sessionId) }); if (r.findings[0]?.code === 'UNAUTHENTICATED') this.drop(req.apiKey, req.sessionId); return r; }
+  async agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { try { return await this.e.agentToolCatalog(await this.credential(apiKey, sessionId), sessionId); } catch (e) { this.drop(apiKey, sessionId); throw e; } }
 }
 /** A request may carry 64 KB of arguments; as UTF-8 JSON that is at most about 3 times larger, plus the envelope. */
 export const MAX_REQUEST_FRAME = 256 * 1024;
