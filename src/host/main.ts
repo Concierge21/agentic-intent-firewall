@@ -6,9 +6,17 @@
  *   node src/host/main.ts remote-off   switch remote access off now
  *   node src/host/main.ts stop         shut AIF down
  *   node src/host/main.ts logs         the recovery log
+ *   node src/host/main.ts backup <new file>      copy the database safely (also while AIF is running)
+ *   node src/host/main.ts restore <backup file>  put a backup in place (AIF must be stopped; every agent starts blocked, see docs/host/RECOVERY.md)
+ *   node src/host/main.ts reset-password         new password for the administrator created at setup (asks for it)
  * Options: --home <folder> (default ~/.aif-host), --no-open (do not open a browser)
  */
 import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { acquireLock } from './lock.ts';
+import { baseEnv } from './service.ts';
 import { pathsFor } from './config.ts';
 import { AlreadyRunning, HostManager } from './manager.ts';
 import { openBrowser } from './browser.ts';
@@ -22,6 +30,13 @@ const quit = (code: number) => { if (process.env.AIF_LAUNCHER && process.stdin.i
 async function call(method: string, path: string): Promise<any> {
   let c: any; try { c = JSON.parse(fs.readFileSync(p.at('control.json'), 'utf8')); } catch { return null; }
   try { const r = await fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, headers: { 'x-aif-control': c.secret, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) }, body: method === 'POST' ? '{}' : undefined, signal: AbortSignal.timeout(20_000) }); return await r.json(); } catch { return null; }
+}
+/** The existing operator tool (src/cli.ts) with this home folder's paths filled in. */
+const operator = (args: string[], input?: string) => spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../cli.ts', import.meta.url)), ...args], { encoding: 'utf8', input, windowsHide: true, env: { ...baseEnv(), AIF_DB_PATH: p.db, AIF_ANCHOR_DIR: p.anchors, AIF_SIGNING_KEY_FILE: p.signingKey, AIF_KEYRING_DIR: p.keyring } });
+async function askHidden(q: string): Promise<string> {
+  const i = process.stdin; if (!i.isTTY) { let t = ''; for await (const d of i) t += d; return t.replace(/\r?\n$/, ''); }
+  process.stdout.write(q); i.setRawMode(true); i.resume(); let t = '';
+  return new Promise((ok) => i.on('data', function f(d: Buffer) { for (const c of d.toString('utf8')) { if (c === '\r' || c === '\n') { i.off('data', f); i.setRawMode(false); i.pause(); say(''); ok(t); return; } if (c === '\u0003') process.exit(130); t = c === '\u007f' || c === '\b' ? t.slice(0, -1) : t + c; } }));
 }
 if (cmd === 'start') {
   say('\n  AIF · Agentic Intent Firewall\n  Keep this window open while you use AIF. Press Ctrl+C to shut it down.\n');
@@ -39,4 +54,12 @@ if (cmd === 'start') {
 } else if (cmd === 'remote-off') { const r = await call('POST', '/remote/off'); say(r?.ok ? 'Remote access is off.' : 'AIF is not running, so remote access is off.'); process.exit(0); }
 else if (cmd === 'stop') { const r = await call('POST', '/shutdown'); say(r?.ok ? 'AIF is shutting down.' : 'AIF is not running.'); process.exit(0); }
 else if (cmd === 'logs') { try { say(fs.readFileSync(p.at('recovery.log'), 'utf8').trimEnd()); } catch { say('No log yet.'); } process.exit(0); }
-else { say('Use: start | status | remote-off | stop | logs   [--home <folder>] [--no-open]'); process.exit(2); }
+else if (cmd === 'backup' && argv[1]) { const r = operator(['backup', '--to', path.resolve(argv[1])]); say(r.status === 0 ? `Backup saved: ${path.resolve(argv[1])}\nIt holds your AIF data but not the keys. Keep a separate, private copy of the "keys" folder: without it a backup cannot be used.` : r.stderr.trim()); process.exit(r.status ?? 1); }
+else if (cmd === 'restore' && argv[1]) {
+  const l = acquireLock(p.at('host.lock')); if (!l) { say('Stop AIF first.'); process.exit(1); }
+  const r = operator(['restore', '--from', path.resolve(argv[1])]); l.release(); say(r.status === 0 ? 'The backup is in place. For safety every organization starts blocked, open approvals are cancelled, everybody must sign in again and agents need new keys. Read docs/host/RECOVERY.md before you unblock.' : r.stderr.trim()); process.exit(r.status ?? 1);
+} else if (cmd === 'reset-password') {
+  let who: any; try { who = JSON.parse(fs.readFileSync(p.at('setup-complete'), 'utf8')); } catch { say('AIF has not been set up yet.'); process.exit(1); }
+  const a = await askHidden(`New password for ${who.userId}: `); if (process.stdin.isTTY && a !== await askHidden('Again: ')) { say('The two passwords are not the same.'); process.exit(1); }
+  const r = operator(['set-password', '--org', who.orgId, '--user', who.userId], a + '\n'); say(r.status === 0 ? 'The password is changed and every earlier sign-in has ended.' : r.stderr.trim()); process.exit(r.status ?? 1);
+} else { say('Use: start | status | remote-off | stop | logs | backup <file> | restore <file> | reset-password   [--home <folder>] [--no-open]'); process.exit(2); }

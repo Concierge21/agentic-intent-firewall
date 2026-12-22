@@ -104,6 +104,13 @@ test('8: the database and the engine have no network address of their own; only 
   if (process.platform !== 'win32') for (const f of [w.p.db, w.p.signingKey, w.p.at('control.json'), w.p.at('access.log')].filter((x) => fs.existsSync(x))) assert.equal(fs.statSync(f).mode & 0o077, 0, f);
 });
 
+test('4: backup while running, restore (blocked until reviewed), password reset: through the launcher program', async () => {
+  const w = mk(); await w.setup(); const run = (args: string[], input = '') => spawnSync(process.execPath, ['--no-warnings', MAIN, ...args, '--home', w.home], { encoding: 'utf8', input }); const b = path.join(w.tdir, 'copy.db');
+  assert.equal(run(['backup', b]).status, 0); assert.equal(run(['restore', b]).status, 1, 'refused while AIF runs'); assert.equal((await w.login()).status, 200); await w.h.shutdown('test');
+  const r = run(['restore', b]); assert.equal(r.status, 0, r.stderr + r.stdout); await w.start(); await w.ready(); await w.owner(); const l = await w.login(); assert.equal(l.status, 200); const log = await w.local('GET', '/v1/audit?limit=20', undefined, { authorization: 'Bearer ' + l.json.data.token }); assert.match(log.body, /admin\.restore\.lockdown/, 'restored data starts locked down'); await w.h.shutdown('test');
+  const pw = 'New-' + w.password; assert.equal(run(['reset-password'], 'short\n').status, 1); assert.equal(run(['reset-password'], pw + '\n').status, 0); await w.start(); await w.ready(); assert.equal((await w.login()).status, 401); assert.equal((await w.login(undefined, pw)).status, 200);
+});
+
 test('the host controls need the launcher\'s one-time link, the right origin and the right address', async () => {
   const w = mk(); await w.setup(); const port = w.h.gate.localPort(); const code = /#open=([^&]+)/.exec(w.opened[0])![1]; const none = { cookie: '' };
   assert.equal((await w.local('POST', '/host/api/session', { code }, none)).status, 401, 'the link works once');

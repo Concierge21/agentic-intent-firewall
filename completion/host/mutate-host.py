@@ -3,6 +3,8 @@
 import os, shutil, subprocess, sys, tempfile
 R=os.path.abspath(os.path.join(os.path.dirname(__file__),'..','..')); U,L,M='units','local','remote'
 MUT=[
+# controls: nothing is changed, so these must be NOT NOTICED
+('C1','src/host/gate.ts',"","",L),('C2','src/host/gate.ts',"","",M),('C3','src/host/gate.ts',"","",U),
 ('H01','src/host/gate.ts',"if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)","if (false)",L),
 ('H02','src/host/gate.ts',"if (Object.keys(q.headers).some(","if (false && Object.keys(q.headers).some(",L),
 ('H03','src/host/gate.ts',"if (!control && (q.headers.origin !== origin","if (false && (q.headers.origin !== origin",L),
@@ -47,15 +49,15 @@ MUT=[
 want=set(sys.argv[1:]); killed=0; alive=[]; total=0
 for i,f,a,b,t in MUT:
     if want and i not in want: continue
-    total+=1; d=tempfile.mkdtemp(prefix='aif-mut-')
+    total+=not i.startswith('C'); d=tempfile.mkdtemp(prefix='aif-mut-')
     try:
         subprocess.run(['git','clone','-q','--shared',R,d+'/r'],check=True); os.symlink(R+'/node_modules',d+'/r/node_modules')
         for x in os.listdir(R+'/dashboard/public'):
             if x.endswith('.js') and not os.path.exists(f'{d}/r/dashboard/public/{x}'): shutil.copy(f'{R}/dashboard/public/{x}',f'{d}/r/dashboard/public/{x}')
-        p=d+'/r/'+f; s=open(p).read(); assert s.count(a)==1,(i,'pattern found',s.count(a)); open(p,'w').write(s.replace(a,b))
+        p=d+'/r/'+f; s=open(p).read(); assert not a or s.count(a)==1,(i,'pattern found',s.count(a)); open(p,'w').write(s.replace(a,b) if a else s)
         try: r=subprocess.run(['node','--no-warnings','--test',f'test/host/{t}.test.ts'],cwd=d+'/r',capture_output=True,text=True,timeout=240,env={**os.environ,'AIF_ANCHOR_DIR':tempfile.mkdtemp(dir=d)}).returncode
         except subprocess.TimeoutExpired: r=1
-        ok=r!=0; killed+=ok; print(i,'noticed' if ok else 'NOT NOTICED',f,flush=True)
-        if not ok: alive.append(i)
+        ok=r!=0; ctl=i.startswith('C'); killed+=ok and not ctl; print(i,('CONTROL FAILED' if ok else 'control passes') if ctl else 'noticed' if ok else 'NOT NOTICED',f if not ctl else t,flush=True)
+        if not ok and not ctl: alive.append(i)
     finally: subprocess.run(['pkill','-9','-f',d]); shutil.rmtree(d,ignore_errors=True)
 print(f'{killed} of {total} noticed; not noticed: {alive}')
