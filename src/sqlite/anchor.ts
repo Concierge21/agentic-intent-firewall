@@ -21,6 +21,7 @@
  *   A crash between the steps leaves states the next opener on the SAME file can recognise; the same state seen from a
  *   DIFFERENT file (a copy) is ambiguous and therefore refused (FORK_SUSPECTED).
  */
+import { modeTooOpen } from '../platform.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -71,7 +72,7 @@ export function checkAnchorDir(dir: string, create: boolean): string | null {
     if (!fs.existsSync(dir)) { if (!create) return `anchor directory ${dir} does not exist`; fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); }
     const st = fs.lstatSync(dir);
     if (!st.isDirectory()) return `${dir} is not a directory`;
-    if ((st.mode & 0o022) !== 0) return `${dir} is group- or world-writable (mode ${(st.mode & 0o777).toString(8)}); chmod 700 it`;
+    if (modeTooOpen(st.mode, 0o022)) return `${dir} is group- or world-writable (mode ${(st.mode & 0o777).toString(8)}); chmod 700 it`;
     if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return `${dir} is owned by uid ${st.uid}, not by this process (uid ${process.getuid()})`;
     return null;
   } catch (e) { return `anchor directory ${dir} is not accessible: ${(e as Error).message}`; }
@@ -178,7 +179,7 @@ export class RollbackGuard {
     try {
       const st = fs.lstatSync(this.anchorPath());
       if (!st.isFile()) return mk('ANCHOR_INVALID', 'anchor path is not a regular file', { dbGen: d.gen });
-      if ((st.mode & 0o077) !== 0) return mk('ANCHOR_INSECURE', `anchor file mode ${(st.mode & 0o777).toString(8)} is accessible by group/others`, { dbGen: d.gen });
+      if (modeTooOpen(st.mode, 0o077)) return mk('ANCHOR_INSECURE', `anchor file mode ${(st.mode & 0o777).toString(8)} is accessible by group/others`, { dbGen: d.gen });
     } catch { return mk('ANCHOR_MISSING', `no anchor ${this.anchorPath()} for lineage ${d.lineage}`, { dbGen: d.gen }); }
     try {
       // The database and the anchor are two files: read them as ONE consistent view. Without a lock, another process on the

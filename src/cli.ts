@@ -6,6 +6,7 @@
  * (The HTTP server is src/server-main.ts.) Config: AIF_DB_PATH, AIF_ANCHOR_DIR (REQUIRED here: the rollback anchor directory, outside the
  * database directory and its backups), AIF_SIGNING_KEY_FILE (preferred) or AIF_SIGNING_KEY, AIF_DB_SYNC=FULL|NORMAL.
  */
+import { modeTooOpen } from './platform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadSigningKey } from './config.ts';
@@ -34,7 +35,7 @@ const need = (n: string) => { const v = flag(n); if (!v) throw new Error(`--${n}
 /** The password comes from --password-file (must not be group/world readable) or stdin; never from argv, never echoed. */
 async function readPassword(): Promise<string> {
   const f = flag('password-file');
-  if (f) { const st = fs.statSync(f); if ((st.mode & 0o077) !== 0) throw new Error(`${f} is accessible by group/others; chmod 600 it`); return fs.readFileSync(f, 'utf8').replace(/\r?\n$/, ''); }
+  if (f) { const st = fs.statSync(f); if (modeTooOpen(st.mode, 0o077)) throw new Error(`${f} is accessible by group/others; chmod 600 it`); return fs.readFileSync(f, 'utf8').replace(/\r?\n$/, ''); }
   if (process.stdin.isTTY) process.stderr.write('password (input is not hidden; prefer --password-file): ');
   const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
@@ -66,7 +67,7 @@ async function main() {
       if (!integrity.ok) { out({ refused: 'the backup does not verify (integrity, schema or signatures)', report: integrity }); process.exitCode = 2; break; }
       const target = dbPath(); const tmp = `${target}.restoring-${process.pid}`;
       fs.copyFileSync(from, tmp); fs.chmodSync(tmp, 0o600);
-      const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+      const fd = fs.openSync(tmp, 'r+'); fs.fsyncSync(fd); fs.closeSync(fd);
       for (const s of ['-wal', '-shm']) fs.rmSync(target + s, { force: true });
       fs.renameSync(tmp, target);
       const b = open(true); const before = b.restoreState();

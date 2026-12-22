@@ -1,0 +1,63 @@
+/**
+ * Database work done by the Host Manager in a separate short-lived process:
+ *   db-task.ts check full|quick   health check before the backend may start (prints one JSON line)
+ *   db-task.ts setup              first run: keys, database, first organization and its administrator (reads JSON on stdin)
+ * Paths come from AIF_HOME. The password is read from stdin, used once and never written anywhere.
+ */
+import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { loadSigningKey } from '../config.ts';
+import { Keyring } from '../keyring.ts';
+import { Firewall } from '../gateway.ts';
+import { AdminAuth, PasswordHasher } from '../http/index.ts';
+import { Db, RollbackGuard, checkSchema, openSqliteBackend, verifyDatabase } from '../sqlite/index.ts';
+import { ensureDirs, pathsFor, writePrivate } from './config.ts';
+
+export interface DbHealth { ok: boolean; mode: string; detail: string; executions?: { unknown: number; executing: number; pending: number }; freshness?: string }
+const p = pathsFor(); const out = (v: unknown) => process.stdout.write(JSON.stringify(v) + '\n');
+const env = { AIF_SIGNING_KEY_FILE: p.signingKey };
+
+function check(mode: string): DbHealth {
+  if (!fs.existsSync(p.db)) return { ok: false, mode, detail: 'the database file is missing' };
+  if (mode === 'full') {
+    const r = verifyDatabase(p.db, loadSigningKey(env), { anchorDir: p.anchors, keyring: Keyring.load(p.keyring) });
+    const pendingOnly = r.schema.pending.length > 0;          // an AIF upgrade: the backend applies the migrations when it opens the database
+    const broken = r.orgs.filter((o) => !o.auditOk || !o.policyOk).map((o) => o.orgId);
+    const why = r.integrity !== 'ok' ? 'the database file is damaged' : r.freshness.status !== 'FRESH' ? `the database cannot be proven current (${r.freshness.status}): ${r.freshness.detail}` : broken.length ? `the audit or policy chain does not verify for: ${broken.join(', ')}` : !r.schema.ok && !pendingOnly ? r.schema.problems.join('; ') : '';
+    return { ok: !why, mode, detail: why || 'file integrity, freshness, schema, audit and policy chains verified', executions: r.executions, freshness: r.freshness.status };
+  }
+  const db = new Db({ path: p.db, readOnly: true }); const g = new RollbackGuard(db, { anchorDir: p.anchors });
+  try {
+    const q = String((db.get<any>('PRAGMA quick_check(1)') ?? {}).quick_check ?? 'unknown'); const f = g.report(); const s = checkSchema(db);
+    const upgrade = s.problems.every((x) => /^migration \d+ not applied$/.test(x));
+    const why = q !== 'ok' ? 'the database file is damaged' : f.status !== 'FRESH' ? `the database cannot be proven current (${f.status}): ${f.detail}` : !s.ok && !upgrade ? s.problems.join('; ') : '';
+    const n = (x: string) => Number(db.get<any>('SELECT COUNT(*) AS n FROM executions WHERE state=?', x)?.n ?? 0);
+    return { ok: !why, mode, detail: why || 'file structure, freshness and schema verified', freshness: f.status, ...(why ? {} : { executions: { unknown: n('UNKNOWN'), executing: n('EXECUTING'), pending: n('PENDING') } }) };
+  } finally { g.closeAnchor(); db.close(); }
+}
+
+async function setup(): Promise<void> {
+  const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
+  const q = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { orgId: string; orgName: string; userId: string; password: string };
+  if (fs.existsSync(p.at('setup-complete'))) throw new Error('AIF is already set up');
+  ensureDirs(p);
+  if (!fs.existsSync(p.signingKey)) writePrivate(p.signingKey, randomBytes(48).toString('base64') + '\n');
+  if (!fs.existsSync(p.keyring + '/keyring.json')) Keyring.init(p.keyring);
+  const key = loadSigningKey(env); const keyring = Keyring.load(p.keyring);
+  const backend = openSqliteBackend({ path: p.db, key, keyring, anchorDir: p.anchors });
+  try {
+    const fw = new Firewall({ signingKey: key, keyring, backend }); const hasher = new PasswordHasher();
+    const auth = new AdminAuth(fw, key, { hasher }); const others = backend.db.all<any>('SELECT id FROM orgs WHERE id<>?', q.orgId);
+    if (others.length) throw new Error('this database already contains another organization');
+    // An earlier attempt may have stopped after creating the account but before setup was marked complete: finish it with the password typed now.
+    if (fw.registry.orgs.has(q.orgId)) await auth.setPasswordCli(q.orgId, q.userId, q.password); else await auth.bootstrap(q);
+  } finally { backend.close(); }
+  writePrivate(p.at('setup-complete'), JSON.stringify({ at: new Date().toISOString(), orgId: q.orgId, userId: q.userId }) + '\n');
+}
+
+try {
+  if (process.argv[2] === 'check') out(check(process.argv[3] === 'full' ? 'full' : 'quick'));
+  else if (process.argv[2] === 'setup') { await setup(); out({ ok: true }); }
+  else throw new Error('usage: db-task.ts check full|quick | setup');
+  process.exit(0);
+} catch (e) { out({ ok: false, mode: process.argv[3] ?? '', detail: String((e as Error).message).slice(0, 400) }); process.exit(0); }

@@ -20,6 +20,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { join } from 'node:path';
 import { AifError } from './types.ts';
 import { canonical } from './crypto.ts';
+import { modeTooOpen } from './platform.ts';
 
 export type KeyPurpose = 'token' | 'audit' | 'checkpoint';
 export const PURPOSES: readonly KeyPurpose[] = ['token', 'audit', 'checkpoint'];
@@ -122,7 +123,7 @@ export class Keyring {
     const path = join(dir, 'keyring.json');
     if (!existsSync(path)) throw new AifError('CONFIG', `KEYRING_MISSING: no keyring.json in ${dir}`);
     const st = statSync(path);
-    if ((st.mode & 0o077) !== 0) throw new AifError('CONFIG', 'KEYRING_PERMISSIONS: keyring.json must not be readable by group or others (chmod 600)');
+    if (modeTooOpen(st.mode, 0o077)) throw new AifError('CONFIG', 'KEYRING_PERMISSIONS: keyring.json must not be readable by group or others (chmod 600)');
     try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return inconsistent('keyring.json is not valid JSON'); }
   }
   private recover(): void {

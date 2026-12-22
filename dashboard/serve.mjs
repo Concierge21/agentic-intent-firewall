@@ -14,6 +14,8 @@
  * Usage: [AIF_API_URL=http://127.0.0.1:8787] node dashboard/serve.mjs [port]      (default port 4173, binds 127.0.0.1)
  */
 import http from 'node:http';
+import { isIP } from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 import https from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -36,6 +38,10 @@ if (process.env.AIF_API_URL) {
   if (u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search) throw new Error('AIF_API_URL must be a bare origin, e.g. http://127.0.0.1:8787');
   API = u;
 }
+/** Host runtime v1: when set, ONLY the host's front door may use this server (it sends this token), and the client address it reports is used. */
+const GATE = process.env.AIF_DASHBOARD_GATE_TOKEN || null; delete process.env.AIF_DASHBOARD_GATE_TOKEN;
+const fromGate = (req) => { const h = Buffer.from(String(req.headers['x-aif-gate'] || '')), g = Buffer.from(GATE); return h.length === g.length && timingSafeEqual(h, g); };
+const clientIp = (req) => { const v = GATE ? String(req.headers['x-aif-client-ip'] || '') : ''; return isIP(v) ? v : (req.socket.remoteAddress || '').replace(/^::ffff:/, ''); };
 const TIMEOUT_MS = Number(process.env.AIF_PROXY_TIMEOUT_MS || 15_000);
 const BODY_LIMIT = 16 * 1024;
 const ID = '[A-Za-z0-9_-]{1,80}';
@@ -100,7 +106,7 @@ async function proxy(req, res, path, search) {
     if (d.err) { log({ ev: 'proxy.refused', method: req.method, path, reason: 'decision body' }); return jsonError(res, 400, 'INVALID_DECISION_BODY', d.err); }
     chunks.length = 0; chunks.push(Buffer.from(d.body)); n = chunks[0].length;        // forward the canonical body, never the raw bytes
   }
-  const headers = { accept: 'application/json', 'x-forwarded-for': (req.socket.remoteAddress || '').replace(/^::ffff:/, '') };
+  const headers = { accept: 'application/json', 'x-forwarded-for': clientIp(req) };
   if (typeof req.headers.authorization === 'string') headers.authorization = req.headers.authorization;
   if (req.method === 'POST' && n > 0) { headers['content-type'] = 'application/json'; headers['content-length'] = String(n); }
   const target = new URL(path + (search || ''), API);
@@ -123,6 +129,7 @@ async function proxy(req, res, path, search) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    if (GATE && !fromGate(req)) { jsonError(res, 403, 'GATE_ONLY', 'open AIF through its front door'); return; }
     const raw = req.url || '/';
     const q = raw.indexOf('?'); const rawPath = q < 0 ? raw : raw.slice(0, q); const search = q < 0 ? '' : raw.slice(q);
     let path;

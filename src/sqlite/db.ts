@@ -173,7 +173,7 @@ export function publishNewDatabaseFile(target: string, init?: (db: DatabaseSync)
     const db = new DatabaseSync(tmp);
     try { db.exec('PRAGMA journal_mode=WAL'); init?.(db); } finally { db.close(); }
     if (fs.existsSync(tmp + '-wal') && fs.statSync(tmp + '-wal').size > 0) throw new Error('internal: the new database was not fully checkpointed');
-    const fd = fs.openSync(tmp, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const fd = fs.openSync(tmp, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     hooks.beforePublish?.();
     try { fs.linkSync(tmp, target); }
     catch (e: any) {

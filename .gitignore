@@ -2,3 +2,7 @@ node_modules/
 *.db
 *.db-*
 /data/
+# built from dashboard/src by "npm run build:dashboard"
+/dashboard/public/*.js
+!/dashboard/public/boot.js
+!/dashboard/public/pair.js

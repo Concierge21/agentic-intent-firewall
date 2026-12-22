@@ -7,6 +7,8 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "start": "node launch/prepare.mjs && node --no-warnings src/host/main.ts",
+    "build:dashboard": "tsc -p dashboard/tsconfig.app.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "bench": "node bench/bench.ts",
     "typecheck": "tsc --noEmit",

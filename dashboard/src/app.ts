@@ -11,6 +11,7 @@ import * as L from './live.ts';
 import { liveView, loginView, wireLiveFilters, wireApprovals, ui as LUI } from './live-views.ts';
 import * as AF from './approval-flow.ts';
 import type { RangeKey } from './live-metrics.ts';
+import { mountHost, hostChip } from './host.ts';
 import { fmtAgo, fmtClock, fmtTime } from './format.ts';
 
 interface Nav { id: string; label: string; icon: string; desc: string; built: boolean }
@@ -26,6 +27,8 @@ const NAV: Nav[] = [
 ];
 
 const state = { route: 'command', range: '7d', navOpen: false, notifOpen: false, acctOpen: false, mode: 'demo' as 'demo' | 'live' | 'login', backendConfigured: false };
+/** Host runtime v1: set when the page was opened through the Host Manager's front door. */
+let hosted = false; let hostDown = false; let leaveHost: (() => void) | null = null;
 const isLive = () => state.mode === 'live' && !!L.current();
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 
@@ -54,7 +57,7 @@ function shell(): void {
       <div class="topbar">
         <button class="hamb" id="hamb" aria-label="Toggle navigation">${icon('menu')}</button>
         <div class="crumb">AIF / <b id="crumb">Command Center</b></div>
-        <span id="conn"></span><div class="search"><label class="sr-only" for="globalsearch">${isLive() ? 'Search live decisions' : 'Search demo data'}</label>${icon('search')}<input id="globalsearch" placeholder="Search agents, actions, events…" autocomplete="off"></div>
+        <span id="hostchip"></span><span id="conn"></span><div class="search"><label class="sr-only" for="globalsearch">${isLive() ? 'Search live decisions' : 'Search demo data'}</label>${icon('search')}<input id="globalsearch" placeholder="Search agents, actions, events…" autocomplete="off"></div>
         <button class="iconbtn" id="bell" aria-label="${isLive() ? 'Notifications' : 'Notifications (demo)'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif">${icon('bell')}<span class="badge" id="bellcount">${isLive() ? '' : D.NOTIFICATIONS.length}</span></button>
         ${isLive() ? liveAccount() : `<div class="acct-wrap"><button class="usermenu" id="usermenu" aria-haspopup="menu" aria-expanded="false" aria-controls="acct"><span class="avatar">${D.USER.initials}</span><span class="who">${D.USER.name}<br><small>${D.USER.role} · ${D.USER.org}</small></span></button><div class="acct" id="acct" role="menu" aria-label="Account"><div class="acct-h"><b>${esc(D.USER.name)}</b><small>Demo identity: synthetic, not a real account</small></div><div class="acct-row"><span>Role</span><b>${esc(D.USER.role)}</b></div><div class="acct-row"><span>Organization</span><b>${esc(D.USER.org)} (demo)</b></div><div class="acct-row"><span>Session</span><b>None: no authentication in this build</b></div><button class="acct-item" role="menuitem" disabled title="Sign-in and sign-out arrive with backend integration">Sign out: unavailable (no session)</button></div></div>`}
       </div>
@@ -86,12 +89,14 @@ function toggleAcct(v?: boolean){ state.acctOpen = v ?? !state.acctOpen; documen
 
 function navigate(route: string){
   if (route !== state.route || route === 'approvals') { if (!AF.state.inFlight) AF.reset(); }   // Batch 7.4: leaving (or re-entering) Approvals closes a detail view; never while a decision is in flight
+  leaveHost?.(); leaveHost = null;
   state.route = route; toggleNav(false);
   document.querySelectorAll('[data-route]').forEach((a)=>a.classList.toggle('active',(a as HTMLElement).dataset.route===route));
   const n = NAV.find((x)=>x.id===route)!; $('#crumb').textContent = n.label;
   const c = $('#content'); c.scrollTo?.(0,0); window.scrollTo(0,0);
   c.innerHTML = `<div class="state"><div class="spinner"></div><p>Loading ${esc(n.label)}…</p></div>`;
   // brief, visible loading state then render (no backend; purely presentational)
+  if (route === 'host') { c.innerHTML = `${pageHead(n)}<div id="hostview"></div>`; leaveHost = mountHost(document.getElementById('hostview')!); const d = L.current(); if (d) updateLiveChrome(d); return; }
   if (isLive()) { renderLive(); return; }
   window.setTimeout(() => { try { c.innerHTML = view(route, n); afterRender(route); } catch (err) { c.innerHTML = errorState(String(err)); } }, 120);
 }
@@ -363,6 +368,7 @@ function renderLive(force = false){
   const d = L.current(); if (!d) return;
   // Batch 7.4: polling never re-renders the Approvals screen while a confirmation is open or a decision is in flight
   if (!force && state.route === 'approvals' && AF.holding()) { updateLiveChrome(d); return; }
+  if (state.route === 'host') { updateLiveChrome(d); return; }        // the host screen refreshes itself
   const c = $('#content'); const n = NAV.find((x)=>x.id===state.route)!;
   const act = document.activeElement as HTMLInputElement | null; const focusId = act && c.contains(act) && act.id ? act.id : null; const caret = focusId ? act!.selectionStart : null;
   const y = window.scrollY;
@@ -372,14 +378,14 @@ function renderLive(force = false){
   updateLiveChrome(d);
 }
 function updateLiveChrome(d: NonNullable<ReturnType<typeof L.current>>){
-  const stale = !d.lastSuccess || Date.now() - d.lastSuccess > L.STALE_AFTER_MS || d.connection === 'disconnected';
+  const stale = !d.lastSuccess || Date.now() - d.lastSuccess > L.STALE_AFTER_MS || d.connection === 'disconnected' || hostDown;
   const conn = document.getElementById('conn');
-  if (conn) conn.innerHTML = d.connection === 'disconnected' ? `<span class="conn disc" role="status">DISCONNECTED · last ${d.lastSuccess ? esc(fmtClock(d.lastSuccess)) : 'never'}</span>`
+  if (conn) conn.innerHTML = d.connection === 'disconnected' || hostDown ? `<span class="conn disc" role="status">DISCONNECTED · last ${d.lastSuccess ? esc(fmtClock(d.lastSuccess)) : 'never'}</span>`
     : stale ? `<span class="conn stale" role="status">STALE · last ${d.lastSuccess ? esc(fmtClock(d.lastSuccess)) : 'never'}</span>`
     : d.connection === 'degraded' ? `<span class="conn stale" role="status">PARTIAL · ${esc(fmtClock(d.lastSuccess!))}</span>`
     : `<span class="conn live" role="status" title="Last successful update">${d.refreshing ? 'LIVE · refreshing…' : `LIVE · ${esc(fmtClock(d.lastSuccess!))}`}</span>`;
   const f = document.getElementById('sideftr');
-  if (f) f.innerHTML = `<div class="${d.connection === 'connected' && !stale ? 'live' : 'demo'}"><span class="dot"></span>${d.connection === 'disconnected' ? 'DISCONNECTED' : stale ? 'STALE DATA' : d.connection === 'degraded' ? 'PARTIAL DATA' : 'LIVE DATA'}</div><div style="margin-top:6px">${esc(d.session.orgId)} · ${esc(d.session.role)}</div>`;
+  if (f) f.innerHTML = `<div class="${d.connection === 'connected' && !stale ? 'live' : 'demo'}"><span class="dot"></span>${d.connection === 'disconnected' || hostDown ? 'DISCONNECTED' : stale ? 'STALE DATA' : d.connection === 'degraded' ? 'PARTIAL DATA' : 'LIVE DATA'}</div><div style="margin-top:6px">${esc(d.session.orgId)} · ${esc(d.session.role)}</div>`;
   // Batch 7.3: counts over ALL records (server-side), pending by EFFECTIVE status (the engine's expiry rule)
   const pend = d.approvals.data?.counts.byEffectiveStatus.PENDING;
   const np = document.getElementById('navpending'); if (np) np.textContent = pend === undefined ? '' : String(pend);
@@ -434,9 +440,11 @@ setInterval(()=>{ const d = L.current(); if (d && isLive()) updateLiveChrome(d);
 
 /* ---------------- boot ---------------- */
 async function boot(){
-  let cfg: { liveBackend?: boolean } = {};
+  let cfg: { liveBackend?: boolean; host?: string } = {};
   try { const r = await fetch('/dashboard-config.json', { cache: 'no-store', credentials: 'omit' }); if (r.ok) cfg = await r.json(); } catch { /* no config: demo only */ }
   state.backendConfigured = cfg.liveBackend === true;
+  hosted = cfg.host === 'local' || cfg.host === 'remote';
+  if (hosted) { NAV.push({ id: 'host', label: 'Host & access', icon: 'plug', desc: 'The computer AIF runs on, who can reach it from outside, and what that costs.', built: true }); const tick = async () => { const h = await hostChip(); const el = document.getElementById('hostchip'); if (el && el.innerHTML !== h.html) el.innerHTML = h.html; if (h.down !== hostDown) { hostDown = h.down; const d = L.current(); if (d && isLive()) updateLiveChrome(d); } }; setInterval(() => void tick(), 5000); void tick(); }
   if (state.backendConfigured) showLogin({}); else startDemo();
   (window as any).__AIF_MODE__ = () => state.mode;
   window.dispatchEvent(new Event('aif:ready'));
