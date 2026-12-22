@@ -1,6 +1,6 @@
 # C11: password check for approvals
 
-Date 2026-12-22. Branch `high/c11-step-up`. Class **High** (HTTP, engine). **Waiting for the owner's approval; not merged.**
+Date 2026-12-22. Branch `high/c11-step-up`. Class **High** (HTTP, engine). **Merged on 2026-12-22 under the owner's mandate.**
 Criterion 11 stays **PARTIAL**.
 
 ## Problem
@@ -36,3 +36,12 @@ because they test the decision and not the sign-in limits.
 
     node --no-warnings --test test/http/approval-step-up.test.ts
     python3 verification/mutate.py verification/mutants/approval-step-up.json --jobs 3
+
+## Added after the merge review (SU-1)
+The password check alone could be avoided: a stolen administrator token could create an approver, or give one a new password, and approve as
+that person. These actions now also need the caller's password, as `confirmPassword` in the body: create a user, reset a password, register a
+tool, create or reinstate an agent, rotate its key, change the data-loss or access policy, switch the kill switch **off**, settle an execution.
+Actions that only make AIF stricter do not. **Scripts that hold only an API token can no longer do the actions above.**
+
+Tests: `test/http/authority-step-up.test.ts`. Sabotage: `verification/mutants/authority-and-egress.json`.
+Not solved: an administrator who uses their own password can still do both steps (SU-2).

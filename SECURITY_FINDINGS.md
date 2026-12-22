@@ -7,26 +7,45 @@ Updated 2026-12-22 (completion work). First collected from the Session 1-3, plat
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
 | OR-8 | All evidence comes from the author. Independently accepted: 0 of 15 | High | Owner appoints a reviewer (EB-3) and an assessor (EB-4) |
-| EB-8 | Keys live on the AIF host. Whoever controls the host controls them | High | Key custody elsewhere. Approval and admin-token keys still come from one root key that cannot be rotated |
+| EB-8 | Keys live on the AIF host. Whoever controls the host controls them | High | Key custody elsewhere. Every signing purpose now has its own key that can be rotated; changing the remaining root key only signs administrators out and voids decoys |
 | EB-7 | The checkpoint witness runs on the same host, so it does not prove immutability | High | Separate host and authority |
 | OR-2, OR-13 | Execution journal and stored outcomes are in the same database: not safe across a restore | High | Independent journal. A restore currently locks everything down |
 | OR-3 | An outside effect already under way cannot be recalled by the kill switch | High | Inherent without provider support |
-| C6 | Agent keys last 90 days; a stolen key looks like its owner | High | **Finished, waiting for approval:** `high/c6-agent-leases`. It helps fully only when leases are required |
-| C11 | No second sign-in factor; approvers are not asked again before approving | High | Password check before approving is **finished, waiting for approval:** `high/c11-step-up`. A second factor is still open |
-| C7, C8 | Data split across fields can still pass: reordered, interleaved, more than 4 parts, whole numbers, escaped | Medium | Extend the detector; the taint boundary does not depend on it |
-| P-1 | About 10% of 13-digit timestamps are read as card numbers and block harmless data | Medium | Fix is ready in `proposals/chg-dlp-timestamps.patch`, **waiting for approval** |
-| C9 | Outbound checks cover only adapters that use the egress client | Medium | Make it mandatory |
-| C10, OR-15 | Dangerous tools are partly recognised by name | Medium | Explicit tool kinds |
+| C6 | Agent keys last 90 days; a stolen key looks like its owner | High | Leases are merged and work through HTTP, MCP and the engine socket. They protect fully only with `AIF_REQUIRE_AGENT_LEASE=1`, which is off by default so that existing clients keep working |
+| C11 | No second sign-in factor; an approval cannot be resumed after the session ends | High | Second factor; a stored link between sessions |
+| SU-2 | An administrator who uses their **own** password can create an approver account and then approve alone | High | Needs two real people (EB-5). Audited, not prevented |
+| C7, C8 | Data split across fields can still pass: reordered, interleaved, more than 4 parts, digits spread over number fields. No own patterns per organization, only terms | Medium | Extend the detector; the taint boundary does not depend on it |
+| C9 | The outbound guard for adapters is not a sandbox: hostile code inside AIF, or a native add-on, can undo it | Medium | Run adapters in a separate account or container |
+| C10, OR-15 | Every tool has an explicit kind, but whether it is the right one is only checked by name | Medium | A person reviews the kinds; provider descriptions |
 | H-1 | Host runtime never run on Windows or Mac | Medium | Test on real computers |
 | H-2 | Remote access never tested with a real tunnel or a separate device | Medium | `docs/host/VERIFICATION.md`, 15 minutes |
 | H-3 | Cloudflare could read traffic in its two modes | Medium | Prefer Tailscale; stated on the screen |
-| H-4 | No automatic backup; no encryption of the database at rest | Medium | Build both |
+| H-4 | The live database is not encrypted; automatic backups stay on the same computer unless a folder elsewhere is set; the recovery points of the Recovery agent are not encrypted | Medium | Disk encryption; set `backup.folder` |
 | QR15-8 | Old environment residue may hold disposable passwords and personal data | Medium | Owner decides. Do not open or clean without that |
-| L-1 | An agent key past its 90 days could still read the stored result of its own completed request (library and MCP paths; nothing runs again; HTTP not affected) | Low | Fixed on `high/c6-agent-leases`, waiting for approval |
-| G-1 | The change pipeline does not class `src/host/` as High, and does not protect root `ACCEPTANCE_CRITERIA.md` or the `dashboard/BATCH*` reports. The criteria lock test does notice a changed criteria index | Low | First part fixed on `high/c13-engine-owner`; the second needs the owner, because it changes the pipeline |
+| G-1 | The `dashboard/BATCH*` reports are not protected paths in the change pipeline | Low | Add them. The criteria files and `CLAUDE.md` are now protected |
 | G-2 | Tags are not signed; no hosted build or protected branch | Medium | Needs a hosted home for the repository |
 | G-3 | Registry signatures of the 99 packages were not checked: this environment blocks `tuf-repo-cdn.sigstore.dev`. SHA-512 hashes and known vulnerabilities were checked | Low | Run `node verification/supply-chain.mjs` where that address is allowed |
 | T-2 | `test/auth/password.test.ts`, "a derivation that exceeds its deadline", fails on an overloaded computer (about 7 of 24 with 8 copies at once, also on the untouched checkpoint; 0 of 5 alone). The product refuses, as it should; the test's 150 ms is short for starting a new worker | Low | Do not run other heavy work beside the suite |
+
+## Closed on 2026-12-22, second part (owner's mandate to decide and complete)
+Every one was shown with an attack first. All were found by the author.
+
+| ID | Finding | Severity | Fix |
+|---|---|---|---|
+| DLP-1 | **Secrets could leave unseen:** 8 levels deep in the data, behind 8 harmless encoded pieces, in a field name, past 100,000 characters, or after a stray `%`. Card numbers sent as numbers too. The inspector stopped at a limit and reported "clean" | High | It looks at everything, or reports that it could not and AIF is then strict. `test/security/inspection-limits.test.ts` |
+| DST-1 | **Allowlist bypass:** `https://evil.example/hook@acme.com` and a bucket named `s3://evil.acme.com` counted as `acme.com` | High | One strict parser, `src/destinations.ts`; storage names need an exact entry |
+| SU-1 | A stolen administrator token could create an approver, reset one, or empty the policy, and so approve a payment | High | Every action that widens authority needs the caller's password |
+| AG-1 | On an install with a keyring the five agents reported a false altered audit, asked for the kill switch and could not make a recovery point | High | `keyringDir`; `test/ops/keyring-install.test.ts` |
+| UI-1 | A password filled in immediately could land in the "Reason" box, which is recorded for good (about 1 in 10 automated runs) | Medium | Focus moves at once; the server refuses free text that contains the caller's password |
+| DLP-2 | 60 KB of hostile text held the engine for about 2 seconds | Medium | Linear patterns; under 60 ms |
+| EO-1 | A client that never reads grew the engine owner's memory by 424 MB | Medium | It stops reading and disconnects; 13 MB |
+| MCP-1 | With leases required, the MCP gateway could not work (found by reading) | Medium | It obtains and renews leases itself |
+| P-1 | Timestamps read as card numbers | Medium | `chg-dlp-timestamps` accepted |
+| C9 (part) | Only adapters that used the egress client were checked | Medium | A live adapter reaches only what it declares or what the egress client validated: `src/netguard.ts` |
+| C4 (part) | Approval decisions had no key of their own | Medium | Purpose `approval`; `cli.ts keys add --purpose approval` for older keyrings |
+| H-4 (part) | No automatic or encrypted backup | Medium | `src/sealed-backup.ts`; the Host Manager makes one a day and opens it again to check it |
+| L-1 | A key past its 90 days could read a stored result | Low | Merged with the leases |
+| DEP-1 | `hono` advisory GHSA-fchq-xxfc-3c5m, published after the morning's check. AIF does not use the affected part | Low | 4.13.28 |
 
 ## Closed on 2026-12-22 (completion work)
 

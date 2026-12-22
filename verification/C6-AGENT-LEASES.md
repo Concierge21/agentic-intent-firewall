@@ -1,6 +1,6 @@
 # C6: short-lived agent credentials (leases)
 
-Date 2026-12-22. Branch `high/c6-agent-leases`. Class **High** (engine, HTTP). **Waiting for the owner's approval; not merged.**
+Date 2026-12-22. Branch `high/c6-agent-leases`. Class **High** (engine, HTTP). **Merged on 2026-12-22 under the owner's mandate.**
 Criterion 6 stays **PARTIAL**.
 
 ## Problem
@@ -24,7 +24,7 @@ Nothing was executed again, and the HTTP path was not affected. The key's age is
 - A thief can use a stolen lease until it expires. It is not bound to a machine or a connection.
 - A single lease cannot be cancelled on its own; suspend the agent or rotate its key.
 - The long-lived key still has to be stored somewhere safe, and it can still buy leases for live sessions.
-- The MCP servers read one credential at start and do not renew a lease, so a lease there lasts at most 1 hour.
+- (Solved after the merge) With `AIF_REQUIRE_AGENT_LEASE=1` the MCP servers obtain and renew leases themselves, also through the engine socket.
 
 ## Evidence
 - `test/http/agent-lease.test.ts`: 12 tests (5 on each of memory and SQLite, 2 on the engine).

@@ -40,4 +40,10 @@ Only alerts to your own webhook. Each has an ID, so a repeat can be recognised. 
 
 ## Backups
 
-`backup <new file>` once a day and before an update. Keep a separate private copy of the `keys` folder: a backup without its keys cannot be used. Keep backups off this computer. AIF does not do this by itself yet.
+While AIF runs it makes an **encrypted** backup every 24 hours in the `backups` folder, opens it again and checks it. A failure is written to the log, sent to your alert address, and tried again after an hour. Settings in `host/config.json`: `"backup": { "everyHours": 24, "folder": "" }`; put a folder on another disk or computer in `folder`, or `0` to switch it off.
+
+AIF **never deletes** a backup. Look at the folder now and then and remove old ones yourself.
+
+`backup <new file>` makes one now, for example before an update. `restore <file>` opens both kinds.
+
+Keep a separate private copy of the `keys` folder: it holds the signing keys **and** `backup.key`. Without them no backup can be used, by anybody.

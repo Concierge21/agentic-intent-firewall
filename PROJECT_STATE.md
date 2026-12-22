@@ -5,8 +5,8 @@ As of 2026-12-22, after the completion work on `work/2026-12-completion`. This c
 | Item | State |
 |---|---|
 | Newest release candidate | `host-runtime-v1-rc1` |
-| Newest checkpoint | `migration-checkpoint-2026-12-23`: the same product code, plus these documents and stricter ignore rules |
-| Work since then | Branch `work/2026-12-completion` (Low and Medium changes). Three finished High branches wait for the owner: `high/c13-engine-owner`, `high/c11-step-up`, `high/c6-agent-leases`. No new release candidate |
+| Newest checkpoint | `completion-checkpoint-2026-12-22b`: everything below, merged. Earlier ones stay: `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
+| Work since then | Branch `work/2026-12-completion`: the three High branches are merged (the originals are kept), 11 findings closed and 3 in part. No new release candidate |
 | Criteria (development) | PASS 4 (1, 2, 3, 5), PARTIAL 9, FAIL 2 (13, 14) |
 | Independently accepted | 0 of 15 |
 | Production | NO-GO. Nothing is deployed, no money spent, no production data used |
@@ -45,4 +45,4 @@ As of 2026-12-22, after the completion work on `work/2026-12-completion`. This c
 - **Never tested:** Windows, Mac, a real tunnel, a separate device, several hosts, a real payment or email provider, real users.
 
 ## Waiting for the owner
-See `ENGINEERING_ROADMAP.md`. The proposal `chg-dlp-timestamps` is **not** applied.
+See `ENGINEERING_ROADMAP.md`. The proposal `chg-dlp-timestamps` is applied.

@@ -16,7 +16,7 @@ This page says which guide to use. The guides themselves are not repeated here.
 | Detect | engine incidents, defense agent (9 patterns), maintenance agent (17 checks) | tested here |
 | Contain | defense agent: quarantine, suspend. Kill switch only after a person agrees | tested here |
 | Investigate | a person, with the audit and the stored evidence hashes | by hand |
-| Recover | backup agent proves that a restore works; a person restores | tested here; **no scheduled or off-site backup** |
+| Recover | backup agent proves that a restore works; a person restores | tested here; encrypted daily backup by the Host Manager; **not off-site unless a folder elsewhere is set** |
 | Verify | verifier agent, with separate code | tested here; same author, same computer |
 | Harden | signed change proposal, never applied by an agent | tested here |
 | Validate | attack drills, sabotage tests | tested here |

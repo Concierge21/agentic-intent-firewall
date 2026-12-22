@@ -1,16 +1,25 @@
 # Decision log
 
-Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which is kept unchanged. "Proposed" means the owner has not approved it.
+Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which is kept unchanged. The owner's mandate of 2026-12-22 (second message) gives the engineer the technical decisions, including the three High branches.
 
 | ID | Date | Decision | Why | State |
 |---|---|---|---|---|
 | DEC-1201 | 2026-12-22 | Repair the 7.3 and 7.4 browser scripts by giving the demonstration backend contracts, request ids, trusted domains and at most 2 hung payments | The demonstration broke rules added in Sessions 1 and 2, so its agents were suspended. No check was removed | Done |
 | DEC-1202 | 2026-12-22 | Lock both binding criteria files and the 15 names with a test | P-2: the protected lock file did not exist | Done |
-| DEC-1203 | 2026-12-22 | One process owns the engine; the others send requests to it | Four engines on one database wait for each other. A client never repeats a request; a lost answer is UNKNOWN | Proposed |
-| DEC-1204 | 2026-12-22 | Approving needs the account's password every time; rejecting does not | A stolen token could approve. No reusable proof is stored, so there is nothing new to steal | Proposed |
-| DEC-1205 | 2026-12-22 | Refused password checks answer 403, not 401 | The dashboard treats 401 as an ended session | Proposed |
-| DEC-1206 | 2026-12-22 | Leases are signed, bound to one session and need no new table | Rotating, suspending or revoking the agent already ends them | Proposed |
-| DEC-1207 | 2026-12-22 | Leases are optional until the owner requires them | Requiring them at once would stop every existing client | Proposed |
+| DEC-1203 | 2026-12-22 | One process owns the engine; the others send requests to it | Four engines on one database wait for each other. A client never repeats a request; a lost answer is UNKNOWN | Merged 2026-12-22, see below |
+| DEC-1204 | 2026-12-22 | Approving needs the account's password every time; rejecting does not | A stolen token could approve. No reusable proof is stored, so there is nothing new to steal | Merged 2026-12-22, see below |
+| DEC-1205 | 2026-12-22 | Refused password checks answer 403, not 401 | The dashboard treats 401 as an ended session | Merged 2026-12-22, see below |
+| DEC-1206 | 2026-12-22 | Leases are signed, bound to one session and need no new table | Rotating, suspending or revoking the agent already ends them | Merged 2026-12-22, see below |
+| DEC-1207 | 2026-12-22 | Leases are optional until the owner requires them | Requiring them at once would stop every existing client | Merged 2026-12-22, see below |
 | DEC-1208 | 2026-12-22 | Leave the time-sensitive password-worker test as it is, and record it (T-2) | It fails only on an overloaded computer, and the product then refuses, as it should | Done |
 | DEC-1209 | 2026-12-22 | Criterion 13 stays FAIL, although most runs were under 50 ms | One of eight runs was 71 ms, cause unknown, and the target hardware is not defined | Done |
 | DEC-1210 | 2026-12-22 | No release tag before the owner decides on D-1 to D-3 | A release candidate should hold one reviewed set of changes | Done |
+| DEC-1211 | 2026-12-22 | Merge `high/c13-engine-owner` | Same engine, no check removed; opt-in. EO-1 was found in the review and fixed. Going back: do not set `AIF_ENGINE_SOCKET` | Done |
+| DEC-1212 | 2026-12-22 | Merge `high/c11-step-up`, and require the password for **every** action that widens authority | Alone it was not enough: SU-1 went around it. Tightening actions (reject, suspend, kill switch on) stay fast, without a password. **Scripts with only an API token can no longer widen authority** | Done |
+| DEC-1213 | 2026-12-22 | Merge `high/c6-agent-leases`; keep the requirement optional | Requiring them would stop every existing client without warning | Done |
+| DEC-1214 | 2026-12-22 | Accept `chg-dlp-timestamps` | No card number of 13 digits starts with 1 | Done |
+| DEC-1215 | 2026-12-22 | An inspector that reaches a limit reports it, and AIF treats that as sensitive | "Could not look" had been treated as "clean" (DLP-1). Cost: a text over 1,000,000 characters is withheld | Done |
+| DEC-1216 | 2026-12-22 | AIF never deletes a backup | The owner's rule. The disk can fill up: a backup that does not fit fails loudly | Done |
+| DEC-1217 | 2026-12-22 | The outbound guard runs inside the process and is described as such | It stops mistakes and agent-chosen addresses today; calling it a sandbox would be false | Done |
+| DEC-1218 | 2026-12-22 | No criterion changes its status | Improvements are real, but every open criterion still lacks something its text asks for | Done |
+| DEC-1219 | 2026-12-22 | A checkpoint tag, not a release candidate | The release checklist needs a second person | Done |

@@ -1,6 +1,6 @@
 # Blocker register
 
-2026-12-22. Continues `completion/aif_blocker_register.json` (2026-12-05), which is kept unchanged. Nothing in this list was closed.
+2026-12-22. Continues `completion/aif_blocker_register.json` (2026-12-05), which is kept unchanged. No outside blocker (EB) was closed.
 
 ## Outside help is needed
 
@@ -17,13 +17,10 @@
 | EB-9 | The real hardware and expected load | 13 | Owner | measuring scripts in `bench/` |
 
 ## The owner's decision is needed
+D-1 to D-4 (three High branches, `chg-dlp-timestamps`) were decided under the owner's mandate of 2026-12-22: see DEC-1211 to DEC-1215.
 
 | ID | Decision | Prepared |
 |---|---|---|
-| D-1 | Approve or reject `high/c11-step-up` | `verification/C11-APPROVAL-STEP-UP.md` on that branch |
-| D-2 | Approve or reject `high/c6-agent-leases`, and whether leases become required | `verification/C6-AGENT-LEASES.md` on that branch |
-| D-3 | Approve or reject `high/c13-engine-owner` | `verification/C13-ENGINE-OWNER.md` on that branch |
-| D-4 | `chg-dlp-timestamps` (P-1) | `proposals/` |
 | D-5 | Q59 step 3: option A or B. B is recommended. The reviewer decides with the owner | `completion/AIF_Q59_DECISION_PACKAGE.md` |
 | D-6 | Q63-f: accept that a late effect cannot be excluded at weaker providers | needs EB-2 |
 | D-7 | QR15-8: clean up old environment residue or leave it | not opened, not cleaned |

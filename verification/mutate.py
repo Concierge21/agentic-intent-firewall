@@ -10,7 +10,7 @@ spec = json.load(open(sys.argv[1])); jobs = int(sys.argv[sys.argv.index('--jobs'
 def run(m):
     d = tempfile.mkdtemp(prefix='aif-mutant-')
     try:
-        for x in ('src', 'test', 'dashboard', 'sandbox', 'docs', 'completion', 'lab'): shutil.copytree(os.path.join(ROOT, x), os.path.join(d, x))
+        for x in ('src', 'test', 'dashboard', 'sandbox', 'docs', 'completion', 'lab', 'research'): shutil.copytree(os.path.join(ROOT, x), os.path.join(d, x))
         for x in os.listdir(ROOT):
             if os.path.isfile(os.path.join(ROOT, x)): shutil.copy2(os.path.join(ROOT, x), d)
         os.symlink(os.path.join(ROOT, 'node_modules'), os.path.join(d, 'node_modules')); os.mkdir(os.path.join(d, 'anchors'), 0o700)
