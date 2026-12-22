@@ -32,7 +32,7 @@ async function call(method: string, path: string): Promise<any> {
   try { const r = await fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, headers: { 'x-aif-control': c.secret, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) }, body: method === 'POST' ? '{}' : undefined, signal: AbortSignal.timeout(20_000) }); return await r.json(); } catch { return null; }
 }
 /** The existing operator tool (src/cli.ts) with this home folder's paths filled in. */
-const operator = (args: string[], input?: string) => spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../cli.ts', import.meta.url)), ...args], { encoding: 'utf8', input, windowsHide: true, env: { ...baseEnv(), AIF_DB_PATH: p.db, AIF_ANCHOR_DIR: p.anchors, AIF_SIGNING_KEY_FILE: p.signingKey, AIF_KEYRING_DIR: p.keyring } });
+const operator = (args: string[], input?: string) => spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../cli.ts', import.meta.url)), ...args], { encoding: 'utf8', input, windowsHide: true, env: { ...baseEnv(), AIF_DB_PATH: p.db, AIF_ANCHOR_DIR: p.anchors, AIF_SIGNING_KEY_FILE: p.signingKey, AIF_KEYRING_DIR: p.keyring, ...(fs.existsSync(p.backupKey) ? { AIF_BACKUP_KEY_FILE: p.backupKey } : {}) } });
 async function askHidden(q: string): Promise<string> {
   const i = process.stdin; if (!i.isTTY) { let t = ''; for await (const d of i) t += d; return t.replace(/\r?\n$/, ''); }
   process.stdout.write(q); i.setRawMode(true); i.resume(); let t = '';
@@ -54,7 +54,7 @@ if (cmd === 'start') {
 } else if (cmd === 'remote-off') { const r = await call('POST', '/remote/off'); say(r?.ok ? 'Remote access is off.' : 'AIF is not running, so remote access is off.'); process.exit(0); }
 else if (cmd === 'stop') { const r = await call('POST', '/shutdown'); say(r?.ok ? 'AIF is shutting down.' : 'AIF is not running.'); process.exit(0); }
 else if (cmd === 'logs') { try { say(fs.readFileSync(p.at('recovery.log'), 'utf8').trimEnd()); } catch { say('No log yet.'); } process.exit(0); }
-else if (cmd === 'backup' && argv[1]) { const r = operator(['backup', '--to', path.resolve(argv[1])]); say(r.status === 0 ? `Backup saved: ${path.resolve(argv[1])}\nIt holds your AIF data but not the keys. Keep a separate, private copy of the "keys" folder: without it a backup cannot be used.` : r.stderr.trim()); process.exit(r.status ?? 1); }
+else if (cmd === 'backup' && argv[1]) { const r = operator(['backup', '--to', path.resolve(argv[1])]); say(r.status === 0 ? `Backup saved: ${path.resolve(argv[1])}\nIt holds your AIF data but not the keys${fs.existsSync(p.backupKey) ? ', and it is encrypted' : ''}. Keep a separate, private copy of the "keys" folder: without it a backup cannot be used.` : r.stderr.trim()); process.exit(r.status ?? 1); }
 else if (cmd === 'restore' && argv[1]) {
   const l = acquireLock(p.at('host.lock')); if (!l) { say('Stop AIF first.'); process.exit(1); }
   const r = operator(['restore', '--from', path.resolve(argv[1])]); l.release(); say(r.status === 0 ? 'The backup is in place. For safety every organization starts blocked, open approvals are cancelled, everybody must sign in again and agents need new keys. Read docs/host/RECOVERY.md before you unblock.' : r.stderr.trim()); process.exit(r.status ?? 1);

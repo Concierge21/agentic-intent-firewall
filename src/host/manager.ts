@@ -73,7 +73,7 @@ export class HostManager {
       const port = await this.gate.openLocal(this.cfg.port); if (port !== this.cfg.port && this.cfg.port !== 0) this.logs.note('warn', `Port ${this.cfg.port} is used by another program, so AIF opened on port ${port}`);
       writePrivate(this.p.at('control.json'), JSON.stringify({ instance: this.instance, pid: process.pid, port, secret: this.control }));
       this.net = new Connectivity({ enabled: this.cfg.connectivity.enabled, everyMs: this.o.internetEveryMs ?? 20_000, probe: this.o.internetProbe ?? (() => probeInternet(this.cfg.connectivity.probes)), onChange: (s, from) => this.onInternet(s, from) }); this.net.start();
-      this.lastTick = Date.now(); this.tick = setInterval(() => this.onTick(), 1000);
+      this.planBackup(); this.lastTick = Date.now(); this.tick = setInterval(() => this.onTick(), 1000);
     } catch (e) { await this.release(); throw e; }
     if (isSetUp(this.p)) await this.bring(); else { this.phase = 'setup'; this.logs.note('info', 'First start: create your administrator account in the browser'); this.openOwner('/host/'); }
   }
@@ -111,6 +111,17 @@ export class HostManager {
       k.stdin.end(input === undefined ? '' : JSON.stringify(input));
     });
   }
+  private nextBackup = 0; backup: { state: 'never' | 'ok' | 'failed'; at: number; detail: string; file?: string } = { state: 'never', at: 0, detail: 'no automatic backup yet' }; private backingUp?: Promise<void>;
+  /** Reads when the last good backup was made, so a restart neither skips one nor makes an extra one. */
+  private planBackup(): void { try { const x = JSON.parse(fs.readFileSync(this.p.at('last-backup.json'), 'utf8')); if (Number.isFinite(x.at) && x.at <= Date.now() && fs.existsSync(x.file)) { this.backup = { state: 'ok', at: x.at, detail: String(x.detail), file: x.file }; this.nextBackup = x.at + this.cfg.backup.everyHours * 3_600_000; } } catch { /* none yet: due now */ } }
+  backupNow(): Promise<void> {
+    return (this.backingUp ??= (async () => {
+      this.nextBackup = Date.now() + 3_600_000;                                    // after a failure: again in an hour
+      const r = (await this.dbTask(['backup', this.cfg.backup.folder || this.p.backups])) as DbHealth & { file?: string }; const at = Date.now();
+      if (r.ok) { this.backup = { state: 'ok', at, detail: r.detail, file: r.file }; writePrivate(this.p.at('last-backup.json'), JSON.stringify({ at, file: r.file, detail: r.detail }) + '\n'); this.nextBackup = at + this.cfg.backup.everyHours * 3_600_000; this.logs.note('info', `Automatic backup made: ${r.file}`); }
+      else { this.backup = { ...this.backup, state: 'failed', detail: r.detail }; this.logs.note('error', `The automatic backup failed: ${r.detail}. AIF tries again in an hour`); this.alert('backup.failed', 'The automatic backup failed'); }
+    })().catch(() => { this.backup = { ...this.backup, state: 'failed', detail: 'the result could not be recorded' }; }).finally(() => { this.backingUp = undefined; }));
+  }
   private async bring(): Promise<void> {
     this.phase = 'starting'; this.blocked = ''; this.announced = false;
     await this.backend.start(); if (!(await this.until(() => this.backend.state === 'healthy' || this.backend.state === 'failed', 180_000)) || this.backend.state === 'failed') { if (this.phase === 'starting') { this.phase = 'blocked'; this.blocked = `${this.backend.spec.label}: ${this.backend.detail}`; } this.openOwnerOnce(); return; }
@@ -136,6 +147,7 @@ export class HostManager {
     if (this.remote.provider && this.remote.expiresAt && now > this.remote.expiresAt) void this.disableRemote('The time you set for remote access is over', 'host');
     for (const m of [this.launch, this.owners]) for (const [k, e] of m) if (e < now) m.delete(k);
     if (now % 30_000 < 1000) void this.drain();
+    if (this.phase === 'running' && this.cfg.backup.everyHours > 0 && now >= this.nextBackup) void this.backupNow();
   }
   private onInternet(s: string, from: string): void {
     if (s === 'offline') { this.logs.note('warn', 'No internet connection. AIF keeps working on this computer; remote access and alerts wait'); if (this.remote.provider) this.setRemote('waiting-for-internet', 'No internet connection'); }
@@ -145,7 +157,7 @@ export class HostManager {
     return (this.stopped ??= (async () => {
       this.phase = 'stopping'; this.logs.note('info', `Shutting down (${why})`); clearInterval(this.tick); this.net.stop();
       const wanted = this.remote.provider?.id; await this.disableRemote('AIF is shutting down', 'host', true); if (wanted && this.cfg.remote.resumeAfterRestart) writePrivate(this.p.at('remote-wanted'), wanted);
-      await this.dashboard.stop(); await this.backend.stop(); this.logs.note('info', 'AIF is stopped. Your data is saved');
+      await this.backingUp; await this.dashboard.stop(); await this.backend.stop(); this.logs.note('info', 'AIF is stopped. Your data is saved');
       fs.rmSync(this.p.at('running'), { force: true }); await this.release(); this.o.onExit?.(code);
     })());
   }
@@ -237,7 +249,7 @@ export class HostManager {
     const view = (s: Service) => ({ name: s.spec.name, label: s.spec.label, state: s.state === 'healthy' && !s.fresh() ? 'unhealthy' : s.state, detail: s.detail, restarts: s.restarts, lastOkAt: s.lastOkAt || null });
     const inet = this.net.state; const a = this.cfg.alerts.webhookUrl; const q = this.queue.counts();
     return { ...base, instance: this.instance, startedAt: this.startedAt, phase: this.phase, localUrl: this.url(), home: this.p.home, services: [view(this.backend), view(this.dashboard), ...(this.tunnel ? [view(this.tunnel)] : [])],
-      database: { ...this.db, publiclyReachable: false }, internet: { state: inet, checkedAt: this.net.checkedAt || null },
+      database: { ...this.db, publiclyReachable: false }, backup: { ...this.backup, everyHours: this.cfg.backup.everyHours, encrypted: true }, internet: { state: inet, checkedAt: this.net.checkedAt || null },
       integrations: [
         { name: 'Remote access', state: !pr ? 'off' : inet === 'offline' ? 'unavailable' : usable ? 'working' : 'unavailable', note: !pr ? 'Turn it on below when you need it' : remote.detail },
         { name: 'Alerts to your webhook', state: !a ? 'off' : inet === 'offline' ? 'unavailable' : 'on', note: !a ? 'Not set up' : `${q.queued} waiting, ${q.sent} delivered, ${q.dropped} given up` },

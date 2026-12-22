@@ -2,6 +2,7 @@
  * Database work done by the Host Manager in a separate short-lived process:
  *   db-task.ts check full|quick   health check before the backend may start (prints one JSON line)
  *   db-task.ts setup              first run: keys, database, first organization and its administrator (reads JSON on stdin)
+ *   db-task.ts backup <folder>    encrypted copy, opened again and verified before it counts (safe while AIF runs)
  * Paths come from AIF_HOME. The password is read from stdin, used once and never written anywhere.
  */
 import fs from 'node:fs';
@@ -10,7 +11,9 @@ import { loadSigningKey } from '../config.ts';
 import { Keyring } from '../keyring.ts';
 import { Firewall } from '../gateway.ts';
 import { AdminAuth, PasswordHasher } from '../http/index.ts';
-import { Db, RollbackGuard, checkSchema, openSqliteBackend, verifyDatabase } from '../sqlite/index.ts';
+import path from 'node:path';
+import { createBackupKey, openSealed, readBackupKey, sealFile } from '../sealed-backup.ts';
+import { Db, RollbackGuard, backupDatabase, checkSchema, openSqliteBackend, verifyDatabase } from '../sqlite/index.ts';
 import { ensureDirs, pathsFor, writePrivate } from './config.ts';
 
 export interface DbHealth { ok: boolean; mode: string; detail: string; executions?: { unknown: number; executing: number; pending: number }; freshness?: string }
@@ -36,6 +39,23 @@ function check(mode: string): DbHealth {
   } finally { g.closeAnchor(); db.close(); }
 }
 
+async function backupTo(dir: string): Promise<DbHealth & { file?: string }> {
+  if (path.resolve(dir) === path.resolve(p.anchors)) throw new Error('backups must not go into the anchor folder');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); if (!fs.existsSync(p.backupKey)) createBackupKey(p.backupKey);
+  const key = readBackupKey(p.backupKey); const work = fs.mkdtempSync(path.join(path.dirname(p.db), 'backup-work-'));      // readable copies stay beside the live database
+  try {
+    const s = fs.statfsSync(dir), size = fs.statSync(p.db).size; if (Number(s.bavail) * Number(s.bsize) < size * 3 + 50e6) throw new Error('not enough free disk space for a backup');
+    const plain = path.join(work, 'copy.db'), again = path.join(work, 'opened.db'), name = `aif-${new Date().toISOString().replace(/[-:.]/g, '').toLowerCase()}.aifbak`, tmp = path.join(dir, `${name}.partial`);
+    const db = new Db({ path: p.db, readOnly: true }); try { await backupDatabase(db, plain); } finally { db.close(); }
+    sealFile(plain, tmp, key);
+    try {
+      openSealed(tmp, again, key); const r = verifyDatabase(again, loadSigningKey(env), { anchorDir: p.anchors, allowStale: true, keyring: Keyring.load(p.keyring) });
+      if (!r.ok) throw new Error('the copy does not verify, so it was not kept'); fs.renameSync(tmp, path.join(dir, name));
+    } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+    return { ok: true, mode: 'backup', detail: 'encrypted, opened again and verified', file: path.join(dir, name) };
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }          // only the folder made above
+}
+
 async function setup(): Promise<void> {
   const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
   const q = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { orgId: string; orgName: string; userId: string; password: string };
@@ -58,6 +78,7 @@ async function setup(): Promise<void> {
 try {
   if (process.argv[2] === 'check') out(check(process.argv[3] === 'full' ? 'full' : 'quick'));
   else if (process.argv[2] === 'setup') { await setup(); out({ ok: true }); }
-  else throw new Error('usage: db-task.ts check full|quick | setup');
+  else if (process.argv[2] === 'backup' && process.argv[3]) out(await backupTo(process.argv[3]));
+  else throw new Error('usage: db-task.ts check full|quick | setup | backup <folder>');
   process.exit(0);
 } catch (e) { out({ ok: false, mode: process.argv[3] ?? '', detail: String((e as Error).message).slice(0, 400) }); process.exit(0); }

@@ -20,6 +20,8 @@ export interface HostConfig {
   connectivity: { enabled: boolean; probes: string[] };
   remote: { hostname: string; maxHours: number; resumeAfterRestart: boolean; allowedLogins: string[] };
   alerts: { webhookUrl: string };
+  /** Encrypted copies made while AIF runs. everyHours 0 = off. folder '' = <home>/backups. AIF never deletes a backup. */
+  backup: { everyHours: number; folder: string };
   cost: { watts: number; hoursPerDay: number; pricePerKwh: number; currency: string; commercialUse: boolean };
 }
 export const DEFAULTS: HostConfig = {
@@ -27,6 +29,7 @@ export const DEFAULTS: HostConfig = {
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
   alerts: { webhookUrl: '' },
+  backup: { everyHours: 24, folder: '' },
   cost: { watts: 0, hoursPerDay: 0, pricePerKwh: 0, currency: 'USD', commercialUse: true },
 };
 export const HOSTNAME = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -57,16 +60,17 @@ export function parseConfig(raw: unknown): HostConfig {
   if (!Array.isArray(c.remote.allowedLogins) || c.remote.allowedLogins.length > 50 || !c.remote.allowedLogins.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 200)) bad('remote.allowedLogins must be a list of names');
   if (typeof c.alerts.webhookUrl !== 'string') bad('alerts.webhookUrl must be text');
   if (c.alerts.webhookUrl) { let u: URL | undefined; try { u = new URL(c.alerts.webhookUrl); } catch { /* below */ } if (!u || u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1'))) bad('alerts.webhookUrl must be an https address without credentials'); }
+  num(c.backup.everyHours, 'backup.everyHours', 0, 24 * 31); if (typeof c.backup.folder !== 'string' || (c.backup.folder !== '' && !path.isAbsolute(c.backup.folder))) bad('backup.folder must be a full folder path, or empty');
   num(c.cost.watts, 'cost.watts', 0, 5000); num(c.cost.hoursPerDay, 'cost.hoursPerDay', 0, 24); num(c.cost.pricePerKwh, 'cost.pricePerKwh', 0, 100000);
   if (typeof c.cost.currency !== 'string' || !/^[A-Z]{3}$/.test(c.cost.currency)) bad('cost.currency must be a 3-letter code');
   return c;
 }
 
-export interface Paths { home: string; db: string; anchors: string; signingKey: string; keyring: string; host: string; config: string; tunnelToken: string; alertSecret: string; at: (name: string) => string }
+export interface Paths { home: string; db: string; anchors: string; signingKey: string; keyring: string; host: string; config: string; tunnelToken: string; alertSecret: string; backupKey: string; backups: string; at: (name: string) => string }
 export function pathsFor(home = process.env.AIF_HOME || path.join(os.homedir(), '.aif-host')): Paths {
   const h = path.resolve(home); const host = path.join(h, 'host');
   return { home: h, db: path.join(h, 'data', 'aif.db'), anchors: path.join(h, 'anchors'), signingKey: path.join(h, 'keys', 'signing.key'), keyring: path.join(h, 'keys', 'ring'), host,
-    config: path.join(host, 'config.json'), tunnelToken: path.join(h, 'secrets', 'tunnel.token'), alertSecret: path.join(h, 'secrets', 'alerts.key'), at: (n) => path.join(host, n) };
+    config: path.join(host, 'config.json'), tunnelToken: path.join(h, 'secrets', 'tunnel.token'), alertSecret: path.join(h, 'secrets', 'alerts.key'), backupKey: path.join(h, 'keys', 'backup.key'), backups: path.join(h, 'backups'), at: (n) => path.join(host, n) };
 }
 export function ensureDirs(p: Paths): void {
   for (const d of [p.home, path.dirname(p.db), p.anchors, path.dirname(p.signingKey), p.host, path.dirname(p.tunnelToken)]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.chmodSync(d, 0o700); }

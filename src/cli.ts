@@ -3,6 +3,7 @@
  * Operational tooling for the SQLite backend: migrate | status | verify | backup | restore | lockdown | anchor-status,
  * and (Batch 3) administrator provisioning: bootstrap | add-admin | set-password | issue-token | revoke-tokens.
  * Passwords are read from --password-file (mode 0600) or stdin, NEVER from the command line; a token is printed once.
+ * AIF_BACKUP_KEY_FILE (or --backup-key-file): `backup` then writes an ENCRYPTED file, and `restore` opens one.
  * (The HTTP server is src/server-main.ts.) Config: AIF_DB_PATH, AIF_ANCHOR_DIR (REQUIRED here: the rollback anchor directory, outside the
  * database directory and its backups), AIF_SIGNING_KEY_FILE (preferred) or AIF_SIGNING_KEY, AIF_DB_SYNC=FULL|NORMAL.
  */
@@ -15,6 +16,7 @@ import { Db } from './sqlite/db.ts';
 import { Firewall } from './gateway.ts';
 import { AdminAuth, PasswordHasher } from './http/index.ts';
 import { Keyring, keyringFromEnv } from './keyring.ts';
+import { SealedBackupError, isSealed, openSealed, readBackupKey, sealFile } from './sealed-backup.ts';
 import type { KeyPurpose } from './keyring.ts';
 import type { Role } from './types.ts';
 
@@ -40,6 +42,7 @@ async function readPassword(): Promise<string> {
   const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
 }
+const backupKey = () => flag('backup-key-file') ?? process.env.AIF_BACKUP_KEY_FILE;
 const kr = () => keyringFromEnv() ?? undefined;     // Session 3: verification of keyring-signed history needs the keyring
 const open = (recovery = false) => openSqliteBackend({ path: dbPath(), key: loadSigningKey(), keyring: kr(), synchronous: sync(), anchorDir: anchorDir(), recovery });
 
@@ -58,11 +61,20 @@ async function main() {
       const dest = flag('to'); if (!dest) throw new Error('usage: backup --to <new file>');
       if (path.dirname(path.resolve(dest)) === anchorDir()) throw new Error('do not write backups into the anchor directory');
       const b = open();
-      const r = await backupDatabase(b.db, dest); b.close();
-      const v = verifyDatabase(dest, loadSigningKey(), { anchorDir: anchorDir(), keyring: kr() }); out({ backup: dest, bytes: r.bytes, verified: v.ok, report: v }); process.exitCode = v.ok ? 0 : 2; break;
+      const kf = backupKey(); const key = kf ? readBackupKey(kf) : undefined; if (key && fs.existsSync(dest)) { b.close(); throw new Error('backup destination already exists; refusing to overwrite'); }
+      const plain = key ? `${path.resolve(dbPath())}.sealing-${process.pid}` : dest;       // the readable copy stays beside the live database, never at the destination
+      try {
+        const r = await backupDatabase(b.db, plain); b.close();
+        const v = verifyDatabase(plain, loadSigningKey(), { anchorDir: anchorDir(), keyring: kr() }); if (key && v.ok) sealFile(plain, dest, key);
+        out({ backup: dest, encrypted: !!key, bytes: r.bytes, verified: v.ok, report: v }); process.exitCode = v.ok ? 0 : 2;
+      } finally { if (key) for (const s of ['', '-wal', '-shm']) fs.rmSync(plain + s, { force: true }); }
+      break;
     }
     case 'restore': {       // STOP every AIF process first. Copies the backup into place (atomic rename) and runs the lockdown in one step.
-      const from = flag('from'); if (!from) throw new Error('usage: restore --from <backup file>');
+      const given = flag('from'); if (!given) throw new Error('usage: restore --from <backup file>');
+      let from = given; const opened = `${path.resolve(dbPath())}.opening-${process.pid}`;
+      if (isSealed(given)) { const kf = backupKey(); if (!kf) throw new SealedBackupError('this backup is encrypted: set AIF_BACKUP_KEY_FILE (or --backup-key-file)'); openSealed(given, opened, readBackupKey(kf)); from = opened; }
+      try {
       const integrity = verifyDatabase(from, loadSigningKey(), { anchorDir: anchorDir(), allowStale: true, keyring: kr() });
       if (!integrity.ok) { out({ refused: 'the backup does not verify (integrity, schema or signatures)', report: integrity }); process.exitCode = 2; break; }
       const target = dbPath(); const tmp = `${target}.restoring-${process.pid}`;
@@ -72,7 +84,8 @@ async function main() {
       fs.renameSync(tmp, target);
       const b = open(true); const before = b.restoreState();
       const lock = postRestoreLockdown(b, Date.now()); const after = b.restoreState(); b.close();
-      out({ restored: target, from, freshnessBefore: before.status, lockdown: lock, freshnessAfter: after.status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' });
+      out({ restored: target, from: given, freshnessBefore: before.status, lockdown: lock, freshnessAfter: after.status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' });
+      } finally { for (const s of ['', '-wal', '-shm']) fs.rmSync(opened + s, { force: true }); }
       break;
     }
     case 'lockdown': {      // run on a database that was RESTORED / copied / is unanchored, before it serves anything
