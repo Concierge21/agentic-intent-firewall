@@ -10,6 +10,8 @@ Contents: [1 Architecture](#1-architecture-and-enforcement-flow) · [2 Security 
 
 ---------------------------------------------------------------------------------------------------
 
+> **To use AIF on your own computer, start with [docs/host/README.md](docs/host/README.md).** The rest of this file is for developers and operators.
+
 ## 1. Architecture and enforcement flow
 
 **Layers** (all TypeScript, run natively by Node; no build step):
