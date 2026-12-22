@@ -12,7 +12,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { HostConfigError, PROVIDER_IDS, ensureDirs, isSetUp, loadConfig, parseConfig, writePrivate } from './config.ts';
 import type { HostConfig, Paths, ProviderId } from './config.ts';
-import { acquireLock } from './lock.ts';
+import { waitLock } from './lock.ts';
 import type { Lock } from './lock.ts';
 import { HostLogs } from './logs.ts';
 import { Service, TIMING, baseEnv } from './service.ts';
@@ -57,7 +57,8 @@ export class HostManager {
   /* ---------------- start and stop ---------------- */
   async start(): Promise<void> {
     ensureDirs(this.p); const acl = restrictToOwner(this.p.home); if (acl) throw new HostConfigError(acl);
-    this.lock = acquireLock(this.p.at('host.lock')) ?? undefined; if (!this.lock) throw new AlreadyRunning('AIF is already running on this computer');
+    this.lock = (await waitLock(this.p.at('host.lock'), 2000)) ?? undefined;   // a copy that was just killed may hold it a moment longer
+    if (!this.lock) throw new AlreadyRunning('AIF is already running on this computer');
     try {
       this.cfg = loadConfig(this.p); this.logs = new HostLogs(this.p, this.o.echo ?? true);
       const j = this.logs.journal.verify(); if (!j.ok) this.logs.note('error', `The host journal does not verify (${j.reason}). Older host records may have been changed`);
@@ -232,7 +233,7 @@ export class HostManager {
   status(remoteView = false): Record<string, unknown> {
     const r = this.remote, pr = r.provider; const usable = r.state === 'online' && this.ready();
     const remote = { state: r.state, usable, detail: r.state === 'online' && !usable ? 'The address works, but AIF is not available behind it' : r.detail, provider: pr?.id ?? null, label: pr?.label ?? '', mode: pr?.mode ?? null, permanence: pr?.permanence ?? null, url: r.url, verifiedAt: r.verifiedAt || null, expiresAt: r.expiresAt || null };
-    const base = { now: Date.now(), overall: this.overall(), headline: this.headline(), remote, view: remoteView ? 'remote' : 'local' }; if (remoteView) return base;
+    const base = { now: Date.now(), overall: this.overall(), headline: this.headline(), remote, view: remoteView ? 'remote' : 'local' }; if (remoteView) return { ...base, headline: this.headline().replace('on this computer', 'on the host computer') };
     const view = (s: Service) => ({ name: s.spec.name, label: s.spec.label, state: s.state === 'healthy' && !s.fresh() ? 'unhealthy' : s.state, detail: s.detail, restarts: s.restarts, lastOkAt: s.lastOkAt || null });
     const inet = this.net.state; const a = this.cfg.alerts.webhookUrl; const q = this.queue.counts();
     return { ...base, instance: this.instance, startedAt: this.startedAt, phase: this.phase, localUrl: this.url(), home: this.p.home, services: [view(this.backend), view(this.dashboard), ...(this.tunnel ? [view(this.tunnel)] : [])],

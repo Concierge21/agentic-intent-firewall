@@ -441,7 +441,7 @@ setInterval(()=>{ const d = L.current(); if (d && isLive()) updateLiveChrome(d);
 /* ---------------- boot ---------------- */
 async function boot(){
   let cfg: { liveBackend?: boolean; host?: string } = {};
-  try { const r = await fetch('/dashboard-config.json', { cache: 'no-store', credentials: 'omit' }); if (r.ok) cfg = await r.json(); } catch { /* no config: demo only */ }
+  try { const r = await fetch('/dashboard-config.json', { cache: 'no-store', credentials: 'same-origin' }); if (r.ok) cfg = await r.json(); else if (r.status === 401) { location.replace('/host/pair'); return; } } catch { /* no config: demo only */ }
   state.backendConfigured = cfg.liveBackend === true;
   hosted = cfg.host === 'local' || cfg.host === 'remote';
   if (hosted) { NAV.push({ id: 'host', label: 'Host & access', icon: 'plug', desc: 'The computer AIF runs on, who can reach it from outside, and what that costs.', built: true }); const tick = async () => { const h = await hostChip(); const el = document.getElementById('hostchip'); if (el && el.innerHTML !== h.html) el.innerHTML = h.html; if (h.down !== hostDown) { hostDown = h.down; const d = L.current(); if (d && isLive()) updateLiveChrome(d); } }; setInterval(() => void tick(), 5000); void tick(); }

@@ -35,7 +35,8 @@ async function request(method: 'GET' | 'POST', path: string, body?: unknown, tim
   let res: Response;
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal,
-      cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
+      cache: 'no-store', credentials: 'same-origin',   // host runtime v1: carries only the device pairing cookie, which the front door checks and never passes on; AIF uses the bearer token
+      redirect: 'error', referrerPolicy: 'no-referrer' });
   } catch (e) {
     throw ctl.signal.aborted ? new ApiError('timeout', `no answer within ${Math.round(timeoutMs / 1000)}s`) : new ApiError('network', 'the dashboard server or AIF backend cannot be reached');
   } finally { clearTimeout(timer); }

@@ -115,7 +115,7 @@ export class Gate {
     const w = this.pairIpB.take(ip, Date.now()) || this.pairB.take('pair', Date.now()); if (w) { this.fail(r, 429, 'RATE_LIMITED', 'too many attempts; wait a minute', 'remote', { 'retry-after': String(Math.ceil(w / 1000)) }); return; }
     const b = await this.body(q, r, a.origin, 'remote'); if (b === undefined) return;
     const x = this.o.devices.pair(b?.code, ip);
-    if ('error' in x) { this.o.logs.security('pairing-refused', { ip, reason: x.error }); if (x.error === 'BURNT') this.o.logs.note('warn', 'A pairing code was cancelled after too many wrong attempts'); this.fail(r, 403, 'PAIRING_REFUSED', 'that code is wrong, used or expired. Create a new one on the host computer', 'remote'); return; }   // one answer for every reason
+    if ('error' in x) { this.o.logs.security('pairing-refused', { ip, reason: x.error }); if (x.error === 'BURNT') this.o.logs.note('warn', 'A pairing code was cancelled after too many wrong attempts'); this.fail(r, 403, 'PAIRING_REFUSED', 'That code is wrong, used or expired. Create a new one on the host computer', 'remote'); return; }   // one answer for every reason
     this.o.logs.security('device-paired', { ip, device: x.device.id }); this.o.logs.note('info', `Device "${x.device.name}" was paired`);
     this.json(r, 200, { ok: true, data: { expiresAt: x.device.expiresAt } }, 'remote', { 'set-cookie': `${DEVICE_COOKIE}=${x.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(this.o.devices.ttlMs / 1000)}` });
   }
