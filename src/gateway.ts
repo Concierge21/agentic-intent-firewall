@@ -630,6 +630,18 @@ export class Firewall {
     const a = this.ownedAgent(orgId, agentId);
     this.backend.tx(() => { this.suspendInternal(a); this.adminAudit(orgId, 'admin.agent.suspended', { by: userId, agentId, reason }); });
   }
+  /**
+   * Platform v1: quarantine ONE session. Tighten-only: it sets the same taint the injection detector sets, so every state-changing
+   * and outbound action of the session is refused (INJECTION_SUSPECTED); reads stay
+   * possible but are held for a human where the risk mapping says so. There is no un-quarantine call:
+   * a human opens a new session.
+   */
+  quarantineSession(userId: string, orgId: string, sessionId: string, reason: string): void {
+    this.guard(userId, orgId, 'agent:suspend');
+    const s = this.registry.sessions.get(sessionId);
+    if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
+    this.backend.tx(() => { this.registry.taintSession(sessionId, 'quarantine:' + String(reason).slice(0, 80), true); this.adminAudit(orgId, 'admin.session.quarantined', { by: userId, sessionId, agentId: s.agentId, reason: String(reason).slice(0, 200) }); });
+  }
   reinstateAgent(userId: string, orgId: string, agentId: string): void {
     this.guard(userId, orgId, 'agent:manage');
     const a = this.ownedAgent(orgId, agentId);
