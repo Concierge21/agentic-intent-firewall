@@ -2,6 +2,15 @@ node_modules/
 *.db
 *.db-*
 /data/
+# secrets: these lines existed in the 7.4 release and were missing from the Git baseline (finding M-1)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.token
+*.log
+.aif-host/
 # built from dashboard/src by "npm run build:dashboard"
 /dashboard/public/*.js
 !/dashboard/public/boot.js

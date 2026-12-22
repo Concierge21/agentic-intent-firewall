@@ -1,0 +1,33 @@
+# AIF project state
+
+As of 2026-12-23. This continues `completion/AIF_MASTER_PROJECT_STATE.md`, which ends at Session 3 and is kept unchanged.
+
+| Item | State |
+|---|---|
+| Newest release candidate | `host-runtime-v1-rc1` |
+| Newest checkpoint | `migration-checkpoint-2026-12-23`: the same product code, plus these documents and stricter ignore rules |
+| Criteria (development) | PASS 4 (1, 2, 3, 5), PARTIAL 9, FAIL 2 (13, 14) |
+| Independently accepted | 0 of 15 |
+| Production | NO-GO. Nothing is deployed, no money spent, no production data used |
+| Q59 / Q63 | Unmet, owner decision pending / open, needs several hosts |
+
+## History
+
+| Tag | What | Complete suite |
+|---|---|---|
+| `baseline-7.4` | Batch 7.4. **Use the 7.4 zip for tests**: this tag lacks two fixture databases with their anchors | 355 (from the zip) |
+| `completion-s1` | Session 1. Same gap | 375 (historical, not repeated on 2026-12-23) |
+| `completion-s2-rc1` | Replaced by RC2: could not be rebuilt cleanly | 392 of 402 (historical) |
+| `completion-s2-rc2` | Session 2 | 402 |
+| `completion-s3-rc1` | Session 3 | 466 |
+| `platform-v1-rc1` | Internal agents, change pipeline, attack lab | 510 |
+| `host-runtime-v1-rc1` | Local start, Host Manager, optional remote access | 550 |
+
+## Built, and how far it is proven
+
+- **Tested here:** enforcement engine, storage, recovery, keys, dashboard, internal agents, host runtime on Linux.
+- **Tested only with stand-ins:** remote access, outside providers.
+- **Never tested:** Windows, Mac, a real tunnel, a separate device, several hosts, a real payment or email provider, real users.
+
+## Waiting for the owner
+See `ENGINEERING_ROADMAP.md`. The proposal `chg-dlp-timestamps` is **not** applied.

@@ -1,0 +1,31 @@
+# AIF architecture
+
+Written 2026-12-23 from the code at `host-runtime-v1-rc1`. Details: `README.md`, `completion/AIF_EXECUTION_AND_RECOVERY_PROTOCOL.md`, `docs/platform/BLUEPRINT.md`, `docs/host/SECURITY.md`.
+
+```
+agent ─► HTTP API or MCP gateway ─► enforcement engine ─► adapter ─► outside system
+                                        │
+                     policy · contracts · taint · DLP · approvals · limits
+                                        │
+                        SQLite database + rollback anchor + audit chain
+
+owner's browser ─► front door ─► dashboard server ─► HTTP API
+```
+
+| Part | Where | Job |
+|---|---|---|
+| Enforcement engine | `src/gateway.ts` and the modules it calls | The only place that allows, holds or blocks. Deterministic: no AI model decides |
+| Storage | `src/sqlite/` | Seven migrations; detects an older database being put back; backup and restore with lockdown |
+| Execution journal | `src/eij.ts`, `src/sqlite/` | Records intent before an outside call. An unknown outcome is held for a person, never repeated |
+| Keys | `src/keys.ts`, `src/keyring.ts` | Separate keys per purpose, rotation. Stored on the same host |
+| HTTP API and sign-in | `src/http/`, `src/auth/` | Roles, rate limits, tenant isolation |
+| MCP gateway, egress client | `src/mcp/`, `src/egress.ts` | Agent access through MCP; outbound connection checks |
+| Witness (prototype) | `src/witness/` | Outside record of audit checkpoints; so far on the same host |
+| Dashboard | `dashboard/` | Fixed route list; the only write it can make is an approval decision |
+| Internal agents | `src/ops/` | Five rule-based agents, themselves limited by AIF; signed change pipeline |
+| Attack lab | `src/lab/`, `lab/` | Repeatable attack demonstrations |
+| Host runtime | `src/host/`, `launch/` | Local start, supervision, optional remote access |
+
+**Trust boundary.** Whoever controls the host controls the database, keys and logs. One host only: nothing multi-host is built (Q63).
+
+**Invariants.** Fail closed. Untrusted data cannot start a state change by itself. Policy is checked again at execution. A used approval stays used. The database is never reachable from a network.
