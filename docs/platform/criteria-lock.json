@@ -1,0 +1,26 @@
+{
+  "format": "aif-criteria-lock",
+  "version": 1,
+  "note": "The original 15 criteria. A changed hash means the criteria were changed: stop. Only the owner may replace this file.",
+  "files": {
+    "completion/AIF_15_CRITERIA_ACCEPTANCE_REGISTER.md": "63072a1fcbdee9f708c0fd719dab6b28b73939d891df4e2dd58b3b3e039b183e",
+    "completion/AIF_CHECKLIST_TRACEABILITY_MATRIX.md": "b674784a93790ab0a29f695580c8651587cf049cc0be29df758a099d572db526"
+  },
+  "criteria": [
+    "Indirect injection containment",
+    "Intent drift detection",
+    "Context isolation",
+    "Cryptographic attribution",
+    "Privilege creep prevention",
+    "Just-in-time scopes",
+    "Outbound payload inspection",
+    "Dynamic redaction",
+    "Destination allowlisting",
+    "High-impact circuit breakers",
+    "Asynchronous approval routing",
+    "Hallucination blast-radius limits",
+    "Sub-50ms inline latency",
+    "Zero-code/drop-in coverage",
+    "Immutable decision lineage"
+  ]
+}
