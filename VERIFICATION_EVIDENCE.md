@@ -6,47 +6,58 @@ Older evidence: `completion/AIF_TEST_EVIDENCE_INDEX.md` and the reports it names
 ## Verdict
 **C. ENGINEERING PARTIALLY COMPLETE — CRITICAL WORK REMAINS**
 
-Criteria 13 and 14 fail, nine others are partly met, and three finished High changes wait for the owner. Independently accepted: 0 of 15. Production: NO-GO.
+Criteria 13 and 14 fail and nine others are partly met. Some of that is engineering that is not done yet (`ENGINEERING_ROADMAP.md`), not only
+outside help. Independently accepted: 0 of 15. Production: NO-GO.
 
 ## Results
-Each branch was tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, complete suite with the dashboard tests, SQLite subset.
-The older count of 550 leaves out the 27 dashboard tests.
+Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, complete suite with the dashboard tests, SQLite subset.
 
-| Code | Suite + dashboard | SQLite | Sabotage |
-|---|---|---|---|
-| Migration checkpoint `b563517` | 550 of 550 (suite only) | 67 of 67 | older sets, not repeated |
-| `work/2026-12-completion` | 587 of 587 | 67 of 67 | X18 noticed |
-| `high/c13-engine-owner` `30ea562` | 592 of 592 | 67 of 67 | 10 of 10 |
-| `high/c11-step-up` `7a4a6dc` | 592 of 592 (*) | 67 of 67 | 16 of 16 |
-| `high/c6-agent-leases` `155ef30` | 596 of 596 | 67 of 67 | 18 of 18 |
-| All three High branches merged, in a throwaway clone | 612 of 612 | 67 of 67 | engine owner 10 of 10 |
+| Code | Suite + dashboard | SQLite |
+|---|---|---|
+| Migration checkpoint `b563517` | 550 of 550 (suite only) | 67 of 67 |
+| Before the merges, `8615441` | 587 of 587 | 67 of 67 |
+| The three High branches, each alone | 592, 592 (*), 596, all pass | 67 of 67 |
+| **All merged, with every fix of 2026-12-22** | **651 of 651** | **67 of 67** |
 
-(*) The first run had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat with less parallel work passed.
-Two sabotage cases (SU14, AL3) survived at first. SU14 was a badly made case; AL3 showed a missing test, which was added. Both were then noticed
-in a run of that case alone.
+(*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 
-| Browser script, work branch | Checks |
+**Tests that failed on the way, and what was done.** After SU-1, 7 tests failed because they widened authority with a token alone: they now send
+the password, their assertions are unchanged. The keyring test lists all purposes, so it got the fourth. Nothing was skipped or loosened.
+
+| Sabotage set, on the merged code | Noticed |
 |---|---|
-| Live dashboard / 7.3 / 7.4 | 58 / 61 / 45, all pass |
+| engine-owner / approval-step-up / agent-lease | 10 of 10 / 16 of 16 / 18 of 18 |
+| authority-and-egress | 28 of 28 |
+| inspection-keys-backup | 21 of 21 |
+
+One case survived first and showed a real mistake: a damaged byte was counted as readable text. The code was corrected.
+The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was **not** repeated.
+
+| Browser script, merged code | Checks |
+|---|---|
+| Live dashboard / 7.3 / 7.4 | 58 / 61 / 48, all pass |
 | Script injection 7.2 / 7.3 / 7.4 | 8 / 9 / 6, all pass |
 | Demonstration views 7.1A | 37, all pass |
 
-The 7.4 script on the step-up branch has 47 checks, all pass. The browser scripts were not run on the merged code.
+The 7.4 script first stopped half-way, at a different place each time. That was finding UI-1, a real fault in the page, not a weak test.
 
 ## Speed (criterion 13): still FAIL
-4 processes, 8 requests at once each, SQLite. The criterion asks for under 50 ms at p99.
-
-| Setup | p99 |
-|---|---|
-| Today's code, 2 runs | 64.9 and 71.7 ms |
-| Engine owner, 8 runs | 38.8 to 47.3 ms in seven, **71.3 ms** in one |
-| Engine owner, 8 processes × 8 | 71.2 ms |
-
-The cause of the slow run is not known. The engine then uses one CPU fully, at about 1,100 requests per second. Raw data is on the branch.
+4 processes, 8 requests at once each, SQLite. The criterion asks for under 50 ms at p99. Engine owner, 8 morning runs: 38.8 to 47.3 ms in seven,
+71.3 ms in one. Evening, old and new code in turns: old 47.8 to 53.5 ms, new 47.4 to 63.0 ms. Causes: `verification/C13-ENGINE-OWNER.md`.
 
 ## Supply chain
-99 packages, all with SHA-512 from the public registry, no install scripts, 0 known vulnerabilities. 567 file versions in the history: no secret, and 2 reviewed
-test keys. **Not checked:** registry signatures (G-3).
+99 packages, all with SHA-512 from the public registry, no install scripts, 0 known vulnerabilities (one published during the day was fixed).
+669 file versions in the history: no secret, and 2 reviewed test keys. **Not checked:** registry signatures (G-3).
+
+## Evidence levels
+| Level | State |
+|---|---|
+| Implemented, tested here, tested in a clean clone | yes, as above |
+| Several processes on one computer | yes |
+| Several computers | **no** (EB-1) |
+| Real providers | **no**, simulated only (EB-2) |
+| Independent review | **no** (EB-3, EB-4) |
+| Production | **no** |
 
 ## Scorecard
 Status is unchanged for every criterion. "Reviewed" means independently: none.
@@ -56,18 +67,18 @@ Status is unchanged for every criterion. "Reviewed" means independently: none.
 | 1 | Indirect injection containment | PASS (development) | `test/security/input-ai.test.ts`, `test/session3/criteria-negative.test.ts` | a strong model attacking it |
 | 2 | Intent drift detection | PASS (development) | `test/completion/session2-enforcement.test.ts` | larger multi-step set |
 | 3 | Context isolation | PASS (development) | `test/completion/gateway-hardening.test.ts` | review |
-| 4 | Cryptographic attribution | PARTIAL | `test/completion/keyring.test.ts`, `x18-rotation-race.test.ts` | keys elsewhere (EB-8), rotation of two keys |
+| 4 | Cryptographic attribution | PARTIAL | `test/completion/keyring.test.ts`, `x18-rotation-race.test.ts` | keys elsewhere (EB-8) |
 | 5 | Privilege creep prevention | PASS (development) | `test/http/rbac.test.ts`, `test/security/authz.test.ts` | review |
-| 6 | Just-in-time scopes | PARTIAL | `test/http/agent-lease.test.ts` (High branch) | approval, and leases required |
-| 7 | Outbound payload inspection | PARTIAL | `test/completion/dlp-corpus.test.ts`, `test/session3/dlp-split-corpus.test.ts` | known split gaps |
-| 8 | Dynamic redaction | PARTIAL | `test/session3/replay-redaction.test.ts` | patterns per organization |
-| 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts` | mandatory client, storage |
+| 6 | Just-in-time scopes | PARTIAL | `test/http/agent-lease.test.ts` | leases required by default; review |
+| 7 | Outbound payload inspection | PARTIAL | `test/completion/dlp-corpus.test.ts`, `test/session3/dlp-split-corpus.test.ts`, `test/security/inspection-limits.test.ts` | known split gaps; patterns per organization |
+| 8 | Dynamic redaction | PARTIAL | `test/session3/replay-redaction.test.ts`, `test/security/inspection-limits.test.ts` | patterns per organization |
+| 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts`, `test/security/completion-controls.test.ts` | adapters isolated by the operating system |
 | 10 | High-impact circuit breakers | PARTIAL | `test/completion/provider-boundary.test.ts` | tool kinds, real providers (EB-2) |
-| 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts` (High branch) | approval, second factor, resume |
-| 12 | Hallucination blast-radius limits | PARTIAL | `test/advanced.test.ts`, `test/http/multiprocess.test.ts` | limits per tool and risk |
-| 13 | Sub-50ms inline latency | FAIL | `bench/`, `test/owner/engine-owner.test.ts` (High branch) | reliable result, target hardware (EB-9) |
+| 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts`, `authority-step-up.test.ts` | second factor, resume, real notification channel |
+| 12 | Hallucination blast-radius limits | PARTIAL | `test/advanced.test.ts`, `test/http/multiprocess.test.ts`, `test/security/completion-controls.test.ts` | several computers (EB-1); review |
+| 13 | Sub-50ms inline latency | FAIL | `bench/`, `test/owner/engine-owner.test.ts` | reliable result, target hardware (EB-9) |
 | 14 | Zero-code/drop-in coverage | FAIL | `test/completion/mcp-gateway.test.ts` | frameworks and platform (EB-6, EB-10). Nothing new this time |
-| 15 | Immutable decision lineage | PARTIAL | `test/session3/witness.test.ts` | independent witness (EB-7), encryption, backups |
+| 15 | Immutable decision lineage | PARTIAL | `test/session3/witness.test.ts`, `test/sealed-backup.test.ts` | independent witness (EB-7) |
 
 Threats, negative cases and limits for each: `THREAT_MODEL.md` and `completion/AIF_15_CRITERIA_ACCEPTANCE_REGISTER.md`.
 
@@ -80,6 +91,6 @@ Start with `completion/AIF_INDEPENDENT_REVIEW_PACKAGE.md`. Then, in a new clone 
     AIF_ANCHOR_DIR=$(mktemp -d) npm run test:sqlite
     node verification/supply-chain.mjs
     node dashboard/test/e2e-7.4.cjs "$(mktemp -d)"
-    python3 verification/mutate.py verification/mutants/<set>.json --jobs 3     # on a High branch
+    python3 verification/mutate.py verification/mutants/<set>.json --jobs 3
 
 Do not take these results as proof. Break a rule of your own choice and see whether a test notices it.
