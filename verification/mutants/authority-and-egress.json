@@ -1,0 +1,244 @@
+{
+ "tests": [
+  "test/security/completion-controls.test.ts",
+  "test/http/authority-step-up.test.ts",
+  "test/owner/engine-owner.test.ts",
+  "test/http/agent-lease.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "SU1-create-user",
+   "file": "src/http/server.ts",
+   "old": "path: '/v1/admin/users', access: A('org:manage'), stepUp: true",
+   "new": "path: '/v1/admin/users', access: A('org:manage')",
+   "tests": [
+    "test/http/authority-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "SU1-reset",
+   "file": "src/http/server.ts",
+   "old": "path: '/v1/admin/users/:userId/password', access: A('org:manage'), stepUp: true",
+   "new": "path: '/v1/admin/users/:userId/password', access: A('org:manage')",
+   "tests": [
+    "test/http/authority-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "SU1-policy",
+   "file": "src/http/server.ts",
+   "old": "path: '/v1/policies', access: A('policy:write'), stepUp: true",
+   "new": "path: '/v1/policies', access: A('policy:write')",
+   "tests": [
+    "test/http/authority-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "SU1-killswitch",
+   "file": "src/http/server.ts",
+   "old": "stepUp: (c) => c.body.on === false",
+   "new": "stepUp: (c) => c.body.on === true",
+   "tests": [
+    "test/http/authority-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "SU1-recheck",
+   "file": "src/http/server.ts",
+   "old": "fw.backend.tx(() => { ctx.confirmed!(); out",
+   "new": "fw.backend.tx(() => { out",
+   "tests": [
+    "test/http/authority-step-up.test.ts"
+   ]
+  },
+  {
+   "id": "EO1-no-stall",
+   "file": "src/owner/server.ts",
+   "old": "c.pause(); stalled",
+   "new": "stalled",
+   "tests": [
+    "test/owner/engine-owner.test.ts"
+   ]
+  },
+  {
+   "id": "EO1-no-disconnect",
+   "file": "src/owner/server.ts",
+   "old": "setTimeout(() => c.destroy(), o.stallMs",
+   "new": "setTimeout(() => {}, o.stallMs",
+   "tests": [
+    "test/owner/engine-owner.test.ts"
+   ]
+  },
+  {
+   "id": "DST-suffix-bucket",
+   "file": "src/destinations.ts",
+   "old": "!dom.includes('://') && !d.includes('://') && dom",
+   "new": "dom",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "DST-scheme",
+   "file": "src/destinations.ts",
+   "old": "u.protocol === 'https:' || u.protocol === 'http:' ? h : `${u.protocol}//${h}`",
+   "new": "h",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "DST-intent",
+   "file": "src/intent.ts",
+   "old": "domainListed(d, pat)",
+   "new": "!!d && pat.some((p) => d.endsWith(p))",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "DST-mail-local",
+   "file": "src/destinations.ts",
+   "old": "[^\\s@:/?#\\\\<>\"]+@",
+   "new": ".+@",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-off",
+   "file": "src/gateway.ts",
+   "old": "(net ? runGuarded(net, fn) : fn())",
+   "new": "fn()",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-hidden",
+   "file": "src/gateway.ts",
+   "old": "if (net?.refused.length) throw new Error(",
+   "new": "if (false) throw new Error(",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-fetch-reuse",
+   "file": "src/netguard.ts",
+   "old": "if (e) return Promise.reject(e); }\n    return f(",
+   "new": "}\n    return f(",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-process",
+   "file": "src/netguard.ts",
+   "old": "if (c && !c.processes)",
+   "new": "if (false && c && !c.processes)",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-socket",
+   "file": "src/netguard.ts",
+   "old": "const e = refusal(t); if (e) { process",
+   "new": "const e = refusal(t); if (false && e) { process",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "NET-udp",
+   "file": "src/netguard.ts",
+   "old": "const e = refusal('udp'); if (e) throw e;",
+   "new": "",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "CAN-off",
+   "file": "src/gateway.ts",
+   "old": "if (decoys.length) {",
+   "new": "if (false) {",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "CAN-mac",
+   "file": "src/canary.ts",
+   "old": "if (safeEqual(m[2], tag(key, m[1], 16)))",
+   "new": "if (true)",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "CAN-split",
+   "file": "src/canary.ts",
+   "old": "[...keys, ...all, all.join('')]",
+   "new": "[...keys, ...all]",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "CAN-keys",
+   "file": "src/canary.ts",
+   "old": "[...keys, ...all, all.join('')]",
+   "new": "[...all, all.join('')]",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "LIM-commit",
+   "file": "src/gateway.ts",
+   "old": "const lim = this.toolLimit(fresh, spec, r.args, now); if (lim) return",
+   "new": "const lim = this.toolLimit(fresh, spec, r.args, now); if (false && lim) return",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "LIM-unknown-size",
+   "file": "src/gateway.ts",
+   "old": "c === undefined || c > g.maxCount",
+   "new": "c !== undefined && c > g.maxCount",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "LIM-kind",
+   "file": "src/gateway.ts",
+   "old": "return k !== undefined && n(",
+   "new": "return false && k !== undefined && n(",
+   "tests": [
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "LEASE-renew",
+   "file": "src/owner/protocol.ts",
+   "old": "if (h && this.now() < h.renewAt)",
+   "new": "if (h)",
+   "tests": [
+    "test/http/agent-lease.test.ts"
+   ]
+  },
+  {
+   "id": "LEASE-drop",
+   "file": "src/owner/protocol.ts",
+   "old": "if (r.findings[0]?.code === 'UNAUTHENTICATED') this.drop(req.apiKey, req.sessionId);",
+   "new": "",
+   "tests": [
+    "test/http/agent-lease.test.ts"
+   ]
+  }
+ ]
+}
