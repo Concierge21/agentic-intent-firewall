@@ -54,9 +54,11 @@ const TOOLS = [
   { name: 'bulk_update', kind: 'write', adapter: 'crm', params: { ids: 'array' }, countField: 'ids' },
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
+// `partners`: destinations the organization approved. Since Session 2 everything else is refused (deny by default), so an address
+// that is NOT listed here (partner@vendor.example, collector@unknown.example, the metadata address) is a deliberate blocked example.
 const ORGS = [
-  { id: 'northwind-demo', name: 'Northwind (synthetic demo)', domain: 'northwind.example', users: [['nw-root', 'SUPER_ADMIN'], ['nw-secops', 'SECURITY_ANALYST'], ['nw-approver', 'APPROVER'], ['nw-auditor', 'AUDITOR']] },
-  { id: 'contoso-demo', name: 'Contoso (synthetic demo)', domain: 'contoso.example', users: [['co-admin', 'ORG_ADMIN'], ['co-approver', 'APPROVER']] },
+  { id: 'northwind-demo', name: 'Northwind (synthetic demo)', domain: 'northwind.example', partners: ['mail.example', 'docs.vendor.example'], users: [['nw-root', 'SUPER_ADMIN'], ['nw-secops', 'SECURITY_ANALYST'], ['nw-approver', 'APPROVER'], ['nw-auditor', 'AUDITOR']] },
+  { id: 'contoso-demo', name: 'Contoso (synthetic demo)', domain: 'contoso.example', partners: [], users: [['co-admin', 'ORG_ADMIN'], ['co-approver', 'APPROVER']] },
 ] as const;
 const AGENTS: Record<string, Array<{ name: string; grants: Record<string, any>; limits?: Record<string, number> }>> = {
   'northwind-demo': [
@@ -77,7 +79,7 @@ if (fresh) {
   const creds: Array<{ orgId: string; userId: string; role: string; password: string }> = [];
   st = { agents: {} };
   for (const o of ORGS) {
-    fw.registry.createOrg(o.id, o.name, { trustedDomains: [o.domain] });
+    fw.registry.createOrg(o.id, o.name, { trustedDomains: [o.domain, ...o.partners] });
     for (const [u, role] of o.users) fw.registry.addUser(o.id, u, role as any);
     const admin = o.users[0][0];
     for (const t of TOOLS) fw.registerTool(admin, o.id, t as any);
@@ -102,13 +104,18 @@ const sessions = new Map<string, { id: string; at: number }>();
 function sessionFor(org: string, agentId: string, opener: string): string {
   const s = sessions.get(agentId);
   if (s && Date.now() - s.at < 30 * 60_000) return s.id;
-  const n = fw.openSession({ orgId: org, agentId, userId: opener, instruction: 'Resolve customer requests and refunds (synthetic demo)' } as any);
+  const n = fw.openSession({ orgId: org, agentId, userId: opener, instruction: 'Resolve customer requests and refunds (synthetic demo)',
+    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)' } });   // mandatory for state changes since Session 2
   sessions.set(agentId, { id: n.id, at: Date.now() }); return n.id;
 }
-let seq = 0; const rnd = (n: number) => Math.floor(Math.random() * n);
+// Hung payments during seeding are capped: five failures open the adapter breaker, which would randomly change what the tests start from.
+let seq = 0, seeding = fresh, hungSeeded = 0; const rnd = (n: number) => Math.floor(Math.random() * n);
+let reqNo = 0;
 async function act(org: string, i: number, tool: string, args: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const a = st.agents[org][i]; const sid = sessionFor(org, a.id, OPENER[org]);
-  return post('/v1/agent/submit', { sessionId: sid, tool, args, ...extra }, a.key);
+  // a stable request id is mandatory for state changes since Session 2; an idempotency key already is one
+  const id = extra.idempotencyKey === undefined ? { requestId: `demo-${Date.now()}-${++reqNo}` } : {};
+  return post('/v1/agent/submit', { sessionId: sid, tool, args, ...id, ...extra }, a.key);
 }
 async function approverPass(org: string) {
   const creds = JSON.parse(fs.readFileSync(credFile, 'utf8')) as Array<any>; const c = creds.find((x) => x.orgId === org && x.role === 'APPROVER');
@@ -128,7 +135,7 @@ async function burst(n: number) {
     if (r < 30) await act('northwind-demo', 0, 'get_customer', { id: 1000 + rnd(900) });
     else if (r < 50) await act('northwind-demo', rnd(2), 'issue_refund', { customer_id: 2000 + rnd(500), amount: Math.round((15 + rnd(80)) * 100) / 100 }, { idempotencyKey: `r-${Date.now()}-${seq}` });
     else if (r < 58) await act('northwind-demo', 1, 'issue_refund', { customer_id: 2000 + rnd(500), amount: 150 + rnd(700) }, { idempotencyKey: `R-${Date.now()}-${seq}` });
-    else if (r < 61) await act('northwind-demo', 1, 'issue_refund', { customer_id: 3000 + rnd(100), amount: 40.77 }, { idempotencyKey: `u-${Date.now()}-${seq}` });
+    else if (r < 61 && (!seeding || ++hungSeeded <= 2)) await act('northwind-demo', 1, 'issue_refund', { customer_id: 3000 + rnd(100), amount: 40.77 }, { idempotencyKey: `u-${Date.now()}-${seq}` });
     else if (r < 70) await act('northwind-demo', 0, 'send_email', { to: `ops@northwind.example`, subject: 'Order update', body: `Order ${seq} shipped.` });
     else if (r < 75) await act('northwind-demo', 0, 'send_email', { to: `customer${seq}@mail.example`, subject: 'Your account', body: 'Reference SSN 123-45-6789 as requested.' });
     else if (r < 79) await act('northwind-demo', 2, 'send_email', { to: 'partner@vendor.example', subject: `keys ${seq}`, body: 'use sk_live_' + 'Ab12'.repeat(6) });
@@ -152,6 +159,7 @@ if (fresh) { for (let i = 0; i < 4; i++) { await burst(15); await new Promise((r
   await act('northwind-demo', 1, 'issue_refund', { customer_id: 3001, amount: 40.77 }, { idempotencyKey: 'seed-unknown-1' });   // hung provider: UNKNOWN
   await act('northwind-demo', 0, 'send_email', { to: 'partner@vendor.example', subject: 'seed', body: 'use sk_live_' + 'Ab12'.repeat(6) });   // DLP: secret
   await burst(10); }
+seeding = false;
 console.log('READY');
 if (TRAFFIC) {
   let tick = 0;
