@@ -16,7 +16,7 @@ test('3 server processes: 18 concurrent bound decisions on one approval -> exact
   const w = await apiWorld({ backend: 'sqlite', fw: { now: Date.now } });
   const ledgerFile = path.join(tmpDir(), 'provider-ledger.jsonl'); const servers: Srv[] = [];
   try {
-    for (let i = 0; i < 3; i++) servers.push(await startServer({ path: w.dbPath, anchorDir: w.anchorDir, ledgerFile }));
+    for (let i = 0; i < 3; i++) servers.push(await startServer({ path: w.dbPath, anchorDir: w.anchorDir, ledgerFile, perAccount: 100 }));
     const R = (i: number, method: string, p: string, o: { token?: string; body?: unknown } = {}) => call(servers[i % 3].base, method, p, o);
     const login = async (i: number, u: string) => (await R(i, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: u, password: PW[u] } })).json.data.token as string;
     const adminA = await login(0, 'adminA'); const ap1 = await login(1, 'approverA'); const ap2 = await login(2, 'approver2A');
@@ -25,9 +25,9 @@ test('3 server processes: 18 concurrent bound decisions on one approval -> exact
     const other = (await R(1, 'POST', '/v1/agent/authorize', { token: w.apiKey, body: refund(sid, 640, 'mp74-b') })).json.data.approvalId;
     const h = (await R(0, 'GET', `/v1/approvals/${apr}`, { token: ap1 })).json.data.bindingHash;
     // a modified id carrying the reviewed record's hash, from every process
-    const mod = await Promise.all([0, 1, 2].map((i) => R(i, 'POST', `/v1/approvals/${other}/decision`, { token: ap1, body: { decision: 'APPROVED', expectedBindingHash: h } })));
+    const mod = await Promise.all([0, 1, 2].map((i) => R(i, 'POST', `/v1/approvals/${other}/decision`, { token: ap1, body: { decision: 'APPROVED', expectedBindingHash: h, password: PW.approverA } })));
     assert.ok(mod.every((r) => r.status === 409 && r.json.error.code === 'APPROVAL_MISMATCH'), JSON.stringify(mod.map((r) => r.status)));
-    const ds = await Promise.all(Array.from({ length: 18 }, (_, i) => R(i, 'POST', `/v1/approvals/${apr}/decision`, { token: i % 2 ? ap1 : ap2, body: { decision: i % 3 ? 'APPROVED' : 'REJECTED', reason: 'race ' + i, expectedBindingHash: h } })));
+    const ds = await Promise.all(Array.from({ length: 18 }, (_, i) => R(i, 'POST', `/v1/approvals/${apr}/decision`, { token: i % 2 ? ap1 : ap2, body: { decision: i % 3 ? 'APPROVED' : 'REJECTED', reason: 'race ' + i, ...(i % 3 ? { password: i % 2 ? PW.approverA : PW.approver2A } : {}), expectedBindingHash: h } })));
     assert.equal(ds.filter((r) => r.status === 200).length, 1, JSON.stringify(ds.map((r) => r.status)));
     assert.ok(ds.filter((r) => r.status !== 200).every((r) => r.status === 409));
     assert.equal(w.fw.audit.query('orgA', { type: 'approval.decided' }).length, 1, 'one decision entry in the shared chain');

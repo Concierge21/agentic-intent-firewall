@@ -84,6 +84,10 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   ok('a forced click without the review tick sends nothing', decisions(A.writes).length === 0);
   const ctext = await A.p.textContent('[data-confirm]');
   ok('confirmation restates the exact operation (tool, agent, amount, approval id, binding, expiry)', ctext.includes('issue_refund') && ctext.includes(rb.id) && ctext.includes(fmtAmount(A1.amount)) && ctext.includes(A1.id) && ctext.includes(R1.bindingHash.slice(0, 16)) && /expires/.test(ctext));
+  await A.p.check('#afreviewed'); ok('confirmation: an approval stays disabled until the password is entered too', await A.p.$eval('#afconfirm', (b) => b.disabled)); await A.p.uncheck('#afreviewed');
+  await A.p.fill('#afpassword', 'not-the-' + 'password'); await A.p.check('#afreviewed'); const w0 = decisions(A.writes).length; await A.p.click('#afconfirm');
+  ok('wrong password: REFUSED by the backend, still PENDING, one request, the page keeps no password and the session continues', (await outcome(A.p)) === 'refused' && (await record(A1.id)).status === 'PENDING' && decisions(A.writes).length === w0 + 1 && !(await A.p.content()).includes('not-the-' + 'password') && !(await A.p.$('#loginbtn')));
+  await A.p.click('[data-decide="APPROVED"]'); A.writes.splice(0); await A.p.fill('#afpassword', cred('nw-approver').password);
   await A.p.fill('#afreason', 'Verified with the customer (synthetic)'); await A.p.check('#afreviewed');
   await snap(A.p, 'desktop-03-confirm-approval', '[data-confirm]');
   await A.p.dblclick('#afconfirm');
@@ -102,7 +106,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   const C1 = await newApproval(); const P2 = await open('nw-approver'); await toApprovals(P2.p);
   await review(A.p, C1.id); await review(P2.p, C1.id);
   await A.p.click('[data-decide="APPROVED"]'); await P2.p.click('[data-decide="REJECTED"]');
-  await A.p.check('#afreviewed'); await P2.p.check('#afreviewed');
+  await A.p.fill('#afpassword', cred('nw-approver').password); await A.p.check('#afreviewed'); await P2.p.check('#afreviewed');
   await Promise.all([A.p.click('#afconfirm'), P2.p.click('#afconfirm')]);
   const [o1, o2] = await Promise.all([outcome(A.p), outcome(P2.p)]);
   ok('concurrent: exactly one page shows RECORDED, the other a non-success', [o1, o2].filter((x) => x === 'recorded').length === 1 && [o1, o2].every((x) => ['recorded', 'refused', 'not_submitted'].includes(x)), `${o1}/${o2}`);
@@ -113,7 +117,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
 
   /* ---------- C. stale view: the backend refuses (409) and the page shows NOT decided ---------- */
   const S1 = await newApproval(); await A.p.click('#afback'); await review(A.p, S1.id);
-  await A.p.click('[data-decide="APPROVED"]'); await A.p.check('#afreviewed');
+  await A.p.click('[data-decide="APPROVED"]'); await A.p.fill('#afpassword', cred('nw-approver').password); await A.p.check('#afreviewed');
   const snapshot = await record(S1.id); const apTok = await apiLogin('nw-approver');
   const other = await fetch(B + `/v1/approvals/${S1.id}/decision`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apTok}` }, body: JSON.stringify({ decision: 'REJECTED', reason: 'decided elsewhere', expectedBindingHash: snapshot.bindingHash }) });
   ok('precondition: decided elsewhere first', other.status === 200);
@@ -130,7 +134,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   ok('separation of duties: no decision controls, the reason is shown', !(await R.p.$('[data-decide]')) && /separation of duties/.test(await R.p.textContent('[data-blocked]')));
   await snap(R.p, 'desktop-07-separation-of-duties', '[data-blocked]');
   const sodTok = root; const sh = (await record(SD.id)).bindingHash;
-  const sod = await fetch(D + `/v1/approvals/${SD.id}/decision`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${sodTok}` }, body: JSON.stringify({ decision: 'APPROVED', expectedBindingHash: sh }) });
+  const sod = await fetch(D + `/v1/approvals/${SD.id}/decision`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${sodTok}` }, body: JSON.stringify({ decision: 'APPROVED', expectedBindingHash: sh, password: cred('nw-root').password }) });
   const sodJ = await sod.json();
   ok('separation of duties: a direct request through the dashboard server is refused by AIF (403) and audited', sod.status === 403 && sodJ.error.code === 'SEPARATION_OF_DUTIES' && (await record(SD.id)).status === 'PENDING' && (await auditFor(SD.id, 'approval.decision_refused')).some((e) => e.data.by === 'nw-root' && e.data.code === 'SEPARATION_OF_DUTIES'));
   // audit references are visible to a role with audit:read
@@ -158,7 +162,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   const M1 = await newApproval(); const Mo = await open('nw-approver', devices['iPhone 13']); await toApprovals(Mo.p);
   await snap(Mo.p, 'mobile-01-approvals-list');
   await review(Mo.p, M1.id); await snap(Mo.p, 'mobile-02-approval-detail');
-  await Mo.p.click('[data-decide="APPROVED"]'); await Mo.p.check('#afreviewed');
+  await Mo.p.click('[data-decide="APPROVED"]'); await Mo.p.fill('#afpassword', cred('nw-approver').password); await Mo.p.check('#afreviewed');
   ok('mobile: no horizontal overflow on detail + confirmation', !(await overflow(Mo.p)));
   await snap(Mo.p, 'mobile-03-confirm-approval', '[data-confirm]');
   await Mo.p.tap('#afconfirm');
@@ -167,11 +171,11 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
 
   /* ---------- G. expiry while the confirmation is open ---------- */
   const E1 = await newApproval(); await A.p.click('#afback'); await review(A.p, E1.id);
-  await A.p.click('[data-decide="APPROVED"]'); await A.p.check('#afreviewed');
+  await A.p.click('[data-decide="APPROVED"]'); await A.p.fill('#afpassword', cred('nw-approver').password); await A.p.check('#afreviewed');
   const exp = (await record(E1.id)).expiresAt; await sleep(Math.max(0, exp - Date.now() + 1500));
   const beforeE = decisions(A.writes).length; await A.p.click('#afconfirm');
   ok('expired while open: NOT submitted, nothing sent, status EXPIRED', (await outcome(A.p)) === 'not_submitted' && /EXPIRED/.test(await A.p.textContent('[data-outcome]')) && decisions(A.writes).length === beforeE);
-  const late = await fetch(D + `/v1/approvals/${E1.id}/decision`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apTok}` }, body: JSON.stringify({ decision: 'APPROVED', expectedBindingHash: (await record(E1.id)).bindingHash }) });
+  const late = await fetch(D + `/v1/approvals/${E1.id}/decision`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apTok}` }, body: JSON.stringify({ decision: 'APPROVED', expectedBindingHash: (await record(E1.id)).bindingHash, password: cred('nw-approver').password }) });
   ok('expired: a direct request is refused by AIF (409)', late.status === 409);
   await snap(A.p, 'desktop-09-expired-not-submitted', '[data-outcome]');
 
@@ -181,7 +185,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   ok('only GET + login + decision requests, all to the dashboard origin', A.writes.every((x) => x === 'POST /v1/auth/login' || DECISION_RE.test(x.split(' ')[1])) && A.all.every((x) => x.split(' ')[1].startsWith(D)), A.writes.join(','));
 
   /* ---------- I. session revoked during review ---------- */
-  const V1 = await newApproval(); await A.p.click('#afback'); await review(A.p, V1.id); await A.p.click('[data-decide="APPROVED"]'); await A.p.check('#afreviewed');
+  const V1 = await newApproval(); await A.p.click('#afback'); await review(A.p, V1.id); await A.p.click('[data-decide="APPROVED"]'); await A.p.fill('#afpassword', cred('nw-approver').password); await A.p.check('#afreviewed');
   execFileSync(process.execPath, ['--no-warnings', 'src/cli.ts', 'revoke-tokens', '--org', 'northwind-demo', '--user', 'nw-approver'], { cwd: ROOT, env: { ...process.env, AIF_DB_PATH: path.join(DIR, 'aif.db'), AIF_ANCHOR_DIR: path.join(DIR, 'anchors'), AIF_SIGNING_KEY_FILE: path.join(DIR, 'signing.key') } });
   const beforeV = decisions(A.writes).length; await A.p.click('#afconfirm');
   ok('revoked session: back to sign-in, no decision sent, approval still PENDING', await waitFor(async () => (await A.p.evaluate(() => window.__AIF_MODE__())) === 'login', 15000) && decisions(A.writes).length === beforeV && (await record(V1.id)).status === 'PENDING');
@@ -194,7 +198,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
     const id = `apr_00000000000000${m}`;
     if (await F.p.$('#afback')) await F.p.click('#afback');
     await F.p.waitForSelector(`[data-review="${id}"]`); await F.p.click(`[data-section="approvals"] [data-review="${id}"]`); await F.p.waitForSelector(`[data-approval="${id}"]`);
-    await F.p.click('[data-decide="APPROVED"]'); await F.p.check('#afreviewed'); await F.p.click('#afconfirm');
+    await F.p.click('[data-decide="APPROVED"]'); await F.p.fill('#afpassword', 'synthetic-password-1'); await F.p.check('#afreviewed'); await F.p.click('#afconfirm');
     const got = await outcome(F.p, 30000); const txt = await F.p.textContent('[data-section="approval-detail"]');
     ok(`fixture ${m}: outcome ${want}, never shown as a success`, got === want && !/Recorded by the backend/.test(txt), got);
     if (want === 'unknown') ok(`fixture ${m}: "may or may not have been applied" and the re-read status (PENDING) shown`, /may or may not have been applied/.test(txt) && (await F.p.getAttribute('[data-current-status]', 'data-current-status')) === 'PENDING');

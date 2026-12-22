@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PERMISSIONS } from '../../src/index.ts';
 import type { Role } from '../../src/index.ts';
-import { USERS_A, apiWorld, codesOf } from './harness.ts';
+import { PW, USERS_A, apiWorld, codesOf } from './harness.ts';
 
 const FAKE = { agentId: 'agt_000000000000', approvalId: 'apr_0000000000000000', executionId: 'jti_000000000000000000000000', sessionId: 'ses_0000000000000000', tokenId: 'tok_000000000000000000', userId: 'nobodyA' };
 const fill = (p: string) => p.replace(/:(\w+)/g, (_, k) => (FAKE as any)[k]);
@@ -154,7 +154,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
         ['POST', `/v1/executions/${exId}/resolve`, { outcome: 'FAILED', note: 'cross tenant' }], ['POST', `/v1/policy/simulate`, { agentId: w.agentId, tool: 'get_customer', args: { id: 1 } }],
         ['GET', `/v1/admin/users/adminA/tokens`], ['POST', `/v1/admin/users/adminA/password`, { password: 'takeover long password' }]] as Array<[string, string, unknown?]>)
         assert.equal((await w.req(m, p, { token: w.tokens.adminB, body: b })).status, 404, `${m} ${p}`);
-      assert.equal((await w.req('POST', `/v1/approvals/${apr}/decision`, { token: w.tokens.approverB, body: { decision: 'APPROVED' } })).status, 404);
+      assert.equal((await w.req('POST', `/v1/approvals/${apr}/decision`, { token: w.tokens.approverB, body: { decision: 'APPROVED', password: PW.approverB } })).status, 404);
       assert.equal(w.fw.approvals.get('orgA', apr)!.status, 'PENDING'); assert.equal(w.fw.registry.agents.get(w.agentId)!.status, 'active');
       const listB = (await B.get('/v1/approvals')).json.data; assert.deepEqual(listB, []);
       const auditB = (await B.get('/v1/audit?limit=5000')).json.data.entries; assert.ok(auditB.every((e: any) => e.orgId === 'orgB'));
@@ -181,11 +181,11 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const sid = await w.openSession('superA');                       // superA is the requester of everything in this session
       const pend = await w.agent().post('/v1/agent/authorize', { sessionId: sid, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'sod-1' });
       assert.equal(pend.status, 202); const apr = pend.json.data.approvalId;
-      const self = await w.as('superA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED' });
+      const self = await w.as('superA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.superA });
       assert.equal(self.status, 403); assert.equal(self.json.error.code, 'SEPARATION_OF_DUTIES');
-      for (const u of ['auditorA', 'analystA', 'engineerA']) assert.equal((await w.as(u).post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED' })).status, 403, u);
-      assert.equal((await w.as('approverB').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED' })).status, 404);
-      const ok = await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', reason: 'checked' }); assert.equal(ok.status, 200); assert.equal(ok.json.data.decidedBy, 'approverA');
+      for (const u of ['auditorA', 'analystA', 'engineerA']) assert.equal((await w.as(u).post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW[u] })).status, 403, u);
+      assert.equal((await w.as('approverB').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverB })).status, 404);
+      const ok = await w.as('approverA').post(`/v1/approvals/${apr}/decision`, { decision: 'APPROVED', password: PW.approverA, reason: 'checked' }); assert.equal(ok.status, 200); assert.equal(ok.json.data.decidedBy, 'approverA');
       assert.ok(!('sig' in ok.json.data) && !('dedupeKey' in ok.json.data), 'internal signature fields are not exposed');
       assert.equal((await w.as('approver2A').post(`/v1/approvals/${apr}/decision`, { decision: 'REJECTED' })).status, 409, 'decided once');
       assert.equal((await w.agent().get(`/v1/agent/approvals/${apr}`)).json.data.status, 'APPROVED');

@@ -70,11 +70,11 @@ export async function login(orgId: string, userId: string, password: string): Pr
  * Batch 7.4: one approval decision, bound to the reviewed record (expectedBindingHash). Sent ONCE; never retried
  * automatically (a retry after an uncertain outcome could act on a decision the user has not seen the result of).
  */
-export async function decide(approvalId: string, decision: 'APPROVED' | 'REJECTED', expectedBindingHash: string, reason: string): Promise<unknown> {
+export async function decide(approvalId: string, decision: 'APPROVED' | 'REJECTED', expectedBindingHash: string, reason: string, password?: string): Promise<unknown> {
   if (!/^apr_[0-9a-f]{16}$/.test(approvalId)) throw new ApiError('invalid', 'invalid approval id');
   if (decision !== 'APPROVED' && decision !== 'REJECTED') throw new ApiError('invalid', 'invalid decision');
   if (!/^[0-9a-f]{64}$/.test(expectedBindingHash)) throw new ApiError('invalid', 'invalid binding hash');
-  const body: Record<string, string> = { decision, expectedBindingHash }; if (reason) body.reason = reason.slice(0, 1000);
+  const body: Record<string, string> = { decision, expectedBindingHash }; if (reason) body.reason = reason.slice(0, 1000); if (password) body.password = password;
   return request('POST', `/v1/approvals/${approvalId}/decision`, body, DECISION_TIMEOUT_MS);
 }
 export async function logout(): Promise<void> {

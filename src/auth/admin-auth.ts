@@ -179,6 +179,38 @@ export class AdminAuth {
     });
   }
 
+  /**
+   * Step-up check for an APPROVAL (finding C11): the bearer token alone is not enough, the caller must also present the
+   * password of the same account now. Charged to the same throttle scopes as a login, so it is not a second guessing channel.
+   * Returns a condition the engine evaluates INSIDE the deciding transaction: a disable, a password change or a revocation of
+   * the token that raced with the password check wins. Nothing reusable is issued. This is re-authentication, not a second factor.
+   */
+  async stepUp(id: AdminIdentity, password: unknown, source: string, ctx: { approvalId: string; decision: string }): Promise<() => void> {
+    this.assertCurrent();
+    const refused = (code: string, reason: string) => this.fw.recordAuthEvent(id.orgId, 'approval.decision_refused', { by: id.userId, ...ctx, code, reason, tokenId: id.tokenId, source });
+    if (typeof password !== 'string' || password === '') { refused('STEP_UP_REQUIRED', 'no_password_sent'); throw new AifError('STEP_UP_REQUIRED', 'approving requires the password of the signed-in account'); }
+    const t = this.o.throttle, acct = `acct:${id.orgId}:${id.userId}`, ip = `ip:${source}`.slice(0, 300);
+    const taken = this.auth.throttleTake([{ scope: acct, max: t.perAccount }, { scope: ip, max: t.perSource }], t.windowMs, this.now());
+    if (!taken.ok) { refused('THROTTLED', 'too_many_attempts'); throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs }); }
+    const cred = this.auth.credential(id.userId);
+    let ok = false;
+    try {
+      if (cred && cred.orgId === id.orgId && cred.disabledAt === undefined) ok = await this.hasher.verify(password, cred.passwordHash);
+      else await this.hasher.burn();
+    } catch (e) {
+      if ((e as AifError).code === 'BUSY') { this.auth.throttleRefund(acct, this.now()); this.auth.throttleRefund(ip, this.now()); }   // no password work was done
+      throw e;                                                             // anything else fails closed
+    }
+    if (!ok) { refused('STEP_UP_FAILED', 'wrong_password'); throw new AifError('STEP_UP_FAILED', 'the password is incorrect; nothing was decided'); }
+    // the password was right: the attempt is given back whatever the engine decides next (an expired approval is not a guess)
+    this.auth.throttleClear(acct, this.now()); this.auth.throttleRefund(ip, this.now());
+    return () => {
+      const c2 = this.auth.credential(id.userId);
+      if (!c2 || c2.disabledAt !== undefined || c2.passwordHash !== cred!.passwordHash || !this.auth.activeToken(id.tokenId, this.now()))
+        throw new AifError('STEP_UP_FAILED', 'the account or its session changed during the check; nothing was decided');
+    };
+  }
+
   /* ---------------- user administration (engine permission org:manage) ---------------- */
   async createUser(id: AdminIdentity, p: { userId: string; role: Role; password: string }): Promise<{ userId: string; role: Role }> {
     this.fw.authorizeAdmin(id.userId, id.orgId, 'org:manage');

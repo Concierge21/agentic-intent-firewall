@@ -404,8 +404,9 @@ function confirmPanel(d: LiveData, r: NonNullable<typeof AF.state.record>, c: No
     </ul>
     ${ap ? '<p class="muted" style="font-size:11.5px">If approved, the agent may perform this operation once, with exactly these parameters, before the approval expires.</p>' : '<p class="muted" style="font-size:11.5px">If rejected, the agent cannot perform this operation with this approval.</p>'}
     <label class="fld"><span>Reason (optional, recorded in the audit log)</span><textarea id="afreason" maxlength="1000" rows="2" ${AF.state.inFlight ? 'disabled' : ''}>${esc(c.reason)}</textarea></label>
+    ${ap ? `<label class="fld"><span>Your password (needed to approve; it is checked by AIF and not stored)</span><input type="password" id="afpassword" autocomplete="current-password" maxlength="1024" ${AF.state.inFlight ? 'disabled' : ''}></label>` : ''}
     <label class="checkrow"><input type="checkbox" id="afreviewed" ${c.reviewed ? 'checked' : ''} ${AF.state.inFlight ? 'disabled' : ''}> I have reviewed this exact operation and want to ${ap ? 'approve' : 'reject'} it.</label>
-    <div class="decide-actions"><button type="button" id="afconfirm" class="${ap ? 'btn-approve' : 'btn-reject'}" ${!c.reviewed || AF.state.inFlight ? 'disabled' : ''} aria-busy="${AF.state.inFlight}">${AF.state.inFlight ? 'Submitting… (waiting for the backend)' : ap ? 'Confirm approval' : 'Confirm rejection'}</button><button type="button" class="chip" id="afcancel" ${AF.state.inFlight ? 'disabled' : ''}>Cancel</button></div>
+    <div class="decide-actions"><button type="button" id="afconfirm" class="${ap ? 'btn-approve' : 'btn-reject'}" ${!AF.ready() || AF.state.inFlight ? 'disabled' : ''} aria-busy="${AF.state.inFlight}">${AF.state.inFlight ? 'Submitting… (waiting for the backend)' : ap ? 'Confirm approval' : 'Confirm rejection'}</button><button type="button" class="chip" id="afcancel" ${AF.state.inFlight ? 'disabled' : ''}>Cancel</button></div>
   </section>`;
 }
 /** Wires the approval screens. Decisions are reachable ONLY through #afconfirm (after #afreviewed is ticked). */
@@ -415,7 +416,10 @@ export function wireApprovals() {
   document.querySelectorAll<HTMLButtonElement>('[data-decide]').forEach((b) => b.addEventListener('click', () => { AF.startConfirm(b.dataset.decide as AF.Decision); requestAnimationFrame(() => document.getElementById('afreason')?.focus()); }));
   document.getElementById('afcancel')?.addEventListener('click', () => AF.cancelConfirm());
   const rs = document.getElementById('afreason') as HTMLTextAreaElement | null; rs?.addEventListener('input', () => AF.setReason(rs.value));
+  const pw = document.getElementById('afpassword') as HTMLInputElement | null; if (pw && AF.state.confirm) pw.value = AF.state.confirm.password;
   const cb = document.getElementById('afreviewed') as HTMLInputElement | null; const cf = document.getElementById('afconfirm') as HTMLButtonElement | null;
-  cb?.addEventListener('change', () => { AF.setReviewed(cb.checked); if (cf && !AF.state.inFlight) cf.disabled = !cb.checked; });
+  const sync = () => { if (cf && !AF.state.inFlight) cf.disabled = !AF.ready(); };
+  cb?.addEventListener('change', () => { AF.setReviewed(cb.checked); sync(); });
+  pw?.addEventListener('input', () => { AF.setPassword(pw.value); sync(); });
   cf?.addEventListener('click', (ev) => { if (cf.disabled || AF.state.inFlight || ev.detail > 1) return; cf.disabled = true; cf.textContent = 'Submitting… (waiting for the backend)'; void AF.submit(); });
 }

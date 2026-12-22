@@ -124,7 +124,7 @@ async function approverPass(org: string) {
   const list = await fetch(BASE + '/v1/approvals?status=PENDING', { headers: { authorization: `Bearer ${tok}` } }).then((r) => r.json()) as any;
   for (const ap of (list?.data ?? []).slice(1)) {                // leave the newest pending for the dashboard to show
     const decision = rnd(4) === 0 ? 'REJECTED' : 'APPROVED';
-    await post(`/v1/approvals/${ap.id}/decision`, { decision, reason: 'synthetic demo decision' }, tok);
+    await post(`/v1/approvals/${ap.id}/decision`, { decision, reason: 'synthetic demo decision', ...(decision === 'APPROVED' ? { password: c.password } : {}) }, tok);
     if (decision === 'APPROVED') { const agent = st.agents[org].findIndex((x) => x.id === ap.agentId); if (agent >= 0) await act(org, agent, ap.tool, ap.args, { idempotencyKey: `ap-${ap.id}`, approvalId: ap.id }); }
   }
   await post('/v1/auth/logout', {}, tok).catch(() => {});

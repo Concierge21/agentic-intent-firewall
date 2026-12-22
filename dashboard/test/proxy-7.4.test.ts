@@ -49,6 +49,7 @@ test('the decision route through the dashboard server: valid bound decisions are
     ['upper-case hash', { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h.toUpperCase() } }, 400, 'INVALID_DECISION_BODY'],
     ['reason too long', { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h, reason: 'x'.repeat(1001) } }, 400, 'INVALID_DECISION_BODY'],
     ['reason not a string', { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h, reason: { a: 1 } } }, 400, 'INVALID_DECISION_BODY'],
+    ['password not a string', { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h, password: 5 } }, 400, 'INVALID_DECISION_BODY'],
     ['array body', { headers: auth, json: [{ decision: 'APPROVED' }] }, 400, 'INVALID_DECISION_BODY'],
     ['invalid JSON', { headers: auth, raw: '{"decision":"APPROVED",' }, 400, 'INVALID_DECISION_BODY'],
     ['wrong content type', { headers: { ...auth, 'content-type': 'text/plain' }, raw: JSON.stringify({ decision: 'APPROVED', expectedBindingHash: h }) }, 415, 'UNSUPPORTED_MEDIA_TYPE'],
@@ -71,17 +72,24 @@ test('the decision route through the dashboard server: valid bound decisions are
   assert.equal(w.fw.approvals.get('orgA', id)!.status, 'PENDING');
 
   // AIF's own checks still apply through the proxy
-  const au = await login('auditorA'); assert.equal((await req(d.base, 'POST', P, { headers: { authorization: `Bearer ${au}` }, json: { decision: 'APPROVED', expectedBindingHash: h } })).status, 403);
-  const b = await login('adminB'); assert.equal((await req(d.base, 'POST', P, { headers: { authorization: `Bearer ${b}` }, json: { decision: 'APPROVED', expectedBindingHash: h } })).status, 404);
+  const au = await login('auditorA'); assert.equal((await req(d.base, 'POST', P, { headers: { authorization: `Bearer ${au}` }, json: { decision: 'APPROVED', password: PW.auditorA, expectedBindingHash: h } })).status, 403);
+  const b = await login('adminB'); assert.equal((await req(d.base, 'POST', P, { headers: { authorization: `Bearer ${b}` }, json: { decision: 'APPROVED', password: PW.adminB, expectedBindingHash: h } })).status, 404);
   const other = await hold(640);
-  assert.equal((await req(d.base, 'POST', `/v1/approvals/${other}/decision`, { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h } })).json.error.code, 'APPROVAL_MISMATCH', 'a modified id is refused by AIF');
+  assert.equal((await req(d.base, 'POST', `/v1/approvals/${other}/decision`, { headers: auth, json: { decision: 'APPROVED', password: PW.approverA, expectedBindingHash: h } })).json.error.code, 'APPROVAL_MISMATCH', 'a modified id is refused by AIF');
   assert.equal((await req(d.base, 'POST', P, { headers: { authorization: 'Bearer aift.tok_000000000000000000.' + 'A'.repeat(43) }, json: { decision: 'APPROVED', expectedBindingHash: h } })).status, 401);
 
+  // C11: the dashboard forwards the password, and AIF (not the dashboard) refuses an approval without it or with a wrong one
+  for (const [pw, code] of [[undefined, 'STEP_UP_REQUIRED'], ['not-the-' + 'password', 'STEP_UP_FAILED']] as const) {
+    const r = await req(d.base, 'POST', P, { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h, ...(pw ? { password: pw } : {}) } });
+    assert.equal(r.status, 403); assert.equal(r.json.error.code, code);
+  }
+  assert.equal(w.fw.approvals.get('orgA', id)!.status, 'PENDING');
+
   // a valid same-origin decision (whitespace and key order are canonicalised): forwarded once, recorded; a replay is refused
-  const ok = await req(d.base, 'POST', P, { headers: { ...auth, origin: `http://127.0.0.1:${d.port}`, 'sec-fetch-site': 'same-origin' }, raw: `  { "reason" : "checked", "expectedBindingHash" : "${h}", "decision" : "APPROVED" }  ` });
+  const ok = await req(d.base, 'POST', P, { headers: { ...auth, origin: `http://127.0.0.1:${d.port}`, 'sec-fetch-site': 'same-origin' }, raw: `  { "reason" : "checked", "expectedBindingHash" : "${h}", "decision" : "APPROVED", "password" : "${PW.approverA}" }  ` });
   assert.equal(ok.status, 200, JSON.stringify(ok.json)); assert.equal(ok.json.data.status, 'APPROVED'); assert.equal(ok.json.data.decidedBy, 'approverA');
   assert.equal(w.fw.audit.query('orgA', { type: 'approval.decided' }).at(-1)!.data.reason, 'checked');
-  assert.equal((await req(d.base, 'POST', P, { headers: auth, json: { decision: 'APPROVED', expectedBindingHash: h } })).status, 409, 'replay');
+  assert.equal((await req(d.base, 'POST', P, { headers: auth, json: { decision: 'APPROVED', password: PW.approverA, expectedBindingHash: h } })).status, 409, 'replay');
   assert.ok(!ok.json.data.sig && !JSON.stringify(ok.json).includes('dedupeKey'));
   // log hygiene: no token, no body, no reason
   const log = d.log(); assert.ok(!log.includes(ap) && !log.includes('checked') && !log.includes(h) && !log.includes('expectedBindingHash'), 'no token, body, reason or hash in the dashboard server log');

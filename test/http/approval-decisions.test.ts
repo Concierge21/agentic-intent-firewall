@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiWorld } from './harness.ts';
+import { PW, WEAK, apiWorld } from './harness.ts';
 import type { AW } from './harness.ts';
 
 const DEC = (id: string) => `/v1/approvals/${id}/decision`;
@@ -14,7 +14,8 @@ async function held(w: AW, amount = 450, key = 'k-' + amount, sid = w.session().
 }
 const rec = (w: AW, id: string) => w.fw.approvals.get('orgA', id)!;
 const audits = (w: AW, type: string, org = 'orgA') => w.fw.audit.query(org, { type });
-const post = (w: AW, user: string, id: string, body: unknown) => w.req('POST', DEC(id), { token: w.tokens[user], body });
+// C11: an approval carries the approver's own password; the refusals without it are tested in approval-step-up.test.ts
+const post = (w: AW, user: string, id: string, body: any) => w.req('POST', DEC(id), { token: w.tokens[user], body: body.decision === 'APPROVED' ? { password: PW[user], ...body } : body });
 
 for (const backend of ['memory', 'sqlite'] as const) {
   test(`[${backend}] a bound decision succeeds exactly once, is signed, audited with decider / decision / time / reason, and the response carries no secret`, async () => {
@@ -121,7 +122,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
   });
 
   test(`[${backend}] concurrent decisions (24 mixed approve / reject from two approvers, same and different hashes): exactly one is recorded`, async () => {
-    const w = await apiWorld({ backend });
+    const w = await apiWorld({ backend, auth: { throttle: { perAccount: 100 } }, hasher: { ...WEAK, maxQueue: 64 } });     // 16 simultaneous password checks: this test is about the decision, not the login limits
     try {
       const id = await held(w); const h = rec(w, id).bindingHash; await w.login('approverA'); await w.login('approver2A');
       const rs = await Promise.all(Array.from({ length: 24 }, (_, i) => post(w, i % 2 ? 'approverA' : 'approver2A', id, { decision: i % 3 ? 'APPROVED' : 'REJECTED', reason: `race ${i}`, expectedBindingHash: h })));

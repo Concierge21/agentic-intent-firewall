@@ -1,0 +1,109 @@
+{
+ "tests": [
+  "test/http/approval-step-up.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "SU1 no step-up at all",
+   "file": "src/http/server.ts",
+   "old": "c.body.decision === 'APPROVED' ? await",
+   "new": "false ? await"
+  },
+  {
+   "id": "SU2 missing password accepted",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (typeof password !== 'string' || password === '') {",
+   "new": "if (typeof password !== 'string') return () => {};\n    if (password === '') {"
+  },
+  {
+   "id": "SU3 wrong password accepted",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (!ok) { refused('STEP_UP_FAILED'",
+   "new": "if (false) { refused('STEP_UP_FAILED'"
+  },
+  {
+   "id": "SU4 throttle ignored",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (!taken.ok) { refused('THROTTLED'",
+   "new": "if (false) { refused('THROTTLED'"
+  },
+  {
+   "id": "SU5 separate guessing budget",
+   "file": "src/auth/admin-auth.ts",
+   "old": "max: t.perAccount }, { scope: ip, max",
+   "new": "max: 1e9 }, { scope: ip, max"
+  },
+  {
+   "id": "SU6 correct password uses up attempts",
+   "file": "src/auth/admin-auth.ts",
+   "old": "this.auth.throttleClear(acct, this.now()); this.auth.throttleRefund(ip, this.now());\n    return",
+   "new": "return"
+  },
+  {
+   "id": "SU7 credential change during the check ignored",
+   "file": "src/auth/admin-auth.ts",
+   "old": "c2.passwordHash !== cred!.passwordHash || !this.auth.activeToken",
+   "new": "!this.auth.activeToken"
+  },
+  {
+   "id": "SU8 disabled account during the check ignored",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (!c2 || c2.disabledAt !== undefined || c2.passwordHash !== cred!.passwordHash || !this",
+   "new": "if (!c2 || c2.passwordHash !== cred!.passwordHash || !this"
+  },
+  {
+   "id": "SU9 token revoked during the check ignored",
+   "file": "src/auth/admin-auth.ts",
+   "old": "|| !this.auth.activeToken(id.tokenId, this.now()))",
+   "new": "|| false)"
+  },
+  {
+   "id": "SU10 condition not evaluated by the engine",
+   "file": "src/gateway.ts",
+   "old": "condition?.();",
+   "new": "void condition;"
+  },
+  {
+   "id": "SU11 refusal reported as an ended session",
+   "file": "src/http/server.ts",
+   "old": "STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403",
+   "new": "STEP_UP_REQUIRED: 401, STEP_UP_FAILED: 401"
+  },
+  {
+   "id": "SU12 late refusal not audited",
+   "file": "src/gateway.ts",
+   "old": "'APPROVAL_MISMATCH', 'STEP_UP_FAILED']",
+   "new": "'APPROVAL_MISMATCH']"
+  },
+  {
+   "id": "SU13 busy answer costs an attempt",
+   "file": "src/auth/admin-auth.ts",
+   "old": "this.auth.throttleRefund(acct, this.now()); this.auth.throttleRefund(ip, this.now()); }   //",
+   "new": "}   //"
+  },
+  {
+   "id": "SU14 password written to the audit log under another name",
+   "file": "src/auth/admin-auth.ts",
+   "old": "code, reason, tokenId: id.tokenId, source });",
+   "new": "code, reason, tokenId: id.tokenId, source, attempt: password });"
+  },
+  {
+   "id": "SU15 dashboard sends an approval without a password",
+   "file": "dashboard/src/approval-flow.ts",
+   "old": "(state.confirm.decision !== 'APPROVED' || state.confirm.password !== '')",
+   "new": "true",
+   "tests": [
+    "dashboard/test/unit-7.4.test.ts"
+   ]
+  },
+  {
+   "id": "SU16 dashboard drops the password",
+   "file": "dashboard/serve.mjs",
+   "old": "...(v.password !== undefined ? { password: v.password } : {})",
+   "new": "",
+   "tests": [
+    "dashboard/test/proxy-7.4.test.ts"
+   ]
+  }
+ ]
+}

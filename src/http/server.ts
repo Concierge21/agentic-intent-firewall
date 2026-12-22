@@ -57,7 +57,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'interest-cohort=()',
 };
 const STATUS_OF: Record<string, number> = {
-  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
+  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
   INVALID: 400, INVALID_POLICY: 400, INVALID_STATE: 409, CONFLICT: 409, APPROVAL_MISMATCH: 409, THROTTLED: 429, BUSY: 503, UNAVAILABLE: 503,
 };
 const CONFLICT_CODES = new Set(['TOKEN_REPLAYED', 'DUPLICATE_OPERATION', 'IDEMPOTENCY_KEY_REUSE', 'IN_FLIGHT_DUPLICATE', 'UNRESOLVED_EXECUTION', 'APPROVAL_REUSED']);
@@ -210,8 +210,10 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/approvals/:approvalId', access: A('approval:decide'), params: { approvalId: RE.approval }, handler: (c) => ok(fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId)) },
     { method: 'POST', path: '/v1/approvals/:approvalId/decision', access: A('approval:decide'), params: { approvalId: RE.approval },
       // Batch 7.4: optional expectedBindingHash binds the decision to the reviewed record (409 APPROVAL_MISMATCH otherwise)
-      body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ } } },
-      handler: (c) => ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash)) },
+      body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ }, password: { t: 'string', min: 1, max: 1024 } } },
+      // C11: APPROVED also needs the caller's password (403 STEP_UP_REQUIRED / STEP_UP_FAILED); REJECTED only tightens and does not
+      handler: async (c) => ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
+        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { approvalId: c.params.approvalId, decision: 'APPROVED' }) : undefined)) },
     { method: 'POST', path: '/v1/approvals/:approvalId/revoke', access: A('approval:decide'), params: { approvalId: RE.approval },
       handler: (c) => {
         fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId);            // B4-F5: another tenant's or a non-existent id is 404 (NOT_FOUND), like every other route

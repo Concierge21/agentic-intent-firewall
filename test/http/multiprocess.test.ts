@@ -33,7 +33,7 @@ test('3 server processes: concurrent decisions on one approval -> exactly one de
     const adminA = await c.login(0, 'adminA'); const ap1 = await c.login(1, 'approverA'); const ap2 = await c.login(2, 'approver2A');
     const sid = await c.session(adminA);
     const p = await c.R(0, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: refund(sid, 750, 'mp-apr') }); const apr = p.json.data.approvalId;
-    const ds = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => c.R(i, 'POST', `/v1/approvals/${apr}/decision`, { token: i % 2 ? ap1 : ap2, body: { decision: i % 3 ? 'APPROVED' : 'REJECTED', reason: 'race ' + i } })));
+    const ds = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => c.R(i, 'POST', `/v1/approvals/${apr}/decision`, { token: i % 2 ? ap1 : ap2, body: { decision: i % 3 ? 'APPROVED' : 'REJECTED', reason: 'race ' + i, ...(i % 3 ? { password: i % 2 ? PW.approverA : PW.approver2A } : {}) } })));
     assert.equal(ds.filter((r) => r.status === 200).length, 1, JSON.stringify(ds.map((r) => r.status))); assert.ok(ds.filter((r) => r.status !== 200).every((r) => r.status === 409));
     const decided = ds.find((r) => r.status === 200)!.json.data.status;
     if (decided === 'APPROVED') {
