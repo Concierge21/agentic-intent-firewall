@@ -1,0 +1,56 @@
+import net from 'node:net';
+import type { ProtectedRequest } from '../gateway.ts';
+import { AifError } from '../types.ts';
+import type { Outcome, ToolSpec } from '../types.ts';
+import { MAX_REPLY_FRAME, MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
+import type { AgentEngine } from './protocol.ts';
+
+/** Raised inside the client only. `sent` is the whole point: false = the engine cannot have seen it, true = it may have acted. */
+class Lost extends Error { sent: boolean; code: string; constructor(code: string, sent: boolean) { super(code); this.code = code; this.sent = sent; } }
+
+/**
+ * Talks to an engine owner. It NEVER retries and never decides anything. When the owner is unreachable the request fails closed; when
+ * the connection is lost after a request was handed over, the outcome is reported as UNKNOWN: a caller that repeats
+ * the request with the SAME requestId gets the stored outcome or a refusal from the journal, never a second execution.
+ */
+export class EngineClient implements AgentEngine {
+  private path: string; private timeoutMs: number; private conn?: Promise<net.Socket>;
+  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false;
+  /** timeoutMs must be longer than the engine's own adapter timeout, or slow successes are reported as UNKNOWN. */
+  constructor(socketPath: string, o: { timeoutMs?: number } = {}) { this.path = socketPath; this.timeoutMs = o.timeoutMs ?? 60_000; }
+
+  private connect(): Promise<net.Socket> {
+    if (this.closed) return Promise.reject(new Lost('ENGINE_CLIENT_CLOSED', false));
+    return (this.conn ??= new Promise<net.Socket>((ok, err) => {
+      const s = net.connect(this.path); let up = false;
+      const gone = () => { this.conn = undefined; const w = [...this.waiting.values()]; this.waiting.clear(); for (const x of w) x.err(new Lost('ENGINE_CONNECTION_LOST', true)); if (!up) err(new Lost('ENGINE_UNAVAILABLE', false)); };
+      s.on('error', () => { /* the close event follows */ }); s.on('close', gone);
+      s.on('data', lineReader(MAX_REPLY_FRAME, (line) => {
+        let f: any; try { f = JSON.parse(line); } catch { s.destroy(); return; }
+        const w = this.waiting.get(f?.i); if (!w) return; this.waiting.delete(f.i);
+        if (f.e) w.err(new AifError(String(f.e.code), String(f.e.message))); else w.ok(f.r);
+      }, () => s.destroy()));
+      s.on('connect', () => { up = true; ok(s); });
+    }));
+  }
+  private async call(m: string, p: unknown): Promise<any> {
+    const s = await this.connect(); const i = ++this.n; const line = JSON.stringify({ i, m, p }) + '\n';
+    if (Buffer.byteLength(line) > MAX_REQUEST_FRAME) throw new Lost('REQUEST_TOO_LARGE', false);
+    if (s.destroyed) throw new Lost('ENGINE_UNAVAILABLE', false);
+    return new Promise((ok, err) => {
+      const t = setTimeout(() => { if (this.waiting.delete(i)) err(new Lost('ENGINE_TIMEOUT', true)); }, this.timeoutMs);
+      this.waiting.set(i, { ok: (v) => { clearTimeout(t); ok(v); }, err: (e) => { clearTimeout(t); err(e); } });
+      s.write(line);
+    });
+  }
+  async submit(req: ProtectedRequest): Promise<Outcome> {
+    try { return await this.call('submit', req); }
+    catch (e: any) {
+      const sent = e instanceof Lost && e.sent; const code = String(e?.code ?? 'ENGINE_UNAVAILABLE');
+      const detail = sent ? 'The connection to the AIF engine was lost after the request was handed over: the operation may or may not have happened. Ask again with the same requestId; it is never executed twice' : `The AIF engine did not accept the request (${code}); nothing was executed`;
+      return { decision: 'BLOCK', status: 'FAILED_CLOSED', correlationId: 'not-assigned', risk: 'HIGH', reasons: [detail], findings: [{ code, severity: 'high', detail }], explanation: detail, ...(sent ? { executionState: 'UNKNOWN' as const } : {}) };
+    }
+  }
+  agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { return this.call('catalog', { apiKey, sessionId }); }
+  async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
+}

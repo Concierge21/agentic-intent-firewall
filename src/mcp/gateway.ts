@@ -20,18 +20,18 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createHash } from 'node:crypto';
 import { canonical } from '../crypto.ts';
-import type { Firewall } from '../gateway.ts';
+import type { AgentEngine } from '../owner/protocol.ts';
 
 const JSON_TYPE: Record<string, string> = { string: 'string', number: 'number', boolean: 'boolean', object: 'object', array: 'array' };
 
 export interface McpGatewayOptions { apiKey: string; sessionId: string; name?: string }
 
-export function createMcpGateway(fw: Firewall, o: McpGatewayOptions): Server {
+export function createMcpGateway(fw: AgentEngine, o: McpGatewayOptions): Server {
   const server = new Server({ name: o.name ?? 'aif-mcp-gateway', version: '0.1.0' }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     // discovery = exactly the tools this agent is granted (and the session allows), as AIF knows them
-    const tools = fw.agentToolCatalog(o.apiKey, o.sessionId);
+    const tools = await fw.agentToolCatalog(o.apiKey, o.sessionId);
     return {
       tools: tools.map((t) => ({
         name: t.name,
