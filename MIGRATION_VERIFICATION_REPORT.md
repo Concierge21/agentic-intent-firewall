@@ -9,11 +9,11 @@ This check ran in the original Claude Chat workspace, by the same agent that wro
 | Check | Result |
 |---|---|
 | 18 checksum lists over the delivered files | All match except one entry (below) |
-| 54 zip archives | All readable |
+| 40 zip archives | All readable |
 | Batch 7.4 zip | SHA-256 `5d944579…99b15f907a`, as recorded in the baseline tag |
 | Session 2 RC2 and Session 3 archives | Outer and inner checksums match; bundles hold complete history; tags point to the recorded commits |
 | Git | No damage; 7 tags; the criteria files are unchanged since Session 3 |
-| Secrets | None found in all 507 file versions in Git (six known formats, and the owner's address). This is a pattern search, not proof |
+| Secrets | None found in all 507 file versions in Git (five known formats, and the owner's address). This is a pattern search, not proof |
 
 ## Tests
 
