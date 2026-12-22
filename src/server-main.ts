@@ -10,6 +10,8 @@
  *   AIF_CORS_ORIGINS       comma-separated exact origins (default: none)
  *   AIF_HSTS=1             send Strict-Transport-Security (only if every client reaches the API over HTTPS)
  *   AIF_DB_SYNC            FULL (default) | NORMAL
+ *   AIF_ENGINE_SOCKET      optional: also serve agent requests to other local processes on this Unix socket (src/owner);
+ *                          its directory must be owned by this user, mode 0700
  * No adapter is registered by this program: every tool reports INTEGRATION_UNAVAILABLE until an embedding application
  * registers real adapters (Batch 5). It never simulates a successful external action.
  */
@@ -19,6 +21,7 @@ import { Firewall } from './gateway.ts';
 import { openSqliteBackend } from './sqlite/index.ts';
 import { Keyring, keyringFromEnv } from './keyring.ts';
 import { AdminAuth, PasswordHasher, createApi } from './http/index.ts';
+import { serveEngine } from './owner/server.ts';
 
 const env = process.env;
 const need = (k: string) => { const v = env[k]; if (!v) { console.error(`error: set ${k}`); process.exit(1); } return v; };
@@ -43,6 +46,7 @@ const auth = new AdminAuth(fw, key, { hasher });
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
 const api = createApi({ fw, auth, trustProxy: list(env.AIF_TRUST_PROXY), corsOrigins: list(env.AIF_CORS_ORIGINS), hsts: env.AIF_HSTS === '1',
   log: (e) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n') });
+const owner = env.AIF_ENGINE_SOCKET ? await serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET }) : undefined;
 const host = env.AIF_HTTP_HOST ?? '127.0.0.1'; const port = Number(env.AIF_HTTP_PORT ?? 8787);
 const addr = await api.listen(port, host);
 process.stderr.write(JSON.stringify({ event: 'listening', host: addr.address, port: addr.port, tls: false, note: 'terminate TLS at a reverse proxy' }) + '\n');
@@ -50,5 +54,5 @@ let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => {
   if (stopping) return; stopping = true;
   process.stderr.write(JSON.stringify({ event: 'shutdown', signal: sig }) + '\n');
-  api.close({ drainMs: 30_000 }).then(() => process.exit(0), () => process.exit(1));
+  Promise.all([api.close({ drainMs: 30_000 }), owner?.close({ drainMs: 30_000 })]).then(() => process.exit(0), () => process.exit(1));
 });

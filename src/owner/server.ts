@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { acquireLock } from '../host/lock.ts';
+import { modeTooOpen } from '../platform.ts';
+import { AifError } from '../types.ts';
+import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
+import type { AgentEngine } from './protocol.ts';
+
+export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number }
+export interface EngineOwner { socketPath: string; stats(): { connections: number; inflight: number; refused: number }; close(o?: { drainMs?: number }): Promise<void> }
+
+const STR = ['apiKey', 'sessionId', 'tool'] as const, OPT = ['idempotencyKey', 'approvalId', 'requestId'] as const;
+/** Strict shape: an unknown field (for example a claim to act for somebody else) is refused, never ignored. */
+function request(p: any): any {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new AifError('INVALID', 'request must be an object');
+  for (const k of Object.keys(p)) if (k !== 'args' && !(STR as readonly string[]).includes(k) && !(OPT as readonly string[]).includes(k)) throw new AifError('INVALID', `unknown field '${k.slice(0, 40)}'`);
+  for (const k of STR) if (typeof p[k] !== 'string') throw new AifError('INVALID', `'${k}' must be a string`);
+  for (const k of OPT) if (p[k] !== undefined && typeof p[k] !== 'string') throw new AifError('INVALID', `'${k}' must be a string`);
+  if (!p.args || typeof p.args !== 'object' || Array.isArray(p.args)) throw new AifError('INVALID', "'args' must be an object");
+  return p;
+}
+
+/**
+ * Serves `engine` on a Unix socket. The socket's directory must already exist, belong to this user and be closed to everybody else
+ * (0700): that, not the socket mode, is what keeps other accounts out. Refuses to start when another owner is alive.
+ */
+export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): Promise<EngineOwner> {
+  const socketPath = path.resolve(o.socketPath), dir = path.dirname(socketPath); const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || modeTooOpen(st.mode, 0o077) || (typeof process.getuid === 'function' && st.uid !== process.getuid()))
+    throw new AifError('CONFIG', `ENGINE_SOCKET_INSECURE: ${dir} must be a directory owned by this user with mode 0700`);
+  const lock = acquireLock(socketPath + '.lock'); if (!lock) throw new AifError('CONFLICT', 'ENGINE_ALREADY_OWNED: another process already serves this engine socket');
+  const max = o.maxInflight ?? 256, perConn = o.maxInflightPerConnection ?? 64;
+  const conns = new Set<net.Socket>(); let inflight = 0, refused = 0, closing = false; let idle: (() => void) | undefined;
+  const server = net.createServer((c) => {
+    if (closing) { c.destroy(); return; }
+    conns.add(c); let mine = 0;
+    const send = (m: unknown) => { if (!c.destroyed) c.write(JSON.stringify(m) + '\n'); };
+    c.on('error', () => { /* the close event follows */ }); c.on('close', () => conns.delete(c));
+    c.on('data', lineReader(MAX_REQUEST_FRAME, (line) => {
+      let f: any; try { f = JSON.parse(line); } catch { c.destroy(); return; }
+      const i = f?.i; if (!Number.isSafeInteger(i)) { c.destroy(); return; }
+      if (closing || inflight >= max || mine >= perConn) { refused++; send({ i, e: { code: closing ? 'ENGINE_STOPPING' : 'ENGINE_BUSY', message: 'nothing was started' } }); return; }
+      inflight++; mine++;
+      void (async () => {
+        try {
+          if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
+          else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId) }); }
+          else throw new AifError('INVALID', 'unknown operation');
+        } catch (e) { send({ i, e: e instanceof AifError ? { code: e.code, message: e.message } : { code: 'INTERNAL', message: 'internal error' } }); }   // no internal detail crosses the socket
+        finally { inflight--; mine--; if (!inflight) idle?.(); }
+      })();
+    }, () => c.destroy()));
+  });
+  server.maxConnections = o.maxConnections ?? 128;
+  try {
+    fs.rmSync(socketPath, { force: true });                            // we hold the lock, so a socket file left here belongs to a dead owner
+    await new Promise<void>((ok, err) => { server.once('error', err); server.listen(socketPath, () => { server.off('error', err); ok(); }); });
+    fs.chmodSync(socketPath, 0o600);
+  } catch (e) { server.close(); lock.release(); throw e; }
+  return {
+    socketPath, stats: () => ({ connections: conns.size, inflight, refused }),
+    async close({ drainMs = 10_000 } = {}) {
+      if (closing) return; closing = true;
+      const done = new Promise<void>((r) => server.close(() => r()));
+      if (inflight) await new Promise<void>((r) => { const t = setTimeout(r, drainMs); idle = () => { clearTimeout(t); r(); }; });
+      for (const c of conns) c.end(() => c.destroy());
+      await done; lock.release();
+    },
+  };
+}

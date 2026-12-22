@@ -1,0 +1,12 @@
+{"tests": ["test/owner/engine-owner.test.ts"], "mutants": [
+ {"id": "EO1 unknown fields ignored", "file": "src/owner/server.ts", "old": "throw new AifError('INVALID', `unknown field '${k.slice(0, 40)}'`)", "new": "continue"},
+ {"id": "EO2 directory permissions not checked", "file": "src/owner/server.ts", "old": "modeTooOpen(st.mode, 0o077)", "new": "false"},
+ {"id": "EO3 second owner allowed", "file": "src/owner/server.ts", "old": "if (!lock) throw", "new": "if (false) throw"},
+ {"id": "EO4 no in-flight limit", "file": "src/owner/server.ts", "old": "inflight >= max ||", "new": "false ||"},
+ {"id": "EO5 internal errors sent to the caller", "file": "src/owner/server.ts", "old": "{ code: 'INTERNAL', message: 'internal error' }", "new": "{ code: String((e as Error).message), message: String(e) }"},
+ {"id": "EO6 unlimited line buffer", "file": "src/owner/protocol.ts", "old": "if (size > max)", "new": "if (false)"},
+ {"id": "EO7 lost connection reported as nothing happened", "file": "src/owner/client.ts", "old": "new Lost('ENGINE_CONNECTION_LOST', true)", "new": "new Lost('ENGINE_CONNECTION_LOST', false)"},
+ {"id": "EO8 timeout reported as nothing happened", "file": "src/owner/client.ts", "old": "new Lost('ENGINE_TIMEOUT', true)", "new": "new Lost('ENGINE_TIMEOUT', false)"},
+ {"id": "EO9 unknown operation falls through to submit", "file": "src/owner/server.ts", "old": "if (f.m === 'submit')", "new": "if (f.m !== 'catalog')"},
+ {"id": "EO10 socket file left open to others", "file": "src/owner/server.ts", "old": "fs.chmodSync(socketPath, 0o600)", "new": "fs.chmodSync(socketPath, 0o666)"}
+]}
