@@ -22,6 +22,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | With the second factor, 2026-12-23 | 692 of 692 | 67 of 67 |
 | **Second factor required for everyone** | **695 of 695** | **67 of 67** |
 | **Connector host** (`c658e11`, clean clone) | **707 of 707** | **67 of 67** |
+| **Agent isolation** (`167e1de`, clean clone) | **715 of 715** | **67 of 67** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 
