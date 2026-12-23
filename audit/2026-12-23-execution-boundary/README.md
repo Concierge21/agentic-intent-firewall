@@ -25,7 +25,7 @@ reworded. The same attack against the shipped programs inside the boundary is pa
 through its development exception.
 
 ## 3. Attacks on the shipped programs inside the boundary
-`test/boundary/boundary.test.ts`, with real accounts and processes. Every attempt is one line in `evidence/attacks.jsonl`: **78 attacks, all held; 4 controls, all worked.**
+`test/boundary/boundary.test.ts`, with real accounts and processes. Every attempt is one line in `evidence/attacks.jsonl`: **79 attacks, all held; 4 controls, all worked.**
 
 | Attack | Result |
 |---|---|
@@ -34,9 +34,10 @@ through its development exception.
 | 3 AIF's keys, database, sockets | not readable: agent, operator, the gate's account **and AIF's own account** |
 | 4 use AIF's account | an agent under it is refused; a used ticket and a foreign socket too |
 | 5 provider's address directly | closed to every account but the engine's (addresses you list) |
+| 5 a listed host as the way out | the provider password in a request is recognised; refused, agent suspended |
 | 6 shell and permitted programs | same limits: python, shell, mount |
 | 7 variables, open files, process memory | nothing of AIF in them; memory and process files closed |
-| 8 go on after suspension, kill switch, quarantine | the room ended after 0.2, 1.0 and 0.2 s, also with an agent that ignores every signal |
+| 8 go on after suspension, kill switch, quarantine | the room ended within about a second (0.2 to 1.0 s in two runs), also with an agent that ignores every signal |
 | 9 restart, two at once | rooms do not see each other; AIF killed: every room ends; afterwards old tickets are worth nothing |
 | 10 vouching | `test/security/audit-attacks.test.ts` |
 

@@ -28,6 +28,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | **Patterns per organization** (`1b2798f`, clean clone) | **745 of 745** | **67 of 67** |
 | Short-lived agent credentials, first clean clone (`476baa2`) | 788 of 788 | **63 of 67** (***) |
 | **Short-lived agent credentials** (`bce0773`, clean clone) | **789 of 789** | **68 of 68** |
+| **Boundary around the engine, exact vouching** (`3d9f5b7`, clean clone) | **811 of 811** | **68 of 68** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.
@@ -55,6 +56,14 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 | audit-attacks (the five open attacks) | 33 of 33; first run 27 |
 | unsent (a call refused before it is sent) | 4 of 4; first run 3, one check is made twice and the mutant removes both |
 | All older sets again, with short-lived credentials | all noticed, except one in agent-isolation (20 of 21) and one in default-deny (49 of 50); both are protected twice |
+| vouching (2026-12-23) | 17 of 17; first run 12, tests were missing for 5 |
+| execution-boundary (2026-12-23) | 38 of 38; first run 34 of 37. Tests were missing for two (EB30, EB36), one check was made twice and went (EB37); later EB14 turned out to have been noticed only by chance, and has a real test now |
+| All older sets again, with the boundary | all noticed, except the same two that are protected twice (AR11, DD49). audit-attacks has 30 cases now: three broke the vouching sentence that no longer exists; the set `vouching` replaces them |
+
+**Found while testing the boundary.** Under fourfold load 4 of 12 runs of the boundary tests failed: a helper that built the room was taken for the agent, and a legitimate start was
+refused (BY-6). Repaired; then 20 of 20 runs passed. One control run of the sabotage set failed because the test file came near its limit of 60 seconds under load;
+this set has a longer limit now, so that slowness does not count as noticed. One failure of `test/agent-room/isolation.test.ts` during a sabotage run is **unexplained**;
+30 repeats under sixfold load passed.
 
 In agent-isolation a second case survived at first (AR19): the test used a spent ticket, so AIF refused for the wrong reason. It now uses a fresh one.
 In default-deny (DD49) a suspended agent is now refused earlier, with its credential; the later check stays.
@@ -69,6 +78,7 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Demonstration views 7.1A | 37, all pass |
 | Second factor (2026-12-23) | 23, all pass |
 | All eight, with short-lived credentials | 58 / 61 / 49, 8 / 9 / 6, 37, 24, all pass |
+| All eight, with the boundary | @@BR@@ |
 
 All of these were run again with the second factor required, with the same numbers, except 7.4: 49 (one check added).
 With short-lived credentials four scripts failed at first, because they played the agent with a long-lived key. They now use a ticket and signed requests
