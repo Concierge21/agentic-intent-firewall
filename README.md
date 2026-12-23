@@ -60,7 +60,7 @@ The agent only ever holds its API key. It never sees the signing key, policies, 
 
 ## 2. Security boundaries and trust assumptions
 
-**AIF protects only what goes through it.** Protected systems must accept credentials only from AIF's adapters; any system an agent can reach directly is not protected. Code cannot enforce that network isolation: it is a deployment requirement.
+**AIF protects only what goes through it.** Protected systems must accept credentials only from AIF's adapters; any system an agent can reach directly is not protected. On Linux AIF accepts agents only from an **agent room** it examined itself, which has no other way out (`docs/platform/AGENT_ROOM.md`). A program you start outside the room, that never asks AIF, is not stopped. On Windows and Mac agents are refused (`docs/platform/PLATFORMS.md`).
 
 **Trusted:**
 - the host, the Node runtime and the operator who holds the signing key;

@@ -16,3 +16,6 @@
 
 What it shows and what it does not: see `AIF_MCP_INTEGRATION_REPORT.md`. It is ONE host, ONE agent framework, ONE small model
 and TWO MCP clients; it is not evidence of zero-code coverage across frameworks or deployments.
+
+Since 2026-12-23 AIF accepts agents only from an agent room it examined itself. This older sandbox is not one, so a repeat needs the development
+exception (`docs/platform/AGENT_ROOM.md`). For real use take the agent room; this folder stays as the record of Session 3.
