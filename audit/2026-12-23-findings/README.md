@@ -41,7 +41,16 @@ The 400 kB proposal that broke off the audit's cycle now ends in a clean refusal
 **Not solved:** Defense does not read a proposed change. It only checks that no incident is open, and its record now says so. A person must read the change.
 
 ## Breaking the rules on purpose
-`audit-findings.json`: @AF@. First run 28 of 34: tests were missing for 6. `host-agents.json`: @HA@.
+| Set | Noticed |
+|---|---|
+| `audit-findings.json` | 34 of 34. First run 28: tests were missing for 6 |
+| `host-agents.json` | 11 of 11. First run 9: tests were missing for 2 |
+| `org-patterns.json` | 11 of 11 |
+| `default-deny.json`, again | 50 of 50 |
+| `agent-isolation.json`, 8 cases fitted to the default-deny code | 20 of 21. First run 18: tests were missing for 2 |
+| The eight older sets, again | all noticed: 18, 10, 21, 28, 36, 16, 16, 21 |
+
+The one not noticed, AR11, removes a protection that is there twice: the filter for system calls sets the same flag again, and AIF refuses a room without it.
 
 ## Repeat
 ```bash

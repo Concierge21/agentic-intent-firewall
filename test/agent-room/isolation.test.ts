@@ -86,8 +86,11 @@ test('over the engine socket: saying "room" is not enough, a verified room works
   await assert.rejects(c.enterRoom(process.pid, work, w.apiKey), /examined and refused/); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED'); assert.equal(entries(w, 'agent.room_refused').length, 1); assert.equal(w.crm.calls.length, 0);
   const x = await examine({}); await c.enterRoom(x.room!.pid, work, w.apiKey); assert.equal((await c.submit(q)).status, 'EXECUTED'); assert.equal(entries(w, 'agent.room_verified').length, 1);
   const other = new EngineClient(p); ends.push(() => other.close()); assert.equal((await other.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room counts for its own connection only');
+  await assert.rejects(other.outboundRecord(w.apiKey, s, { host: 'made.up.example', refused: 'AIF_SECRET' }), /agent room/); assert.equal(entries(w, 'agent.outbound_refused').length, 0, 'nobody outside the room writes into its record');
   assert.deepEqual(await c.outboundPermit(w.apiKey, s), { terms: [] }); w.fw.setKillSwitch('adminA', 'orgA', true); await assert.rejects(c.outboundPermit(w.apiKey, s), /kill switch/); w.fw.setKillSwitch('adminA', 'orgA', false);
-  x.k.kill('SIGKILL'); await new Promise((r) => x.k.on('close', r)); await new Promise((r) => setTimeout(r, 200)); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room has ended'); assert.equal(w.crm.calls.length, 1);
+  await own.close(); const again = await serveEngine(w.fw, { socketPath: p, secret: [priv] }); ends.push(() => again.close()); await new Promise((r) => setTimeout(r, 200));      // the engine restarted: the room is examined again, without being asked
+  assert.equal((await c.submit(q)).status, 'EXECUTED'); assert.equal(entries(w, 'agent.room_verified').length, 2);
+  x.k.kill('SIGKILL'); await new Promise((r) => x.k.on('close', r)); await new Promise((r) => setTimeout(r, 200)); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room has ended'); assert.equal(w.crm.calls.length, 2);
 });
 test('the filter for system calls: known on both processors, and it refuses what it should', LINUX, () => {
   assert.ok(syscallFilter('x64')); assert.ok(syscallFilter('arm64')); assert.notEqual(syscallFilter('x64'), syscallFilter('arm64')); assert.equal(syscallFilter('riscv64'), undefined); if (process.arch !== 'x64') return;

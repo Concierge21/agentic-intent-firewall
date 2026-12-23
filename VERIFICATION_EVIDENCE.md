@@ -24,7 +24,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | **Connector host** (`c658e11`, clean clone) | **707 of 707** | **67 of 67** |
 | **Agent isolation** (`167e1de`, clean clone) | **715 of 715** | **67 of 67** |
 | Isolation as the default (`b9583f5`, clean clone) | 725 of 726 (**) | 67 of 67 |
-| **Audit findings repaired** (`dca4d6d`, clean clone) | **741 of 741** | **67 of 67** |
+| **Audit findings repaired** (`0e1957d`, clean clone) | **741 of 741** | **67 of 67** |
 | **Patterns per organization** (`@CODE@`, clean clone) | **@FULL@** | **67 of 67** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
@@ -43,6 +43,9 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 | second-factor (2026-12-23) | 36 of 36 |
 | default-deny (2026-12-23) | 50 of 50; first run 43, tests were missing for 7 |
 | All six older sets again, with the second factor | all noticed, same numbers |
+| audit-findings / host-agents / org-patterns (2026-12-23) | 34 of 34 / 11 of 11 / 11 of 11; first runs 28 / 9 / 11 |
+| agent-isolation, fitted to the new code | 20 of 21; the one left is protected twice (`audit/2026-12-23-findings/README.md`) |
+| All older sets again, after the findings were repaired | all noticed |
 
 One case survived first and showed a real mistake: a damaged byte was counted as readable text. The code was corrected.
 The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was **not** repeated.
@@ -55,6 +58,7 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Second factor (2026-12-23) | 23, all pass |
 
 All of these were run again with the second factor required, with the same numbers, except 7.4: 49 (one check added).
+And again after the audit findings were repaired: 58 / 61 / 49, 8 / 9 / 6, 37, 23, all pass.
 
 **A failure in between (2026-12-23).** Script 7.4 once reported that a changed approval was sent (46 of 48). Cause: the test server changed the
 record at its second read, so a poll could change it **before** the confirmation was opened. The confirmation then showed the changed record, and
