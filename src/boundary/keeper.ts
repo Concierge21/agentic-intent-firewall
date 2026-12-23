@@ -78,10 +78,12 @@ export async function keep(c: BoundaryConfig, o: { script?: string; args?: strin
   return { child, layout: l, attacks: result, exit, stop: () => child.kill('SIGTERM') };
 }
 const parentOf = (pid: number): number => { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[1]); };
+/** What a room must not see: AIF's own places always, whatever the engine names in addition. */
+export const unseen = (l: Layout, more: unknown): string[] => [...new Set([l.home, l.state, l.socket, ...(Array.isArray(more) ? more.filter((x): x is string => typeof x === 'string' && path.isAbsolute(x)) : [])])];
 /** The engine says which process and which workspace; everything else, above all what the room must not see, the keeper knows itself. */
 function look(c: BoundaryConfig, l: Layout, m: any, rooms: Map<number, { started: string; first: number }>) {
-  if (typeof m.workspace !== 'string' || !path.isAbsolute(m.workspace)) throw new RoomNotVerified('no workspace'); const extra = Array.isArray(m.secret) ? m.secret.filter((x: unknown) => typeof x === 'string' && path.isAbsolute(x)) : [];
-  const r = verifyRoom(m.pid, m.workspace, [...new Set([l.home, l.state, l.socket, ...extra as string[]])], [c.engine, c.gate]); const first = parentOf(r.pid);
+  if (typeof m.workspace !== 'string' || !path.isAbsolute(m.workspace)) throw new RoomNotVerified('no workspace');
+  const r = verifyRoom(m.pid, m.workspace, unseen(l, m.secret), [c.engine, c.gate]); const first = parentOf(r.pid);
   // the first process of the room: ending it ends everything inside. It must be the start of a separate world of processes, never something of this computer
   if (first < 2 || fs.readlinkSync(`/proc/${first}/ns/pid`) === fs.readlinkSync('/proc/self/ns/pid')) throw new RoomNotVerified('its first process could not be found'); rooms.set(r.pid, { started: r.started, first }); return r;
 }

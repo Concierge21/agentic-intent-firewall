@@ -30,8 +30,6 @@ export function parseProof(raw: unknown): { body: ProofBody; text: string; sig: 
 export const PUBLIC_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const publicKeyOf = (raw: string): KeyObject => createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: raw }, format: 'jwk' });
 export function proofHolds(p: { text: string; sig: Buffer }, publicKey: string): boolean { try { return edVerify(null, said(p.text), publicKeyOf(publicKey), p.sig); } catch { return false; } }
-/** The same check on another thread: it is the one costly calculation of a call, and several calls can do it at the same time. */
-export function proofHoldsAsync(p: { text: string; sig: Buffer }, publicKey: string): Promise<boolean> { return new Promise((ok) => { try { edVerify(null, said(p.text), publicKeyOf(publicKey), p.sig, (e, good) => ok(!e && good === true)); } catch { ok(false); } }); }
 /** Said by a new key at enrollment and renewal: "I am held by the one who asks". `to` = hash of the ticket, or the id of the credential that is renewed. */
 const possession = (to: string, publicKey: string) => Buffer.from(`aif-agent-key-1\n${to}\n${publicKey}`);
 export function possessionHolds(to: string, publicKey: string, sig: unknown): boolean { try { return typeof sig === 'string' && PUBLIC_KEY_RE.test(publicKey) && edVerify(null, possession(to, publicKey), publicKeyOf(publicKey), Buffer.from(sig, 'base64url')); } catch { return false; } }

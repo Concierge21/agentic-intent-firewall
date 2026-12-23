@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ANYWHERE, SECRET, world } from '../helpers.ts';
 import { mpWorld } from '../sqlite/mp.ts';
+import { EngineClient as Plain } from '../../src/owner/client.ts';
 import { serveEngine } from '../../src/owner/server.ts';
 import { SocketAgent as EngineClient } from '../support/socket-agent.ts';
 import { defaultRules } from '../../src/index.ts';
@@ -23,6 +24,10 @@ async function served(o: Record<string, unknown> = {}, w = unisolated()) {
 /** Sends raw text; resolves with everything received until the peer closes or `ms` passes. */
 const raw = (sock: string, text: string, ms = 400) => new Promise<{ got: string; closed: boolean }>((ok) => { const c = net.connect(sock); let got = '', closed = false; c.on('data', (d) => (got += d)); c.on('error', () => {}); c.on('close', () => { closed = true; }); c.write(text); setTimeout(() => { c.destroy(); ok({ got, closed }); }, ms); });
 
+test('a client that was handed one open connection never opens another: when it ends, everything it asks is refused', async () => {
+  const d = path.join(dir(), 's.sock'); let n = 0; const srv = net.createServer((c) => { n++; c.once('data', () => c.destroy()); c.on('error', () => {}); }); await new Promise<void>((r) => srv.listen(d, r)); const s = net.connect(d); await new Promise((r) => s.once('connect', r));
+  const c = new Plain(d, { socket: s, timeoutMs: 1000 }); await assert.rejects(c.agentOutboundPermit('x', 's'), { code: 'ENGINE_CONNECTION_LOST' }); for (let i = 0; i < 2; i++) await assert.rejects(c.agentOutboundPermit('x', 's'), { code: 'ENGINE_UNAVAILABLE' }); assert.equal(n, 1); await c.close(); srv.close();
+});
 test('owner: allowed, held and blocked requests give the same decisions as a direct call', async () => {
   const e = await served(); try {
     const read = await e.c.submit(e.r('get_customer', { id: 1 })); assert.equal(read.status, 'EXECUTED'); assert.equal((read.result as any).id, 1);

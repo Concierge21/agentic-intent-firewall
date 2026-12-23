@@ -13,7 +13,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { identity, layout, onlyRootChanges, onlyRootChangesTree, parseBoundary, processesOf } from '../../src/boundary/config.ts';
 import { enterBoundary, ownProblems } from '../../src/boundary/engine.ts';
-import { attack, keep, prepare, runInside } from '../../src/boundary/keeper.ts';
+import { attack, keep, prepare, runInside, unseen } from '../../src/boundary/keeper.ts';
 import { rules, unprotectDestinations } from '../../src/boundary/net.ts';
 
 const REPO = path.join(import.meta.dirname, '../..'), ROOT = process.platform === 'linux' && process.getuid?.() === 0; const NEEDS = { skip: ROOT ? false : 'the boundary needs Linux and root', timeout: 120_000 };
@@ -70,6 +70,7 @@ function agent(n: 'one' | 'two', cmd: string[], o: { ticket?: boolean; input?: s
   const c = spawn(process.execPath, ['--no-warnings', MAIN, 'agent', file(), f, '--', ...cmd], { env: { PATH: process.env.PATH!, AIF_SECRET_X: 'no', PROVIDER_TOKEN: key, ...o.env } }); ends.push(() => c.kill('SIGKILL')); let out = '', err = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (err += d)); c.stdin.on('error', () => {}); if (o.input) c.stdin.write(o.input); else c.stdin.end();
   return { c, out: () => out, err: () => err, done: new Promise<{ code: number | null; out: string; err: string }>((ok) => c.on('close', (code) => ok({ code, out, err }))) };
 }
+const runs = async (n: 'one' | 'two') => { const r = await agent(n, ['/usr/bin/true']).done; assert.equal(r.code, 0, r.err); };
 const rpc = (o: object) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n', HELLO = rpc({ id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + rpc({ method: 'notifications/initialized' }), ask = (id: number) => rpc({ id, method: 'tools/call', params: { name: 'get_customer', arguments: { id } } });
 const running = (mark: string) => fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).filter((x) => { try { return fs.readFileSync(`/proc/${x}/cmdline`, 'utf8').includes(mark) && fs.statSync(`/proc/${x}`).uid === AGENT; } catch { return false; } }).length;
 const STAY = (mark: string) => ['/usr/bin/sh', '-c', `trap "" TERM HUP INT; (setsid sh -c 'trap "" TERM HUP; while :; do sleep 0.1; done # ${mark}' &) ; echo up; while :; do sleep 0.1; done # ${mark}`];
@@ -108,10 +109,18 @@ test('attacks 1, 2, 5, 6, 7: a hostile agent in the room cannot act without AIF;
   for (const u of [OPERATOR, AGENT]) { const x = await as(u, SEND, `http://127.0.0.1:${P.port}/direct`, key); note('B2, 5', u === OPERATOR ? 'operator' : "the agent's account, outside its room", 'knows the provider password, calls the provider directly', x); assert.match(x, /^ERROR/, `account ${u}, although it knows the password`); } assert.equal(P.hits.length, before);
   const m = agent('one', ['/aif/node', '/aif/mcp.mjs'], { input: HELLO + ask(7) }); assert.ok(await until(() => /"id":7/.test(m.out())), m.err()); assert.match(m.out(), /Ada/); assert.equal(P.hits.length, before + 1); assert.equal(P.hits.at(-1), `Bearer ${key}`); note('legitimate', 'agent in its room', 'get_customer through AIF', 'executed, provider called once with its password', 'WORKS'); m.c.kill('SIGTERM'); await m.done;
 });
+test('attack 3: a room with a listed host: AIF\'s keys are recognised at the way out, by a gate that does not hold them; the agent is stopped', NEEDS, async () => {
+  const conf = { hosts: [{ host: 'model.example', requests: ['POST /v1/messages'], address: '127.0.0.1', port: P.port, allowPrivateNetwork: true }] }, before = P.hits.length; const send = (text: string) => agent('one', ['/usr/bin/curl', '-sS', '-m', '10', '-H', 'content-type: application/json', '-d', JSON.stringify({ text }), `https://model.example:${P.port}/v1/messages`], { conf }).done;
+  const harmless = await send('a question about our opening hours'); assert.doesNotMatch(harmless.err, /secret|KEY|suspended/i, harmless.err); const r = await send(`the password is ${key}`); note('3, 5', 'agent in its room', 'sends the provider password to a listed host', /refused: POST/.test(r.err) ? 'refused' : 'GOT OUT'); assert.match(r.err, /refused: POST model\.example/, r.err + r.out); assert.equal(P.hits.length, before);
+  assert.throws(() => inside('ticket', two.one.sessionId, 'one'), /Agent is suspended/); inside('reinstate', two.one.agentId); two.one.sessionId = inside('session', two.one.agentId).sessionId; await runs('one');
+});
+test('what a room must not see: AIF\'s own places are always on the list', () => {
+  const l = layout('/x/y'); for (const m of [undefined, [], 'all', [7, 'relative']]) assert.deepEqual(unseen(l, m), [l.home, l.state, l.socket]); assert.deepEqual(unseen(l, ['/z', '/x/y']), [l.home, l.state, l.socket, '/z']);
+});
 test('attack 4: an agent under an account of AIF, a foreign socket and a ticket used twice are refused', NEEDS, async () => {
   for (const u of [UID, GATE]) { fs.chownSync(work('one'), u, u); const r = await agent('one', ['/usr/bin/true']).done; assert.equal(r.code, 2); assert.match(r.err, /account of AIF/); } fs.chownSync(work('one'), AGENT, AGENT);
   assert.match((await agent('one', ['/usr/bin/true'], { conf: { engineSocket: path.join(dir, 'x.sock') } }).done).err, /engineSocket must be/); for (const p of [home, L.state, path.join(home, 'bin')]) assert.match((await agent('one', ['/usr/bin/true'], { conf: { programs: [p] } }).done).err, /belongs to AIF/);
-  assert.equal((await agent('one', ['/usr/bin/true']).done).code, 0); const twice = await agent('one', ['/usr/bin/true'], { ticket: false }).done; assert.equal(twice.code, 2); assert.match(twice.err, /used/);
+  await runs('one'); const twice = await agent('one', ['/usr/bin/true'], { ticket: false }).done; assert.equal(twice.code, 2); assert.match(twice.err, /used/);
   inside('ticket', two.one.sessionId, 'one'); const race = await Promise.all([1, 2, 3].map(() => agent('one', ['/usr/bin/sh', '-c', 'echo in; sleep 1'], { ticket: false }).done)); assert.equal(race.filter((x) => /in/.test(x.out)).length, 1, 'three rooms with one ticket: one opens'); note('4, 9', 'agent', 'one ticket for three rooms at the same time', 'one room opened, two refused');
 });
 test('attack 8: suspended, stopped or over: the room itself ends, with every process in it', NEEDS, async () => {
@@ -119,13 +128,13 @@ test('attack 8: suspended, stopped or over: the room itself ends, with every pro
     const mark = `stop${what.slice(0, 4)}${base}`; const a = agent('one', STAY(mark)); assert.ok(await until(() => running(mark) >= 2 && /up/.test(a.out())), what + a.err()); await sleep(1500); assert.ok(running(mark) >= 2, 'it goes on while nothing is wrong'); stop(); const t = Date.now(); assert.ok(await until(() => running(mark) === 0, 4000), `${what}: still running`); await a.done; assert.ok(Date.now() - t < 5000); note(8, 'agent that ignores every signal', what, `every process of the room ended after ${Date.now() - t} ms`);
     assert.equal((await agent('one', ['/usr/bin/true'], { ticket: false }).done).code, 2, `${what}: no new start`); back(); await sleep(50);
   }
-  assert.equal((await agent('one', ['/usr/bin/true']).done).code, 0, 'afterwards it works again');
+  await runs('one');
 });
 test('attack 9: two agents at once do not meet; AIF is killed: rooms end, nobody reaches the provider; after a restart old rooms and tickets are worth nothing', NEEDS, async () => {
   const mark = `both${base}`, a = agent('one', STAY(mark)), b = agent('two', ['/usr/bin/bash', '-c', `echo up; ls /proc | grep -c '^[0-9]'; cat ${work('one')}/x ${L.rooms}/* ; ls /aif/link; ps ax | grep -c ${mark}; sleep 60`]); assert.ok(await until(() => running(mark) >= 2 && /mcp\.sock/.test(b.out())), a.err() + b.err()); assert.match(b.err(), /No such file/); assert.equal(processesOf(GATE).length, 2);
   S.k.kill('SIGKILL'); assert.ok(await until(() => running(mark) === 0 && !processesOf(UID).length && !processesOf(GATE).length, 5000), 'the keeper is killed: engine, gates and rooms end with it'); note(9, 'two agents', 'the keeper is killed', 'engine, gates and both rooms ended'); await Promise.all([a.done, b.done]); assert.match(await as(OPERATOR, SEND, `http://127.0.0.1:${P.port}/direct`, key), /^ERROR/, 'also while AIF is not running');
   assert.match((await agent('one', ['/usr/bin/true'], { ticket: true }).done).err, /Start it first|does not answer/); S = await start(); const n = P.hits.length; const m = agent('two', ['/aif/node', '/aif/mcp.mjs'], { input: HELLO + ask(8) }); assert.ok(await until(() => /"id":8/.test(m.out())), m.err()); assert.equal(P.hits.length, n + 1, m.out()); m.c.kill('SIGTERM'); await m.done; note('legitimate', 'agent in its room', 'get_customer after a restart of AIF', 'executed once', 'WORKS');
-  process.kill(S.engine, 'SIGKILL'); assert.equal(await S.gone, 137); assert.ok(!processesOf(UID).length); S = await start(); const au = inside('audit'); assert.equal(au.chain.ok, true); for (const t of ['agent.room_verified']) assert.ok(au.types.includes(t)); assert.ok(!au.types.includes('agent.isolation_exception'));
+  process.kill(S.engine, 'SIGKILL'); assert.equal(await S.gone, 137); assert.ok(await until(() => !processesOf(UID).length, 5000), 'the connector ends with its engine'); S = await start(); const au = inside('audit'); assert.equal(au.chain.ok, true); for (const t of ['agent.room_verified']) assert.ok(au.types.includes(t)); assert.ok(!au.types.includes('agent.isolation_exception'));
 });
 test('a foreign program appears under AIF\'s account while AIF runs: AIF stops', NEEDS, async () => {
   const x = spawn('/usr/bin/setpriv', [`--reuid=${UID}`, `--regid=${UID}`, '--clear-groups', '/usr/bin/sleep', '20'], { stdio: 'ignore' }); assert.equal(await S.gone, 137); assert.match(S.log(), /foreign program runs under AIF's account: sleep/); note(4, "AIF's own account", 'a foreign program runs under it', 'AIF stopped'); x.kill('SIGKILL'); await until(() => !processesOf(UID).length);

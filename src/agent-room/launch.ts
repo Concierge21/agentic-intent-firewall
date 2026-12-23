@@ -82,7 +82,9 @@ export async function launchAgent(c: AgentRoomConfig, o: LaunchOptions = {}): Pr
     return { child, exit, stop: () => child.kill('SIGKILL') };
   } catch (e) { close(); throw e; }
 }
+/** The command line of the program that waits at the gate. Helpers that build the room (mount) name the same file, and are gone a moment later. */
+export const waitsAtGate = (cmdline: string): boolean => /^\/aif\/node\0(--no-warnings\0)?\/aif\/entry\.mjs\0/.test(cmdline);
 /** The first program under the agent's account: it exists a moment after the room was started, and waits at the gate. */
 export async function waitForFirst(child: number, ms = 15_000): Promise<number> {
-  for (const end = Date.now() + ms; ;) { try { const n = firstInRoom(child); if (/\/entry\.mjs\0/.test(fs.readFileSync(`/proc/${n}/cmdline`, 'utf8'))) return n; } catch { /* not yet */ } if (Date.now() > end) throw new AgentRoomError('the room did not start'); await new Promise((r) => setTimeout(r, 25)); }
+  for (const end = Date.now() + ms; ;) { try { const n = firstInRoom(child); if (waitsAtGate(fs.readFileSync(`/proc/${n}/cmdline`, 'utf8'))) return n; } catch { /* not yet */ } if (Date.now() > end) throw new AgentRoomError('the room did not start'); await new Promise((r) => setTimeout(r, 25)); }
 }

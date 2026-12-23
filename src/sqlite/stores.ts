@@ -41,7 +41,7 @@ export class SqliteRegistry implements DirectoryPort {
   constructor(db: Db) {
     this.db = db;
     const mk = <T>(table: 'orgs' | 'users' | 'agents' | 'sessions', map: (r: Row) => T): MapLike<T> => ({
-      get: (id) => { const r = db.one<Row>(table, `SELECT * FROM ${table} WHERE id=?`, id); return r ? map(r) : undefined; },
+      get: (id) => { const r = db.get<Row>(`SELECT * FROM ${table} WHERE id=?`, id); return r ? map(r) : undefined; },
       has: (id) => db.get(`SELECT 1 AS x FROM ${table} WHERE id=?`, id) !== undefined,
     });
     this.orgs = mk('orgs', orgOf); this.agents = mk('agents', agentOf); this.sessions = mk('sessions', sessionOf);
@@ -126,7 +126,7 @@ export class SqlitePolicies implements PolicyPort {
   private empty(orgId: string): PolicyVersion { return deepFreeze({ orgId, version: 0, rules: [], note: 'none', changedBy: 'system', ts: 0, prevHash: 'GENESIS', hash: 'GENESIS' }); }
   private map(r: Row): PolicyVersion { return deepFreeze({ orgId: r.org_id, version: Number(r.version), rules: P(r.rules), note: r.note, changedBy: r.changed_by, ts: Number(r.ts), prevHash: r.prev_hash, hash: r.hash }); }
   current(orgId: string): PolicyVersion {
-    const head = this.db.one<Row>('policy_versions', 'SELECT version, hash FROM policy_versions WHERE org_id=? ORDER BY version DESC LIMIT 1', orgId);
+    const head = this.db.get<Row>('SELECT version, hash FROM policy_versions WHERE org_id=? ORDER BY version DESC LIMIT 1', orgId);
     if (!head) return this.empty(orgId);
     const c = this.cache.get(orgId);
     if (c && c.hash === head.hash) return c;                       // a publish by ANOTHER process changes the head hash, so the cache cannot go stale
@@ -485,7 +485,7 @@ export class SqliteIntents implements IntentPort {
   private db: Db;
   constructor(db: Db) { this.db = db; this.journal = new SqliteIntentJournal(db); }
   getContract(sessionId: string): StoredContract | undefined {
-    const r = this.db.one<Row>('session_contracts', 'SELECT * FROM session_contracts WHERE session_id=?', sessionId);
+    const r = this.db.get<Row>('SELECT * FROM session_contracts WHERE session_id=?', sessionId);
     return r ? deepFreeze({ sessionId: r.session_id, orgId: r.org_id, version: Number(r.version), contract: P(r.contract), contractHash: r.contract_hash, updatedBy: r.updated_by, updatedAt: Number(r.updated_at) }) : undefined;
   }
   putContract(c: StoredContract, expectedVersion: number): boolean {
@@ -534,7 +534,7 @@ export class SqliteDlpPolicies implements DlpPolicyPort {
   private db: Db;
   constructor(db: Db) { this.db = db; }
   get(orgId: string) {
-    const r = this.db.one<Row>('org_dlp_policies', 'SELECT * FROM org_dlp_policies WHERE org_id=?', orgId);
+    const r = this.db.get<Row>('SELECT * FROM org_dlp_policies WHERE org_id=?', orgId);
     return r ? { version: Number(r.version), policy: P(r.policy) as DlpPolicy, updatedBy: r.updated_by, updatedAt: Number(r.updated_at) } : undefined;
   }
   put(orgId: string, policy: DlpPolicy, expectedVersion: number, by: string, at: number): boolean {
@@ -565,12 +565,12 @@ export class SqliteCredentials implements CredentialPort {
   put(c: AgentCredentialRecord): void {
     this.db.run('INSERT INTO agent_credentials (id,family,gen,org_id,agent_id,session_id,user_id,workspace,public_key,tools,context,epoch,issued_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', c.id, c.family, c.gen, c.orgId, c.agentId, c.sessionId, c.userId, c.workspace, c.publicKey, J(c.tools), c.context, c.epoch, c.issuedAt, c.expiresAt);
   }
-  get(id: string): AgentCredentialRecord | undefined { const r = this.db.one<Row>('agent_credentials', 'SELECT * FROM agent_credentials WHERE id=?', id); return r && credentialOf(r); }
+  get(id: string): AgentCredentialRecord | undefined { const r = this.db.get<Row>('SELECT * FROM agent_credentials WHERE id=?', id); return r && credentialOf(r); }
   supersede(id: string, nextId: string, now: number): boolean { return this.db.run('UPDATE agent_credentials SET superseded_at=?, next_id=? WHERE id=? AND superseded_at IS NULL AND revoked_at IS NULL', now, nextId, id) === 1; }
   revoke(w: CredentialWhere, reason: string, now: number): number { const c = this.where(w); return this.db.run(`UPDATE agent_credentials SET revoked_at=?, revoked_for=? WHERE revoked_at IS NULL AND ${c.sql}`, now, reason.slice(0, 100), ...c.args); }
   live(w: CredentialWhere, now: number): AgentCredentialRecord[] { const c = this.where(w); return this.db.all<Row>(`SELECT * FROM agent_credentials WHERE revoked_at IS NULL AND superseded_at IS NULL AND expires_at>? AND ${c.sql} ORDER BY issued_at, id`, now, ...c.args).map(credentialOf); }
   useProof(credentialId: string, nonce: string, now: number): boolean { return this.db.run('INSERT INTO agent_proofs (credential_id,nonce,used_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', credentialId, nonce, now) === 1; }
-  seen(orgId: string): number { return Number(this.db.one<Row>('agent_clock', 'SELECT seen FROM agent_clock WHERE org_id=?', orgId)?.seen ?? 0); }
+  seen(orgId: string): number { return Number(this.db.get<Row>('SELECT seen FROM agent_clock WHERE org_id=?', orgId)?.seen ?? 0); }
   sawTime(orgId: string, now: number): void { this.db.run('INSERT INTO agent_clock (org_id,seen) VALUES (?,?) ON CONFLICT(org_id) DO UPDATE SET seen=excluded.seen WHERE excluded.seen>seen', orgId, now); }
   setTime(orgId: string, now: number): void { this.db.run('INSERT INTO agent_clock (org_id,seen) VALUES (?,?) ON CONFLICT(org_id) DO UPDATE SET seen=excluded.seen', orgId, now); }
   prune(now: number): void { this.db.run('DELETE FROM agent_proofs WHERE used_at<?', now - 300_000); this.db.run('DELETE FROM agent_credentials WHERE expires_at<?', now - DAY); this.db.run('DELETE FROM agent_tickets WHERE created_at<?', now - 7 * DAY); }

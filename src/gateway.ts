@@ -273,7 +273,6 @@ export class Firewall {
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
       // Checked BEFORE the stored outcome of an earlier request can be returned
       let call: AgentCall;
-      if (typeof req?.apiKey === 'string') await this.creds.calculate(req.apiKey);
       try { call = await this.admittedDurably(() => Firewall.correlation.run(correlationId, () => this.admitted(req?.apiKey, 'submit', () => PAYLOAD.submit(req), from))); } catch (e) {
         if (e instanceof CredentialRefused) return this.deny(correlationId, e.code, e.message, 'high', typeof req.tool === 'string' ? req.tool : undefined);
         if (!(e instanceof AifError) || e.code !== 'UNAUTHENTICATED') throw e;

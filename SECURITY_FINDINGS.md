@@ -20,13 +20,24 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
+## New on 2026-12-23, with the boundary
+
+| ID | Finding | Severity | State |
+|---|---|---|---|
+| BY-1 | Case B2: a program under AIF's own account read the provider password and paid without AIF. AIF only warned | Critical | **Repaired on Linux**: boundary around the engine; without it no agents. `audit/2026-12-23-execution-boundary/README.md` |
+| BY-2 | Cases P4 and D6: one sentence of the owner freed every change of a session from review | High | **Repaired**: exact calls only, never payments, deletions or exports |
+| BY-3 | The development exception freed its agents from review without saying so | Medium | **Repaired**: it has to say it, for named agents |
+| BY-4 | The Host Manager starts AIF without the boundary | Medium (function) | Safe: no agents there. Building it is A13 |
+| BY-5 | While a connector starts, its helper programs are for milliseconds ordinary programs of AIF's account. A foreign program already running under that account could look through them | Medium | **Open, reduced:** AIF does not start while one is there and stops within about a second when one appears |
+| BY-6 | Under load a legitimate agent was sometimes refused: a helper that built its room was examined instead of the agent | Low (availability; nothing got through) | **Repaired** |
+
 ## New on 2026-12-23, with the short-lived credentials
 
 | ID | Finding | Severity | State |
 |---|---|---|---|
 | CR-1 | The audit hid the number of the credential, so nobody could tell which one had acted | Medium | Repaired before release |
 | CR-2 | The compromise response left sessions open that had no credential at that moment | Medium | Repaired before release |
-| CR-3 | **AIF became slower:** 82 instead of 48 database statements per request, about half the throughput. Each request asks the database whether agent, session and credential still count | Medium (criterion 13) | Open. One saving found (shared commit, +60%); the checks themselves stay |
+| CR-3 | **AIF became slower:** 82 instead of 48 database statements per request, about half the throughput. Each request asks the database whether agent, session and credential still count | Medium (criterion 13) | Open. One saving found (shared commit, +60%); two more were tried and brought nothing. The checks stay: `verification/C13-PARTS-2026-12-23.md` |
 | CR-4 | A credential sent in five e-mails (D6) is stopped at the piece that completes the credential, 3 of 5 pieces had left | Medium | Open by design |
 
 ## Open

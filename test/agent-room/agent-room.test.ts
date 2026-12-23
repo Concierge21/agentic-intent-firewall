@@ -10,6 +10,7 @@ import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { checkPlaces, parseAgentRoom, privateFilesIn } from '../../src/agent-room/config.ts';
+import { waitsAtGate } from '../../src/agent-room/launch.ts';
 import { exceptionFile } from '../helpers.ts';
 import { roomCa } from '../../src/agent-room/certs.ts';
 import { Keyring } from '../../src/index.ts';
@@ -23,6 +24,10 @@ const work = path.join(dir, 'work'); fs.mkdirSync(work); const AGENT = 60_599; i
 const put = (f: string, v: string, mode = 0o600) => { fs.writeFileSync(f, v, { mode }); fs.chmodSync(f, mode); return f; };
 const base = (x: object = {}) => ({ engineSocket: path.join(priv, 'e.sock'), ticketFile: path.join(priv, 'agent.ticket'), workspace: work, ...x });
 
+test('the program at the gate is recognised, and not a helper that only names the same file while the room is built', () => {
+  const line = (...a: string[]) => a.join('\0') + '\0'; assert.ok(waitsAtGate(line('/aif/node', '--no-warnings', '/aif/entry.mjs', '/usr/bin/true')));
+  for (const x of [line('mount', '--bind', '-o', 'ro', '/opt/aif/src/agent-room/entry.mjs', '/tmp/r/aif/entry.mjs'), line('/usr/bin/perl', '-e', 'x', '157', 'f', '/aif/node', '--no-warnings', '/aif/entry.mjs', 'a'), line('/usr/bin/setpriv', '/aif/node', '/aif/entry.mjs'), line('/aif/node', '/work/x.mjs', '/aif/entry.mjs'), '']) assert.ok(!waitsAtGate(x), x);
+});
 test('the agent file is strict, and a place that shows something of AIF is refused', LINUX, () => {
   put(base().ticketFile, 'k'); const no = (x: object, re: RegExp) => assert.throws(() => parseAgentRoom(base(x)), re);
   no({ extra: 1 }, /unknown setting/); no({ ticketFile: 'agent.ticket' }, /full path/); no({ keyFile: path.join(priv, 'agent.key') }, /name ticketFile/); no({ ticketFile: undefined, keyFile: path.join(priv, 'agent.key') }, /name ticketFile/); no({ leases: true }, /no longer a setting/); assert.equal(parseAgentRoom(base({ ticketFile: undefined, keyFile: '/a/key', sessionFile: '/a/session' })).keyFile, '/a/key', 'an older file, for the migration period'); const H = { host: 'a.example', requests: ['POST /v1/messages'] }; no({ hosts: ['a.example'] }, /needs its allowed requests/); for (const h of [{ host: '1.2.3.4' }, { host: '*.a.example' }, { host: 'https://a.example' }, { requests: [] }, { requests: ['POST *'] }, { requests: ['/v1'] }, { requests: ['GET /a/../b?x'] }, { port: 0 }, { credential: { file: 'x' } }, { credential: { file: '/x', header: 'Host' } }, { headers: ['x-api-key'] }, { headers: ['cookie'] }, { address: 'b.example' }, { any: 1 }, { maxRequestBytes: 1e9 }]) no({ hosts: [{ ...H, ...h }] }, /hosts/); no({ hosts: [H, H] }, /twice/); no({ env: { AIF_X: '1' } }, /env/); no({ passEnv: ['A B'] }, /passEnv/); no({ command: 'ls' }, /command/); no({ programs: ['/a\n/b'] }, /programs/); no({ leases: 1 }, /leases/); no({ upstreamProxy: 'https://x' }, /upstreamProxy/);

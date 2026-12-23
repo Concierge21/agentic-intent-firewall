@@ -236,14 +236,26 @@
   {
    "id": "EB36 the keeper looks only at what it is told",
    "file": "src/boundary/keeper.ts",
-   "old": "[...new Set([l.home, l.state, l.socket, ...extra as string[]])]",
-   "new": "extra as string[]"
+   "old": "[...new Set([l.home, l.state, l.socket, ...(Array",
+   "new": "[...new Set([...(Array"
   },
   {
    "id": "EB37 a second connection",
    "file": "src/owner/client.ts",
-   "old": "if (this.used) {",
-   "new": "if (false) {"
+   "old": "const s = this.given ?? net.connect(this.path);",
+   "new": "const s = this.given && !this.given.destroyed ? this.given : net.connect(this.path);",
+   "tests": [
+    "test/owner/engine-owner.test.ts"
+   ]
+  },
+  {
+   "id": "EB38 a helper is taken for the agent",
+   "file": "src/agent-room/launch.ts",
+   "old": "/^\\/aif\\/node\\0(--no-warnings\\0)?\\/aif\\/entry\\.mjs\\0/",
+   "new": "/\\/entry\\.mjs\\0/",
+   "tests": [
+    "test/agent-room/agent-room.test.ts"
+   ]
   }
  ]
 }

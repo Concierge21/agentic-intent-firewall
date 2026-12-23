@@ -48,7 +48,8 @@ program of AIF's account found 16 openings.
 - One computer, one distribution; the service file was never started by a running systemd (EB-14).
 - Windows and Mac have no boundary. Agents are refused there.
 - The Host Manager's simple start has no boundary yet and only watches (A13).
-- For milliseconds, while a connector starts, it runs under AIF's account before it is locked in.
+- For milliseconds, while a connector starts, its helper programs can be looked through by a foreign program under AIF's account. AIF does not start
+  while one is there, and stops within about a second when one appears (BY-5).
 - An agent on another computer can be refused, not ended.
 
 ## Repeat (Linux, root)
