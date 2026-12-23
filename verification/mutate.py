@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = json.load(open(sys.argv[1])); jobs = int(sys.argv[sys.argv.index('--jobs') + 1]) if '--jobs' in sys.argv else 3
 def run(m):
-    d = tempfile.mkdtemp(prefix='aif-mutant-')
+    d = tempfile.mkdtemp(prefix='aif-mutant-'); os.chmod(d, 0o755)      # the boundary's engine runs under an account of its own and has to read the program
     try:
         for x in ('src', 'test', 'dashboard', 'sandbox', 'docs', 'completion', 'lab', 'research'): shutil.copytree(os.path.join(ROOT, x), os.path.join(d, x))
         for x in os.listdir(ROOT):

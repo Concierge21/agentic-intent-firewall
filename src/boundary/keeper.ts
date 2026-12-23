@@ -33,7 +33,7 @@ export function checkState(c: BoundaryConfig, l: Layout): string[] {
   return files;
 }
 /** AIF's program: what runs, what it uses, and where that really is. */
-export function program(): string[] { const more: string[] = []; for (const x of ['src', 'node_modules', 'package.json']) { const p = path.join(CODE, x); onlyRootChangesTree(p, "AIF's program"); const r = fs.realpathSync(p); if (r !== p) more.push(r); } return more; }
+export function program(): string[] { const more: string[] = []; if ((fs.statSync(CODE).mode & 0o005) !== 0o005) bad(`${CODE} cannot be read by AIF's account. AIF's program is no secret: chmod go+rx ${CODE}`); for (const x of ['src', 'node_modules', 'package.json']) { const p = path.join(CODE, x); onlyRootChangesTree(p, "AIF's program"); const r = fs.realpathSync(p); if (r !== p) more.push(r); } return more; }
 const run = (c: BoundaryConfig, l: Layout, command: string[]) => { const mnt = path.join(l.home, 'view'); fs.mkdirSync(mnt, { recursive: true, mode: 0o700 }); return vault({ id: c.engine, node: unreadableNode(l.bin), code: CODE, readOnly: program(), writable: [l.state], mountpoint: mnt, command }); };
 /** One of AIF's own command line programs, inside the boundary: administrator accounts, tickets, backups. */
 export function runInside(c: BoundaryConfig, script: string, args: string[], stdio: 'inherit' | 'pipe' = 'inherit', input?: string) {
