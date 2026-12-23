@@ -9,6 +9,7 @@ Status on 2026-12-22: development. Nothing here has been reviewed by anyone outs
 | How a change gets in; who approves what | [CHANGE_GOVERNANCE.md](CHANGE_GOVERNANCE.md) |
 | Running, health, data quality, backup, recovery, incident playbooks | [OPERATIONS.md](OPERATIONS.md) |
 | Connectors: letting AIF act on outside services, isolated | [CONNECTORS.md](CONNECTORS.md) |
+| Declaring tools, contracts and sessions; moving an existing installation | [TOOLS.md](TOOLS.md) |
 | Agent isolation: where agents may run, moving existing agents | [AGENT_ROOM.md](AGENT_ROOM.md) |
 | Which systems enforce isolation, and which only administer | [PLATFORMS.md](PLATFORMS.md) |
 | Threat model for the platform layer | [THREAT_MODEL.md](THREAT_MODEL.md) |

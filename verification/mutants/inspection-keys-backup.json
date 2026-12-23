@@ -191,8 +191,8 @@
   {
    "id": "AG1-point",
    "file": "src/ops/recovery.ts",
-   "old": "verifyDatabase(file, key, { keyring, allowStale",
-   "new": "verifyDatabase(file, key, { allowStale",
+   "old": "verifyDatabase(plain, key, { keyring, allowStale",
+   "new": "verifyDatabase(plain, key, { allowStale",
    "tests": [
     "test/ops/keyring-install.test.ts"
    ]

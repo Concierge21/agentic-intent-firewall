@@ -238,7 +238,7 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 | Admin self-service (8) | `GET /v1/auth/session`, `POST /v1/auth/logout`, `POST /v1/auth/password`, `POST /v1/auth/second-factor/start`, `/confirm`, `/remove` (see `verification/C11-SECOND-FACTOR.md`), `GET /v1/auth/tokens`, `POST /v1/auth/tokens/:tokenId/revoke` |
 | Admin, users (5) | `POST /v1/admin/users`, `POST /v1/admin/users/:userId/disable`, `POST /v1/admin/users/:userId/password`, `POST /v1/admin/users/:userId/second-factor/reset`, `GET /v1/admin/users/:userId/tokens` |
 | Admin, agents and tools (8) | `POST /v1/tools`, `POST /v1/agents`, `GET /v1/agents/:agentId`, `POST /v1/agents/:agentId/{suspend,reinstate,revoke,rotate-key}`, `GET /v1/agents/:agentId/scorecard` |
-| Admin, sessions (3) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `GET /v1/sessions/:sessionId/provenance` |
+| Admin, sessions (4) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `POST /v1/sessions/:sessionId/end`, `GET /v1/sessions/:sessionId/provenance` |
 | Admin, policy (6) | `POST /v1/policy/simulate`, `GET /v1/policies/{current,history,verify}`, `POST /v1/policies`, `PUT /v1/killswitch` |
 | Admin, approvals (5) | `GET /v1/approvals`, `GET /v1/approvals/:approvalId`, `POST /v1/approvals/:approvalId/decision`, `POST /v1/approvals/:approvalId/revoke`, `POST /v1/approvals/:approvalId/resume` (the agent's session ended first; needs `session:open` and your password) |
 | Admin, executions (3) | `GET /v1/executions`, `GET /v1/executions/:executionId`, `POST /v1/executions/:executionId/resolve` |

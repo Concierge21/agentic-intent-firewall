@@ -8,9 +8,11 @@ node src/lab/server.ts                                  # attack lab, http://127
 ```
 `ops.json` needs: `dbPath`, `anchorDir`, `targetKeyFile`, `opsKeyFile`, `opsDir`, `orgId`, `reader` (a SECURITY_ANALYST user made for this), `breaker` (a SECURITY_ENGINEER user used only by the approved kill switch), and `keyringDir` when AIF uses a keyring (every install made with `npm start` does: `<home>/keys/ring`). Without it every signature looks altered.
 
+**With the Host Manager (`npm start`) you need none of this:** on Linux it runs the cycle once a day, a minute after the start at the earliest, and shows the result under **Host & access**. Setting: `"agents": { "everyHours": 24 }` in `host/config.json`, 0 = off. Its `ops.json` is `<home>/host/agents/cycle.json`.
+
 Exit code 0: nothing to do. 1: a person is needed (see `needsHuman`). 2: the cycle failed. Suggested schedule: hourly, plus a daily look at `needsHuman`.
 
-**Before the first run on a real instance**, a person approves the baseline (`broker.approveBaseline('ops-owner')`). Until then, drift is reported as UNCHECKED, not as fine.
+**Before the first run on a real instance**, a person approves the baseline (`node src/ops/cycle.ts --config <file> --approve-baseline`; look at the settings and the program version first). Until then, drift is reported as UNCHECKED, not as fine.
 
 ## Health and data quality
 Each check gives OK, WARN, FAIL or UNCHECKED. A check that crashes is UNCHECKED; a check that disappears since the last report is a failure.
@@ -38,7 +40,7 @@ Targets are proposals for you to confirm.
 **Restore, by a person:**
 1. Stop AIF. Keep the damaged database; it is evidence.
 2. Pick the latest point the backup agent marked VERIFIED and the verifier confirmed.
-3. Copy it to a **new** path, with a new anchor directory.
+3. An encrypted point (`.aifbak`) needs the backup key: `node src/host/main.ts restore <file>` opens it and does steps 3 and 4. A plain one: copy it to a **new** path, with a new anchor directory.
 4. Open it in recovery mode and run `postRestoreLockdown`. The kill switch goes on and every old credential dies.
 5. Reconcile every UNKNOWN execution with the provider. **Do not send any of them again first.**
 6. Reissue agent keys, then lift the kill switch.

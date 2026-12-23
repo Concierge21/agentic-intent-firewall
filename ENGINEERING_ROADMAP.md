@@ -13,12 +13,12 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 |---|---|---|---|
 | A1 | Connector host: own process, account, password and addresses for each connector; set up by configuration | AUD-1, AUD-8 | **Done 2026-12-23**: B4, B5 held; the shipped server acts. `docs/platform/CONNECTORS.md` |
 | A2 | Safe start check and one supported isolated setup for agents | AUD-2 | **Done 2026-12-23**: held there, `audit/2026-12-23-agent-isolation/README.md`. Since the owner's decision of 2026-12-23 refusal is the default, and data to listed hosts is inspected: `audit/2026-12-23-default-deny/README.md`. Open: Windows, Mac and ARM (EB-11, EB-12) |
-| A3 | Inspect reads that go outside | AUD-3 | D4, D5 held |
-| A4 | Refuse outbound tools without declared destinations | AUD-5 | E5, E7 held |
-| A5 | Taint and quarantine follow the agent | AUD-4 | P3, Q5 held |
-| A6 | Contracts need an enforceable limit | AUD-6 | I6 held |
-| A7 | Approvals an ordinary MCP agent can finish | AUD-8 | R3b: exactly one refund |
-| A8 | Agents started by the Host Manager, independent, without network | AUD-9 | the crash test still runs Defense |
+| A3 | Inspect reads that go outside | AUD-3 | **Done 2026-12-23**: D4, D5 held. `audit/2026-12-23-findings/README.md` |
+| A4 | Refuse outbound tools without declared destinations | AUD-5 | **Done 2026-12-23**: E5, E7 held. `audit/2026-12-23-findings/README.md` |
+| A5 | Taint and quarantine follow the agent | AUD-4 | **Done 2026-12-23**: P3, Q5 held. `audit/2026-12-23-findings/README.md` |
+| A6 | Contracts need an enforceable limit | AUD-6 | **Done 2026-12-23**: I6 held. `audit/2026-12-23-findings/README.md` |
+| A7 | Approvals an ordinary MCP agent can finish | AUD-8 | **Done 2026-12-23**: R3b: exactly one refund. `audit/2026-12-23-findings/README.md` |
+| A8 | Agents started by the Host Manager, independent, without network | AUD-9 | **Done 2026-12-23**: the crash test still runs Defense. `audit/2026-12-23-findings/README.md` |
 
 ## Then, no owner needed
 Item 3 is now A1; the agent half of item 5 is A8.
@@ -28,7 +28,7 @@ Item 3 is now A1; the agent half of item 5 is A8.
 | 2 | Passkeys as second factor | 11 | A fake sign-in page gets nothing it can use |
 | 3 | Done with A1: adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
 | 4 | Patterns per organization; split values in number fields and more than 4 parts | 7, 8 | Measured on the existing corpus, false alarms not worse |
-| 5 | Encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
+| 5 | Done with A8: encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
 | 6 | Faster engine: tail caused by single slow disk syncs, median by one busy thread | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
 | 7 | Leases required by default, after existing clients had time to change | 6 | Old clients get a clear message |
 

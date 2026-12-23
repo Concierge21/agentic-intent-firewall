@@ -69,6 +69,10 @@ Run `node src/host/main.ts` with one of these words, in the AIF program folder:
 | `reset-password` | New password for the administrator |
 | `reset-second-factor` | Phone and recovery codes are lost: switches the administrator's second factor off. Stop AIF first |
 
+## AIF's own agents
+
+On Linux AIF checks itself once a day with five internal agents. They have no network. The result is on the Host & access screen; what needs you is in the log. Switch it off with `"agents": { "everyHours": 0 }` in `host/config.json`.
+
 ## What it costs
 
 Read on 2026-12-22. Prices change.

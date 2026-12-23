@@ -3,20 +3,20 @@
 Updated 2026-12-22 (completion work). First collected from the Session 1-3, platform and host runtime reports, plus the migration check. All found by the author of the code; no outside assessment has been done. Older detail: `completion/AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`, `completion/aif_blocker_register.json` (the register is newer where they differ).
 
 ## Open, from the functional audit of 2026-12-23
-Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 and AUD-2 are repaired on Linux, AUD-8 and AUD-11 in part; the others are open.
+Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 to AUD-6 and AUD-8 are repaired (AUD-1 and AUD-2 on Linux), AUD-9 and AUD-11 in part, AUD-7 and AUD-10 are open. All by the author's own tests: `audit/2026-12-23-findings/README.md`.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
 | AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | **Repaired 2026-12-23 on Linux**: connector host (`docs/platform/CONNECTORS.md`), case B5 held. On Windows and Mac modules are refused. Not independently reviewed |
 | AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23, by default:** AIF accepts agents only from a room it examined itself; AIF's own account, administrator, other accounts, unlisted computers, Windows and Mac are refused (`docs/platform/AGENT_ROOM.md`, `PLATFORMS.md`). What remains: a program the owner starts under AIF's account can still read AIF's files (case B2), it just is no agent of AIF any more. Not independently reviewed |
 | AUD-11 | A listed model host could receive anything the agent had seen | High | **Repaired in part 2026-12-23:** AIF opens the connection and inspects every request. Own words, tiny pieces and unusual codes still get through |
-| AUD-3 | Secrets leave in the arguments of "read" tools | High | Inspect reads that go outside |
-| AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | Bind both to the agent |
-| AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | Refuse such registrations |
-| AUD-6 | A contract with its limit only in words enforces nothing | High | Require an enforceable limit |
+| AUD-3 | Secrets leave in the arguments of "read" tools | High | **Repaired 2026-12-23:** arguments of reads count as leaving unless the owner declares the system internal. Cases D4, D5, D7 held |
+| AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | **Repaired 2026-12-23:** taint, suspected injection and quarantine follow the agent into every session open at the same time. P3, Q5 held. An agent program that keeps running keeps its own memory |
+| AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | **Repaired 2026-12-23:** undeclared addresses are refused at registration and at every call. E5, E7 held. An address in an unusual form in an ordinary field is not recognized |
+| AUD-6 | A contract with its limit only in words enforces nothing | High | **Repaired 2026-12-23:** a contract without named tools or kinds allows reading only. I6 held |
 | AUD-7 | Hostile text read outside AIF or from a "trusted" system leaves no taint | High | Partly unavoidable; isolation, stricter trust labels |
-| AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | First half **repaired 2026-12-23**: connectors by configuration. Open: match the identical call to its approval (A7) |
-| AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | Host Manager, isolation |
+| AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | **Repaired 2026-12-23:** connectors by configuration; the identical call finds its approval and runs once (R3b, two real models) |
+| AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | **Repaired in part 2026-12-23:** the Host Manager starts them, independent, without network, on Linux. Open: Defense does not read a proposed change; its record says so |
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 
 ## Open

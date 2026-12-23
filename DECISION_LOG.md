@@ -45,3 +45,12 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1239 | 2026-12-23 | One exception, for development: named agents, 24 hours, never with real providers, production or a network address | The owner asked that it cannot stay on unnoticed | Done |
 | DEC-1240 | 2026-12-23 | The old settings are ignored, and the old host list is refused with an explanation | Reading the old list generously would have weakened the new rule silently | Done |
 | DEC-1241 | 2026-12-23 | No criterion changes its status | The feature passed its author's tests only | Done |
+| DEC-1242 | 2026-12-23 | Arguments of a read count as leaving unless the owner says otherwise; credentials never | AIF cannot know whose system a tool asks. The unsaid case is the unsafe one | Done |
+| DEC-1243 | 2026-12-23 | Undeclared addresses are refused at registration and again at every call | Older installations hold tools nobody will register again | Done |
+| DEC-1244 | 2026-12-23 | Taint and quarantine follow the agent into sessions open at the same time; ending them and opening a new one is the clean start | What one session read, the agent knows. Forever would make the agent useless | Done |
+| DEC-1245 | 2026-12-23 | A contract without named tools or kinds allows reading only; a number or a resource alone is not enough | It does not say which actions are meant | Done |
+| DEC-1246 | 2026-12-23 | The identical call finds its own approval | Ordinary agents do not know AIF's field. Agent, session, tool, arguments and policy version must match, and it is used once | Done |
+| DEC-1247 | 2026-12-23 | Database step 10: an index only. No data is changed | Finding an agent's sessions must stay fast. Step 8 stays reserved for Q59 | Done |
+| DEC-1248 | 2026-12-23 | The internal agents do not start where they cannot be cut off from the network | Same reason as DEC-1236 | Done |
+| DEC-1249 | 2026-12-23 | Defense's "security review" stays a check for open incidents, and says that it did not read the change | A rule program cannot judge a change. Claiming it would be false | Done |
+| DEC-1250 | 2026-12-23 | Two tests got more time: password deadline 150 ms to 1 s, provider memory 30 to 400 ms | They failed under load, in the safe direction. Their assertions are unchanged | Done |
