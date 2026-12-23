@@ -32,6 +32,8 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 | authority-and-egress | 28 of 28 |
 | inspection-keys-backup | 21 of 21 |
 | approval-resume (2026-12-23) | 16 of 16 |
+| second-factor (2026-12-23) | 33 of 33 |
+| All six older sets again, with the second factor | all noticed, same numbers |
 
 One case survived first and showed a real mistake: a damaged byte was counted as readable text. The code was corrected.
 The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was **not** repeated.
@@ -41,6 +43,9 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Live dashboard / 7.3 / 7.4 | 58 / 61 / 48, all pass |
 | Script injection 7.2 / 7.3 / 7.4 | 8 / 9 / 6, all pass |
 | Demonstration views 7.1A | 37, all pass |
+| Second factor (2026-12-23) | 19, all pass |
+
+All of these were run again with the second factor in place, with the same numbers.
 
 The 7.4 script first stopped half-way, at a different place each time. That was finding UI-1, a real fault in the page, not a weak test.
 
