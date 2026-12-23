@@ -1,0 +1,133 @@
+{
+ "tests": [
+  "test/agent-room/agent-room.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "AR1-own-account",
+   "file": "src/posture.ts",
+   "old": "uid === 0 || uid === process.getuid!()",
+   "new": "false"
+  },
+  {
+   "id": "AR2-strict",
+   "file": "src/gateway.ts",
+   "old": "if (strict) throw new AifError('AGENT_NOT_ISOLATED'",
+   "new": "if (false) throw new AifError('AGENT_NOT_ISOLATED'"
+  },
+  {
+   "id": "AR3-no-alarm",
+   "file": "src/gateway.ts",
+   "old": "if (place === 'same-account') this.raiseIncident",
+   "new": "if (false) this.raiseIncident"
+  },
+  {
+   "id": "AR4-http-not-asked",
+   "file": "src/http/server.ts",
+   "old": " fw.agentCalledFrom(tok, placeOf(req.socket, ip));",
+   "new": ""
+  },
+  {
+   "id": "AR5-everyone-is-a-room",
+   "file": "src/owner/server.ts",
+   "old": "let place: 'room' | 'same-account' = 'same-account';",
+   "new": "let place: 'room' | 'same-account' = 'room';"
+  },
+  {
+   "id": "AR6-reconnect",
+   "file": "src/owner/client.ts",
+   "old": "if (this.room) s.write(",
+   "new": "if (false) s.write("
+  },
+  {
+   "id": "AR7-any-host",
+   "file": "src/agent-room/filter.ts",
+   "old": "if (net.isIP(host) || !rules.some(",
+   "new": "if (false && !rules.some("
+  },
+  {
+   "id": "AR8-private-address",
+   "file": "src/agent-room/filter.ts",
+   "old": "addressAllowed: o.addressAllowed }",
+   "new": "addressAllowed: () => true }"
+  },
+  {
+   "id": "AR9-network",
+   "file": "src/agent-room/room.ts",
+   "old": "'--net', ",
+   "new": ""
+  },
+  {
+   "id": "AR10-old-root",
+   "file": "src/agent-room/room.ts",
+   "old": "; umount -l /old",
+   "new": ""
+  },
+  {
+   "id": "AR11-new-privileges",
+   "file": "src/agent-room/room.ts",
+   "old": "--inh-caps=-all --no-new-privs",
+   "new": "--inh-caps=-all"
+  },
+  {
+   "id": "AR12-privileges",
+   "file": "src/agent-room/room.ts",
+   "old": "--bounding-set=-all --inh-caps=-all ",
+   "new": ""
+  },
+  {
+   "id": "AR13-own-account",
+   "file": "src/agent-room/room.ts",
+   "old": "--reuid=\"$ACCOUNT\" ",
+   "new": ""
+  },
+  {
+   "id": "AR14-terminal",
+   "file": "src/agent-room/launch.ts",
+   "old": "detached: true",
+   "new": "detached: false"
+  },
+  {
+   "id": "AR15-outlives-launcher",
+   "file": "src/agent-room/room.ts",
+   "old": "'--pdeathsig', 'KILL', ",
+   "new": ""
+  },
+  {
+   "id": "AR16-place-check",
+   "file": "src/agent-room/config.ts",
+   "old": "if (inside(p, s) || ",
+   "new": "if (false && inside(p, s) || "
+  },
+  {
+   "id": "AR17-server-names-places",
+   "file": "src/agent-room/launch.ts",
+   "old": "[...named, ...(o.secret ?? [])]",
+   "new": "[...(o.secret ?? [])]"
+  },
+  {
+   "id": "AR18-open-key-file",
+   "file": "src/agent-room/config.ts",
+   "old": "if (modeTooOpen(fs.statSync(file).mode, 0o077))",
+   "new": "if (false)"
+  },
+  {
+   "id": "AR19-gateway-with-keys",
+   "file": "src/mcp/server-main.ts",
+   "old": "try { fw.agentCalledFrom(env('AIF_AGENT_KEY'), 'same-account'); }",
+   "new": "try { /* nothing */ }"
+  },
+  {
+   "id": "AR20-launcher-variables",
+   "file": "src/agent-room/room.ts",
+   "old": "env: { ...env, PATH",
+   "new": "env: { ...process.env, ...env, PATH"
+  },
+  {
+   "id": "AR21-report-without-room",
+   "file": "src/owner/server.ts",
+   "old": "f.m === 'refused' && place === 'room'",
+   "new": "f.m === 'refused'"
+  }
+ ]
+}

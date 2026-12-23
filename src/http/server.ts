@@ -58,13 +58,14 @@ export interface ApiOptions {
   maxConnections?: number;
 }
 
+import { placeOf } from '../posture.ts';
 const SECURITY_HEADERS: Record<string, string> = {
   'cache-control': 'no-store', pragma: 'no-cache', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY',
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'referrer-policy': 'no-referrer',
   'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'interest-cohort=()',
 };
 const STATUS_OF: Record<string, number> = {
-  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SECOND_FACTOR_NOT_SET_UP: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
+  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SECOND_FACTOR_NOT_SET_UP: 403, AGENT_NOT_ISOLATED: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
   INVALID: 400, INVALID_POLICY: 400, INVALID_STATE: 409, CONFLICT: 409, APPROVAL_MISMATCH: 409, THROTTLED: 429, BUSY: 503, UNAVAILABLE: 503,
 };
 const CONFLICT_CODES = new Set(['TOKEN_REPLAYED', 'DUPLICATE_OPERATION', 'IDEMPOTENCY_KEY_REUSE', 'IN_FLIGHT_DUPLICATE', 'UNRESOLVED_EXECUTION', 'APPROVAL_REUSED']);
@@ -436,7 +437,7 @@ export function createApi(o: ApiOptions) {
         } else {
           const a = tok && (tok.startsWith('aifk.') || tok.startsWith('aifl.')) ? fw.agentIdentity(tok) : null;
           if (!a) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
-          ctx.agent = a; ctx.agentKey = tok;
+          ctx.agent = a; ctx.agentKey = tok; fw.agentCalledFrom(tok, placeOf(req.socket, ip));
         }
         const cw = credBuckets.take(ctx.admin ? 't:' + ctx.admin.tokenId : 'a:' + ctx.agent!.agentId, now);
         if (cw) throw new HttpError(429, 'RATE_LIMITED', 'too many requests for this credential', { 'retry-after': String(Math.ceil(cw / 1000)) });

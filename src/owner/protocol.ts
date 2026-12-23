@@ -19,6 +19,9 @@ export interface AgentEngine {
   agentToolCatalog(apiKey: string, sessionId: string): ToolSpec[] | Promise<ToolSpec[]>;
   /** C6: exchanges the agent key for a short-lived lease of this session. */
   issueAgentLease?(apiKey: string, sessionId: string): AgentLease | Promise<AgentLease>;
+  /** AUD-2: told where the caller of a connection is; may throw. */
+  agentCalledFrom?(credential: unknown, place: 'room' | 'same-account'): void;
+  agentAddressRefused?(credential: unknown, target: string): void;
 }
 export interface AgentLease { lease: string; leaseId: string; sessionId: string; expiresAt: number }
 /**

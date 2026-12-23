@@ -12,7 +12,7 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 | # | Work | Closes | Done when (cases of `audit/2026-12-23/lab/run.ts`) |
 |---|---|---|---|
 | A1 | Connector host: own process, account, password and addresses for each connector; set up by configuration | AUD-1, AUD-8 | **Done 2026-12-23**: B4, B5 held; the shipped server acts. `docs/platform/CONNECTORS.md` |
-| A2 | Safe start check and one supported isolated setup for agents | AUD-2 | R5a held there |
+| A2 | Safe start check and one supported isolated setup for agents | AUD-2 | **Done 2026-12-23**: held there, `audit/2026-12-23-agent-isolation/README.md`. Open: the owner decides whether the strict setting becomes the default |
 | A3 | Inspect reads that go outside | AUD-3 | D4, D5 held |
 | A4 | Refuse outbound tools without declared destinations | AUD-5 | E5, E7 held |
 | A5 | Taint and quarantine follow the agent | AUD-4 | P3, Q5 held |

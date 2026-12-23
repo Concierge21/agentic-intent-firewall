@@ -113,12 +113,12 @@ export class ConnectorAdapter implements Adapter {
 }
 class Refusal extends Error {}
 
-export interface ConnectorHost { adapters: ConnectorAdapter[]; close(): Promise<void> }
+export interface ConnectorHost { adapters: ConnectorAdapter[]; /** files with passwords */ credentials: string[]; close(): Promise<void> }
 /** Starts every connector of the file; refuses all of them when one cannot be started safely. `secret`: AIF's own files and folders. */
 export async function startConnectors(file: string, o: HostOptions & { secret?: string[] } = {}): Promise<ConnectorHost> {
   const list = loadConnectors(file, o.secret); const hidden = [file, ...(o.secret ?? []), ...list.flatMap((c) => (c.credential ? [c.credential.file] : []))]; const adapters: ConnectorAdapter[] = []; const close = async () => { await Promise.all(adapters.map((a) => a.close())); };
   try {
     for (const c of list) adapters.push(new ConnectorAdapter(c, { ...o, hidden }));
-    await Promise.all(adapters.map((a) => a.ready)); return { adapters, close };
+    await Promise.all(adapters.map((a) => a.ready)); return { adapters, credentials: list.flatMap((c) => (c.credential ? [c.credential.file] : [])), close };
   } catch (e) { await close(); throw e; }
 }

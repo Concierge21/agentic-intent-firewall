@@ -15,7 +15,7 @@ class Lost extends Error { sent: boolean; code: string; constructor(code: string
  */
 export class EngineClient implements AgentEngine {
   private path: string; private timeoutMs: number; private conn?: Promise<net.Socket>;
-  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false;
+  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room = false;
   /** timeoutMs must be longer than the engine's own adapter timeout, or slow successes are reported as UNKNOWN. */
   constructor(socketPath: string, o: { timeoutMs?: number } = {}) { this.path = socketPath; this.timeoutMs = o.timeoutMs ?? 60_000; }
 
@@ -30,7 +30,7 @@ export class EngineClient implements AgentEngine {
         const w = this.waiting.get(f?.i); if (!w) return; this.waiting.delete(f.i);
         if (f.e) w.err(new AifError(String(f.e.code), String(f.e.message))); else w.ok(f.r);
       }, () => s.destroy()));
-      s.on('connect', () => { up = true; ok(s); });
+      s.on('connect', () => { up = true; if (this.room) s.write(JSON.stringify({ i: ++this.n, m: 'room' }) + '\n'); ok(s); });       // said again on every new connection, before any call
     }));
   }
   private async call(m: string, p: unknown): Promise<any> {
@@ -52,6 +52,9 @@ export class EngineClient implements AgentEngine {
     }
   }
   agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { return this.call('catalog', { apiKey, sessionId }); }
+  /** For the launcher of an agent room only: this connection speaks for an isolated agent. Returns the places the agent must not see. */
+  enterRoom(): Promise<{ secret: string[] }> { this.room = true; return this.call('room', undefined); }
+  reportRefused(apiKey: string, target: string): Promise<void> { return this.call('refused', { apiKey, target }); }
   issueAgentLease(apiKey: string, sessionId: string): Promise<AgentLease> { return this.call('lease', { apiKey, sessionId }); }
   async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
 }

@@ -53,6 +53,6 @@ AIF tries it at the start and logs the result as `isolation`.
 - A hostile module can still give the agent a false answer, or not work.
 - An attempt to open files or connections inside the room fails, but raises no alarm. Only forbidden requests to AIF do.
 - A flaw in the Linux kernel could break the room. There is no filter for system calls and no fixed limit for its total memory or processor time.
-- AIF itself still holds the passwords. An agent under **AIF's own account** can read them (AUD-2): give agents another account or computer.
+- AIF itself still holds the passwords. An agent under **AIF's own account** can read them (AUD-2): run agents in an [agent room](AGENT_ROOM.md).
 - A provider counts as unverified, so payments and other high-impact actions always need a person.
 - No real provider has been connected yet.

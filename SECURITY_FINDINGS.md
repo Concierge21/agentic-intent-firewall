@@ -3,12 +3,12 @@
 Updated 2026-12-22 (completion work). First collected from the Session 1-3, platform and host runtime reports, plus the migration check. All found by the author of the code; no outside assessment has been done. Older detail: `completion/AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`, `completion/aif_blocker_register.json` (the register is newer where they differ).
 
 ## Open, from the functional audit of 2026-12-23
-Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 is repaired, AUD-8 in half; the others are open.
+Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 and AUD-2 are repaired on Linux, AUD-8 in half; the others are open.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
 | AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | **Repaired 2026-12-23 on Linux**: connector host (`docs/platform/CONNECTORS.md`), case B5 held. On Windows and Mac modules are refused. Not independently reviewed |
-| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | Safe start check; a supported isolated setup |
+| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23 on Linux for agents in the supported setup**: agent room, alarm, strict setting (`docs/platform/AGENT_ROOM.md`). The strict setting is off by default (owner decides); without it a wrongly placed agent raises an alarm but still works. No room on Windows and Mac |
 | AUD-3 | Secrets leave in the arguments of "read" tools | High | Inspect reads that go outside |
 | AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | Bind both to the agent |
 | AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | Refuse such registrations |

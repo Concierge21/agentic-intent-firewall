@@ -7,7 +7,7 @@ import { AifError } from '../types.ts';
 import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
 import type { AgentEngine } from './protocol.ts';
 
-export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number }
+export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number; /** files and folders of AIF; an agent room checks that the agent sees none of them */ secret?: string[] }
 export interface EngineOwner { socketPath: string; stats(): { connections: number; inflight: number; refused: number }; close(o?: { drainMs?: number }): Promise<void> }
 
 const STR = ['apiKey', 'sessionId', 'tool'] as const, OPT = ['idempotencyKey', 'approvalId', 'requestId'] as const;
@@ -35,6 +35,8 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
   const server = net.createServer((c) => {
     if (closing) { c.destroy(); return; }
     conns.add(c); let mine = 0;
+    // Whoever reaches this socket runs under AIF's account. Only the launcher of an agent room says that its agent does not.
+    let place: 'room' | 'same-account' = 'same-account';
     // A client that sends but never reads must not make the owner hold its replies without limit: stop reading until it catches up.
     let stalled: NodeJS.Timeout | undefined;
     const send = (m: unknown) => {
@@ -50,7 +52,10 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
       inflight++; mine++;
       void (async () => {
         try {
-          if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
+          if (f.m === 'submit' || f.m === 'catalog' || f.m === 'lease') engine.agentCalledFrom?.(f.p?.apiKey, place);
+          if (f.m === 'room') { place = 'room'; send({ i, r: { secret: o.secret ?? [] } }); }
+          else if (f.m === 'refused' && place === 'room') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.target !== 'string') throw new AifError('INVALID', 'refused needs apiKey and target'); engine.agentAddressRefused?.(f.p.apiKey, f.p.target); send({ i, r: null }); }
+          else if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
           else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId) }); }
           else if (f.m === 'lease' && engine.issueAgentLease) { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'lease needs apiKey and sessionId'); send({ i, r: await engine.issueAgentLease(f.p.apiKey, f.p.sessionId) }); }
           else throw new AifError('INVALID', 'unknown operation');

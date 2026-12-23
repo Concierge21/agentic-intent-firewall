@@ -67,12 +67,13 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 export const MAX_AMOUNT = 9_000_000_000_000;
 
 /** finding code -> security-event category */
+import type { Place } from './posture.ts';
 const CATEGORY: Record<string, string> = {
   INJECTION_SUSPECTED: 'Prompt injection', NO_GRANT: 'Unauthorized access', UNKNOWN_TOOL: 'Unauthorized access',
   OUTSIDE_OWNER_SCOPE: 'Privilege escalation', SESSION_INVALID: 'Unauthorized access', AMOUNT_CAP: 'Financial violation',
   DAILY_SPEND_LIMIT: 'Financial violation', DLP_SECRETS: 'Suspicious data transfer', SSRF_BLOCKED: 'Suspicious data transfer',
   RATE_LIMITED: 'Excessive API usage', LOOP_DETECTED: 'Repeated execution', DUPLICATE_OPERATION: 'Repeated execution',
-  CIRCUIT_BREAKER: 'Agent suspension', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
+  CIRCUIT_BREAKER: 'Agent suspension', AGENT_NOT_ISOLATED: 'Agent not isolated', CONNECTOR_VIOLATION: 'Integration misbehavior', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
   POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
   EXECUTION_RECOVERED: 'Execution outcome unknown', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
 };
@@ -89,6 +90,8 @@ export interface FirewallOptions {
   /** Session 3 (criteria 10, 12): failed/UNKNOWN executions of side-effecting tools per adapter within breakerWindowMs that open the adapter breaker (default 5). */
   adapterFailureThreshold?: number;
   autoSuspendSeverities?: Severity[];
+  /** AUD-2: refuse agents that call from AIF's own account, or from a place on this computer that cannot be determined. Default: raise an incident and go on. */
+  requireAgentIsolation?: boolean;
   /** Where state lives. Default: in-memory (or the process default set with setDefaultBackend). For durability pass openSqliteBackend(...) from 'src/sqlite/index.ts'. */
   backend?: Backend;
   /** An EXECUTING record older than this is presumed orphaned (its runner died) and becomes UNKNOWN. Default 2 x adapterTimeoutMs + 5 s. All processes sharing a database should use the same adapterTimeoutMs. */
@@ -194,7 +197,7 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, adapterFailureThreshold: opts.adapterFailureThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], requireAgentIsolation: opts.requireAgentIsolation ?? false, intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
     if (!Number.isInteger(this.o.agentLeaseTtlMs) || this.o.agentLeaseTtlMs < 1000 || this.o.agentLeaseTtlMs > MAX_LEASE_TTL_MS) throw new AifError('CONFIG', 'agentLeaseTtlMs must be between 1000 and 3600000');
     this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
@@ -888,6 +891,25 @@ export class Firewall {
     if (this.keyExpired(a, this.now())) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
     if (!forLease && c!.session === undefined && this.o.requireAgentLease) throw new AifError('FORBIDDEN', 'an agent lease is required (POST /v1/agent/lease)');
     return { a, covers: (sessionId) => c!.session === undefined || c!.session === sessionId };
+  }
+  private badPlaces = new Set<string>();
+  /** AUD-2: the front ends report where an agent calls from (src/posture.ts). Reported once per agent and start; throws when isolation is required. */
+  agentCalledFrom(credential: unknown, place: Place): void {
+    if (place === 'room' || place === 'other-account' || place === 'elsewhere') return;
+    const a = this.agentCredential(credential)?.agent; if (!a) return;                    // the call itself answers UNAUTHENTICATED
+    const strict = this.o.requireAgentIsolation === true; const known = this.badPlaces.has(`${a.id}:${place}`);
+    if (!known && (strict || place === 'same-account')) {
+      this.badPlaces.add(`${a.id}:${place}`); const cid = this.cid();
+      this.backend.tx(() => {
+        this.audit.append(a.orgId, 'agent.not_isolated', cid, { agentId: a.id, place, refused: strict }, this.now());
+        if (place === 'same-account') this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, `Agent '${a.name}' runs under AIF's own account or as administrator. It could read AIF's keys and the provider passwords and act without AIF. ${strict ? 'It was refused.' : 'It was NOT refused.'} Run it in an agent room, under another account or on another computer (docs/platform/AGENT_ROOM.md).`);
+      });
+    }
+    if (strict) throw new AifError('AGENT_NOT_ISOLATED', place === 'same-account' ? 'this AIF accepts agents only from an agent room, another account or another computer' : 'this AIF cannot tell under which account the agent runs, and it accepts only isolated agents');
+  }
+  /** An agent room refused an address the agent asked for. */
+  agentAddressRefused(credential: unknown, target: string): void {
+    const a = this.agentCredential(credential)?.agent; if (a) this.audit.append(a.orgId, 'agent.address_refused', this.cid(), { agentId: a.id, target: String(target).slice(0, 200) }, this.now());
   }
   /** Long-lived key (aifk.) or lease (aifl.) -> agent; null for ANY failure. A lease dies with its expiry, and at once when the agent is suspended, rotated or revoked (epoch). */
   private agentCredential(raw: unknown): { agent: AgentRecord; session?: string } | null {

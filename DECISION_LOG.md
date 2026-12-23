@@ -33,3 +33,6 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1227 | 2026-12-23 | Connectors never get the password or a network: they ask AIF for configured requests, and AIF writes them from the approved values | Giving each connector its own password would still let a compromised one act beyond the approval | Done |
 | DEC-1228 | 2026-12-23 | Isolation uses what Linux ships (namespaces, `setpriv`), no new dependency. Without it, modules are refused instead of run with less protection | A weaker room that looks the same would be a false promise | Done |
 | DEC-1229 | 2026-12-23 | Criterion 9 stays PARTIAL | Other parts of its text are still missing, and nobody independent has looked | Done |
+| DEC-1230 | 2026-12-23 | The agent room has no weaker variant: without Linux namespaces it does not start | Same reason as DEC-1228 | Done |
+| DEC-1231 | 2026-12-23 | An agent under AIF's own account raises an alarm; refusing it is a setting, off by default | Refusing at once would stop existing agents, and every agent on a Windows or Mac computer that runs AIF. The owner decides | Done, default is the owner's decision |
+| DEC-1232 | 2026-12-23 | The real-agent test keeps the model outside the room and only its tools inside | The sign-in of the test computer must not be given to a test agent | Done |

@@ -43,12 +43,14 @@ try {
   // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
-const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1' });
+const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1', requireAgentIsolation: env.AIF_REQUIRE_AGENT_ISOLATION === '1' });
+if (process.platform !== 'linux') process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), warn: 'AGENT_PLACE_UNKNOWN: on this system AIF cannot see under which account a local agent runs. Run agents on another computer or in a virtual machine' }) + '\n');
 // Connector host: the integrations named in the owner's connector file, each in a closed room without its credential. All start, or AIF does not.
 const note = (e: Record<string, unknown>) => { process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n'); };
+const secret = [path.dirname(path.resolve(dbPath)), anchorDir, env.AIF_SIGNING_KEY_FILE, env.AIF_KEYRING_DIR, env.AIF_CONNECTORS_FILE].filter((x): x is string => !!x).map((x) => path.resolve(x));
 let connectors: Awaited<ReturnType<typeof startConnectors>> | undefined;
 if (env.AIF_CONNECTORS_FILE) try {
-  connectors = await startConnectors(path.resolve(env.AIF_CONNECTORS_FILE), { log: note, secret: [path.dirname(path.resolve(dbPath)), anchorDir, env.AIF_SIGNING_KEY_FILE, env.AIF_KEYRING_DIR].filter((x): x is string => !!x).map((x) => path.resolve(x)) });
+  connectors = await startConnectors(path.resolve(env.AIF_CONNECTORS_FILE), { log: note, secret });
   for (const a of connectors.adapters) fw.registerAdapter(a);
 } catch (e) { console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2); }
 const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
@@ -58,7 +60,7 @@ const auth = new AdminAuth(fw, key, { hasher, requireSecondFactor: secondFactor 
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
 const api = createApi({ fw, auth, trustProxy: list(env.AIF_TRUST_PROXY), corsOrigins: list(env.AIF_CORS_ORIGINS), hsts: env.AIF_HSTS === '1',
   log: (e) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n') });
-const owner = env.AIF_ENGINE_SOCKET ? await serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET }) : undefined;
+const owner = env.AIF_ENGINE_SOCKET ? await serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET, secret: [...secret, ...(connectors?.credentials ?? [])] }) : undefined;
 const host = env.AIF_HTTP_HOST ?? '127.0.0.1'; const port = Number(env.AIF_HTTP_PORT ?? 8787);
 const addr = await api.listen(port, host);
 process.stderr.write(JSON.stringify({ event: 'listening', host: addr.address, port: addr.port, tls: false, note: 'terminate TLS at a reverse proxy' }) + '\n');
