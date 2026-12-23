@@ -13,6 +13,7 @@ import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, Ses
  */
 export interface MapLike<T> { get(id: string): T | undefined; has(id: string): boolean }
 
+export interface AgentTaint { tainted: boolean; injectionSuspected: boolean; marks: number; from: string[] }
 export interface DirectoryPort {
   orgs: MapLike<OrgRecord>; users: MapLike<UserRecord>; agents: MapLike<AgentRecord>; sessions: MapLike<SessionRecord>;
   createOrg(id: string, name: string, opts?: Partial<Pick<OrgRecord, 'trustedDomains' | 'defaults' | 'riskMapping'>>): OrgRecord;
@@ -30,6 +31,10 @@ export interface DirectoryPort {
   taintSession(sessionId: string, source: string, injection: boolean): void;
   /** C11: gives an ended session time again and adds `mark` to its history, in one step. Never shortens it. */
   resumeSession(orgId: string, sessionId: string, mark: string, until: number): void;
+  /** AUD-4: taint of all sessions of this agent that were open at the same time as `s` (itself included). What one session read, the agent knows. */
+  agentTaint(s: SessionRecord): AgentTaint;
+  /** Ends a session now. */
+  endSession(orgId: string, sessionId: string, now: number): void;
   /** Batch 7.3 (read-only): every agent registered in `orgId`, any status. Never another organization's. */
   listAgents(orgId: string): AgentRecord[];
 }

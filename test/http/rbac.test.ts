@@ -22,7 +22,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/agents/:agentId/suspend': () => ({ reason: 'matrix' }),
   'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}), 'POST /v1/approvals/:approvalId/resume': () => ({}), 'POST /v1/admin/users/:userId/second-factor/reset': () => ({}),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
-  'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix' }, expectedVersion: 1 }),
+  'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
   'POST /v1/sessions/:sessionId/content': () => ({ source: 'matrix', trust: 'UNTRUSTED_EXTERNAL', text: 'hello' }),
   'POST /v1/policy/simulate': () => ({ agentId: FAKE.agentId, tool: 'get_customer', args: { id: 1 } }),
@@ -49,7 +49,7 @@ const CONTRACT: Record<string, string> = {
   'POST /v1/agents/:agentId/rotate-key': 'agent:manage',
   'GET /v1/agents/:agentId/scorecard': 'audit:read',
   'POST /v1/sessions': 'session:open',
-  'POST /v1/sessions/:sessionId/content': 'session:open',
+  'POST /v1/sessions/:sessionId/content': 'session:open', 'POST /v1/sessions/:sessionId/end': 'session:open',
   'GET /v1/sessions/:sessionId/provenance': 'audit:read',
   'POST /v1/policy/simulate': 'simulate',
   'GET /v1/policies/current': 'policy:read',
@@ -105,7 +105,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 50, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
+      assert.equal(adminRoutes.length, 51, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;

@@ -6,7 +6,7 @@ import { SECRET } from '../helpers.ts';
 import { race, tmpDb } from './mp.ts';
 
 test('migrations: shipped migrations are FROZEN (editing one changes its checksum and fails this test)', () => {
-  assert.deepEqual(MIGRATIONS.map((m) => m.id), [1, 2, 3, 4, 5, 6, 7, 9]);                   // migration 4 added with the owner's authorization (Batch 2.1 closure)
+  assert.deepEqual(MIGRATIONS.map((m) => m.id), [1, 2, 3, 4, 5, 6, 7, 9, 10]);                   // migration 4 added with the owner's authorization (Batch 2.1 closure)
   assert.deepEqual(MIGRATIONS.map(checksum), [          // pinned when these migrations first shipped (Batch 2). Never edit them: add migration 4+.
     '9e7cfa211d547474593abbcd2391ade73b843cef8bb32ae3bb9096bfcd8d9b17',
     '29c81fde8405ef1707a5f79bfac7c25af4739fa3a5eafe6d56a1110ec213cd4b',
@@ -16,6 +16,7 @@ test('migrations: shipped migrations are FROZEN (editing one changes its checksu
     'b127713629be5a984acafb36e28fe51ef402f8a320179cbce1f3e91373120a56',   // 6: completion session 1 (intent contracts, session usage, execution intent journal), pinned when written
     '67bcef09825219e524023e71073647d1cce6a3b5d1e4fa94cffb9efd9095e89c',   // 7: completion session 2 (journal outcome/agent, durable counters, org DLP policies), pinned when written
     '87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4',   // 9: second factor of administrators, pinned when written (8 is reserved for Q59)
+    '46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa',   // 10: index for taint that follows the agent, pinned when written
   ]);
 });
 
@@ -53,7 +54,7 @@ test('migrations: upgrading an existing database keeps its data', () => {
   const p = tmpDb(); const db = new Db({ path: p }); assert.deepEqual(migrate(db, MIGRATIONS.slice(0, 1)).applied, [1]);
   db.run("INSERT INTO orgs (id,name,suspended,trusted_domains,defaults,risk_mapping) VALUES ('acme','Acme',0,'[]','{}','{}')");
   assert.equal(db.get("SELECT name FROM sqlite_master WHERE name='executions'"), undefined);
-  assert.deepEqual(migrate(db).applied, [2, 3, 4, 5, 6, 7, 9]);                                                      // only the missing ones
+  assert.deepEqual(migrate(db).applied, [2, 3, 4, 5, 6, 7, 9, 10]);                                                      // only the missing ones
   assert.equal(db.get<any>("SELECT name FROM orgs WHERE id='acme'")!.name, 'Acme');
   assert.ok(db.get("SELECT name FROM sqlite_master WHERE name='executions'") && db.get("SELECT name FROM sqlite_master WHERE name='execution_events'"));
   assert.equal(checkSchema(db).ok, true); db.close();
@@ -71,7 +72,7 @@ test('migrations: SIX processes starting against a FRESH database at the same in
   for (let round = 0; round < 6; round++) {
     const p = tmpDb(); const rs = await race(Array.from({ length: 6 }, () => ({ scenario: 'migrate', path: p })));
     assert.ok(rs.every((r) => !r.error), `round ${round}: ${JSON.stringify(rs.filter((r) => r.error))}`);          // before the fix this failed in ~2 of 3 rounds ("table orgs already exists")
-    assert.deepEqual(rs.flatMap((r) => r.applied).sort(), [1, 2, 3, 4, 5, 6, 7, 9]);
+    assert.deepEqual(rs.flatMap((r) => r.applied).sort(), [1, 10, 2, 3, 4, 5, 6, 7, 9]);
     const db = new Db({ path: p, readOnly: true }); assert.equal(checkSchema(db).ok, true); db.close();
   }
 });

@@ -1,0 +1,212 @@
+{
+ "tests": [
+  "test/security/audit-findings.test.ts",
+  "test/ops/agents.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "AF1-read-secrets-pass",
+   "file": "src/gateway.ts",
+   "old": "if (spec.kind === 'read' && dlp.hasSecrets)",
+   "new": "if (false && dlp.hasSecrets)"
+  },
+  {
+   "id": "AF2-read-encoded-pass",
+   "file": "src/gateway.ts",
+   "old": "if (readLeaves && dlp.encoded)",
+   "new": "if (false && dlp.encoded)"
+  },
+  {
+   "id": "AF3-read-pii-pass",
+   "file": "src/gateway.ts",
+   "old": "if (readLeaves && dlp.hasPii)",
+   "new": "if (false && dlp.hasPii)"
+  },
+  {
+   "id": "AF4-read-terms-pass",
+   "file": "src/gateway.ts",
+   "old": "if (readLeaves && orgTerms)",
+   "new": "if (false && orgTerms)"
+  },
+  {
+   "id": "AF5-reads-stay-by-default",
+   "file": "src/tool-destinations.ts",
+   "old": "s.argumentsStayInside !== true)",
+   "new": "s.argumentsStayInside === false)"
+  },
+  {
+   "id": "AF6-registration-open",
+   "file": "src/gateway.ts",
+   "old": "if (open.length) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "AF7-call-check-off",
+   "file": "src/gateway.ts",
+   "old": "if (hidden.length) tighten(",
+   "new": "if (false) tighten("
+  },
+  {
+   "id": "AF8-names-not-checked",
+   "file": "src/tool-destinations.ts",
+   "old": "words(n).some((w) => NAMES.has(w))",
+   "new": "false"
+  },
+  {
+   "id": "AF9-no-nesting",
+   "file": "src/tool-destinations.ts",
+   "old": "if (!v || typeof v !== 'object' || depth > 40) return;",
+   "new": "if (!v || typeof v !== 'object' || depth > 1) return;"
+  },
+  {
+   "id": "AF10-values-not-checked",
+   "file": "src/tool-destinations.ts",
+   "old": "(named || WHOLE.test(v))",
+   "new": "named"
+  },
+  {
+   "id": "AF11-kind-without-place",
+   "file": "src/tool-destinations.ts",
+   "old": "&& !s.fixedDestination) return [''];",
+   "new": "&& !s.fixedDestination) return [];"
+  },
+  {
+   "id": "AF12-fixed-not-held",
+   "file": "src/gateway.ts",
+   "old": ", ...(spec.fixedDestination ? [spec.fixedDestination.toLowerCase()] : [])];",
+   "new": "];"
+  },
+  {
+   "id": "AF13-only-outbound-held",
+   "file": "src/gateway.ts",
+   "old": "    {\n      const urlHosts",
+   "new": "    if (outbound) {\n      const urlHosts"
+  },
+  {
+   "id": "AF14-field-dropped-quietly",
+   "file": "src/gateway.ts",
+   "old": "out.push('address field dropped')",
+   "new": "void 0"
+  },
+  {
+   "id": "AF15-inside-quietly",
+   "file": "src/gateway.ts",
+   "old": "out.push('arguments declared internal')",
+   "new": "void 0"
+  },
+  {
+   "id": "AF16-data-quietly",
+   "file": "src/gateway.ts",
+   "old": "out.push('address field declared as data')",
+   "new": "void 0"
+  },
+  {
+   "id": "AF17-fixed-quietly",
+   "file": "src/gateway.ts",
+   "old": "out.push('fixed destination changed')",
+   "new": "void 0"
+  },
+  {
+   "id": "AF18-taint-per-session-memory",
+   "file": "src/registry.ts",
+   "old": "(x.agentId === s.agentId && x.tainted && x.expiresAt >= s.createdAt)",
+   "new": "false"
+  },
+  {
+   "id": "AF19-taint-per-session-sqlite",
+   "file": "src/sqlite/stores.ts",
+   "old": "(tainted=1 AND expires_at>=?)",
+   "new": "(tainted=9 AND expires_at>=?)"
+  },
+  {
+   "id": "AF20-taint-all-agents-memory",
+   "file": "src/registry.ts",
+   "old": "(x.agentId === s.agentId && x.tainted &&",
+   "new": "(x.tainted &&"
+  },
+  {
+   "id": "AF21-taint-forever",
+   "file": "src/sqlite/stores.ts",
+   "old": "(tainted=1 AND expires_at>=?)",
+   "new": "(tainted=1 AND expires_at>=0*?)"
+  },
+  {
+   "id": "AF22-not-checked-again",
+   "file": "src/gateway.ts",
+   "old": "t.marks !== insp.taintCount || t.injectionSuspected !== insp.injection",
+   "new": "false"
+  },
+  {
+   "id": "AF23-quarantine-stays",
+   "file": "src/gateway.ts",
+   "old": "injectionSuspected = agentTaint.injectionSuspected,",
+   "new": "injectionSuspected = session.injectionSuspected,"
+  },
+  {
+   "id": "AF24-end-extends",
+   "file": "src/sqlite/stores.ts",
+   "old": "SET expires_at=min(expires_at,?)",
+   "new": "SET expires_at=max(expires_at,?)"
+  },
+  {
+   "id": "AF25-end-any-org",
+   "file": "src/sqlite/stores.ts",
+   "old": "now, sessionId, orgId) !== 1) throw",
+   "new": "now, sessionId, orgId) > 1) throw"
+  },
+  {
+   "id": "AF26-end-without-right",
+   "file": "src/gateway.ts",
+   "old": "    this.guard(userId, orgId, 'session:open'); this.backend.tx(() => { this.registry.endSession",
+   "new": "    this.backend.tx(() => { this.registry.endSession"
+  },
+  {
+   "id": "AF27-words-are-a-limit",
+   "file": "src/gateway.ts",
+   "old": "&& !hasActionLimit(stored.contract)",
+   "new": "&& false"
+  },
+  {
+   "id": "AF28-number-is-a-limit",
+   "file": "src/intent.ts",
+   "old": "!!(c.allowedTools || c.allowedKinds)",
+   "new": "!!(c.allowedTools || c.allowedKinds || c.maxActions)"
+  },
+  {
+   "id": "AF29-any-session",
+   "file": "src/gateway.ts",
+   "old": "a.agentId === agent.id && a.sessionId === session.id && a.dedupeKey === hashOf(same)",
+   "new": "a.agentId === agent.id"
+  },
+  {
+   "id": "AF30-pending-counts",
+   "file": "src/gateway.ts",
+   "old": "this.approvals.list(agent.orgId, 'APPROVED').find(",
+   "new": "this.approvals.list(agent.orgId, 'PENDING').find("
+  },
+  {
+   "id": "AF31-not-found",
+   "file": "src/gateway.ts",
+   "old": "p.approvalId ?? (decision === 'REQUIRE_APPROVAL' &&",
+   "new": "p.approvalId ?? (false &&"
+  },
+  {
+   "id": "AF32-ops-taint-stays",
+   "file": "src/ops/broker.ts",
+   "old": "this.fw.endSession(HUMANS.owner, OPS_ORG, s);",
+   "new": ""
+  },
+  {
+   "id": "AF33-old-ops-tools",
+   "file": "src/ops/broker.ts",
+   "old": "r.registerTool(OPS_ORG, t); this.journal",
+   "new": "this.journal"
+  },
+  {
+   "id": "AF34-backwards",
+   "file": "src/dlp.ts",
+   "old": "const BACKWARDS = ['PRIVATE_KEY', 'API_SECRET', 'JWT'];",
+   "new": "const BACKWARDS: string[] = [];"
+  }
+ ]
+}

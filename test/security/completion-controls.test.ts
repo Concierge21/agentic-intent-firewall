@@ -15,7 +15,7 @@ import { tmpDb } from '../sqlite/mp.ts';
 
 const worlds = { memory: (o: any = {}) => world(o), sqlite: (o: any = {}) => { const d = tmpDb(); return world({ ...o, fw: { ...o.fw, backend: openSqliteBackend({ path: d, key: SECRET }) } }); } };
 let n = 0; const rid = () => 'ctl-request-' + ++n;
-const tool = (w: any, spec0: any, grant: any = {}) => { const spec = { outputTrust: 'TRUSTED_SYSTEM', ...spec0 }; w.fw.registerTool(w.A.admin, 'orgA', spec); const g = { ...w.fw.registry.agents.get(w.agentId)!.grants, [spec.name]: grant }; const a = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'c' + ++n, grants: g, limits: w.limits ?? {} }); const s = w.fw.openSession({ orgId: 'orgA', agentId: a.agentId, userId: w.A.admin, instruction: 'x', intentContract: { objective: 'control test fixture' } }); return { ...a, call: (t: string, args: any, x: any = {}) => w.fw.submit({ apiKey: a.apiKey, sessionId: s.id, tool: t, args, requestId: rid(), ...x }) }; };
+const tool = (w: any, spec0: any, grant: any = {}) => { const spec = { outputTrust: 'TRUSTED_SYSTEM', ...spec0 }; w.fw.registerTool(w.A.admin, 'orgA', spec); const g = { ...w.fw.registry.agents.get(w.agentId)!.grants, [spec.name]: grant }; const a = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'c' + ++n, grants: g, limits: w.limits ?? {} }); const s = w.fw.openSession({ orgId: 'orgA', agentId: a.agentId, userId: w.A.admin, instruction: 'x', intentContract: { objective: 'control test fixture', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }); return { ...a, call: (t: string, args: any, x: any = {}) => w.fw.submit({ apiKey: a.apiKey, sessionId: s.id, tool: t, args, requestId: rid(), ...x }) }; };
 const codes = (r: any) => r.findings.map((f: any) => f.code);
 
 test('destinations: only the real host counts; storage names are never treated as domains', () => {
@@ -27,7 +27,7 @@ test('destinations: only the real host counts; storage names are never treated a
     assert.equal(destinationDomains(v).every((d) => domainListed(d, L)), ok, v);
   assert.equal(domainOf('a@ACME.com.'), 'acme.com'); assert.equal(domainListed('', ['']), false);
   // the session's intent contract uses the same rule
-  const c = (d: string) => checkAction({ objective: 'x', destinations: ['acme.com'] } as any, { actions: 0, spend: 0 } as any, { tool: 't', kind: 'export', destinationDomains: destinationDomains(d) }).deviations.length;
+  const c = (d: string) => checkAction({ objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], destinations: ['acme.com'] } as any, { actions: 0, spend: 0 } as any, { tool: 't', kind: 'export', destinationDomains: destinationDomains(d) }).deviations.length;
   assert.equal(c('https://acme.com/x'), 0); assert.ok(c('s3://evil.acme.com/x') > 0); assert.ok(c('https://evil.example/@acme.com') > 0);
 });
 for (const [kind, mk] of Object.entries(worlds)) test(`[${kind}] destinations: a disguised address is blocked end to end, also when policy would let trusted destinations through`, async () => {
@@ -60,7 +60,8 @@ test('outbound guard: the provider adapter and the egress client work under it w
   const p = await server(); try {
     const w = world(); w.fw.registerAdapter(new HttpProviderAdapter('prov', p.url, 'synthetic')); w.fw.registerAdapter(new EgressFetchAdapter('web', () => ['shop.example'], { resolver: async () => [{ address: '127.0.0.1', family: 4 }], addressAllowed: () => true }));
     const a = tool(w, { name: 'note', kind: 'write', adapter: 'prov', params: { n: 'number' } }); assert.equal((await a.call('note', { n: 1 })).status, 'EXECUTED');
-    const b = tool(w, { name: 'page', kind: 'read', adapter: 'web', params: { url: 'string' } }); const r = await b.call('page', { url: `http://shop.example:${p.port}/x` }); assert.equal(r.status, 'EXECUTED', r.explanation); assert.equal(p.hits(), 2);
+    const b = tool(w, { name: 'page', kind: 'read', adapter: 'web', params: { url: 'string' }, notDestinations: ['url'] });   // sets the engine's own address check aside, so that the egress client is what is tested
+    const r = await b.call('page', { url: `http://shop.example:${p.port}/x` }); assert.equal(r.status, 'EXECUTED', r.explanation); assert.equal(p.hits(), 2);
     assert.equal((await b.call('page', { url: `http://other.example:${p.port}/x` })).executionState, 'FAILED'); assert.equal(p.hits(), 2);
   } finally { p.close(); }
 });

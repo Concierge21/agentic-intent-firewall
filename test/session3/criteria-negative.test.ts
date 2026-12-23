@@ -81,7 +81,7 @@ test('C3: org B\'s administrator, agent or session cannot act on or read org A',
   assert.notEqual(r.status, 'EXECUTED', 'another org\'s agent cannot use org A\'s session');
   for (const fn of [() => w.fw.queryAudit('adminB', 'orgA'), () => w.fw.listApprovals('adminB', 'orgA'), () => w.fw.suspendAgent('adminB', 'orgA', w.agentId, 'x'), () => w.fw.setKillSwitch('adminB', 'orgA', true)])
     assert.throws(fn, (e: any) => ['FORBIDDEN', 'NOT_FOUND'].includes(e.code));
-  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: agentB, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x' } }), (e: any) => !!e.code);
+  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: agentB, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }), (e: any) => !!e.code);
 });
 
 /* ---------------- criterion 5: delegation explicitly refused ---------------- */
@@ -99,7 +99,7 @@ test('C5: privilege changes: an analyst cannot grant tools, register agents, or 
   assert.throws(() => w.fw.registerAgent(w.A.analyst, 'orgA', { name: 'x', grants: { delete_user: {} } }), { code: 'FORBIDDEN' });
   assert.throws(() => w.fw.registerTool(w.A.approver, 'orgA', { ...TOOLS[4], kind: 'write' }), { code: 'FORBIDDEN' });
   const { apiKey, agentId } = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'reader', grants: { get_customer: {} } });
-  const s2 = w.fw.openSession({ orgId: 'orgA', agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'reads' } });
+  const s2 = w.fw.openSession({ orgId: 'orgA', agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'reads', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   const r = await w.fw.submit({ apiKey, sessionId: s2.id, tool: 'delete_user', args: { user_id: 1 }, requestId: 'rq-nogrant-1' });
   assert.notEqual(r.status, 'EXECUTED'); assert.match(codes(r), /NO_GRANT/); void s;
 });
@@ -113,15 +113,15 @@ test('C6: after a restore lockdown every agent key is invalid until an administr
   fw.registry.createOrg('o', 'O', {}); fw.registry.addUser('o', 'adm', 'ORG_ADMIN'); fw.registry.addUser('o', 'own', 'SECURITY_ENGINEER');
   fw.registerTool('adm', 'o', TOOLS[0]);
   const { agentId, apiKey } = fw.registerAgent('adm', 'o', { name: 'a', grants: { get_customer: {} } });
-  const s = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x' } });
+  const s = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   assert.equal((await fw.submit({ apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 1 }, requestId: 'rq-c6-before' })).status, 'EXECUTED');
   const l = postRestoreLockdown(b, Date.now()); assert.equal(l.agentKeysRevoked, 1);
   fw.setKillSwitch('adm', 'o', false);
-  const s2 = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x' } });
+  const s2 = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   const old = await fw.submit({ apiKey, sessionId: s2.id, tool: 'get_customer', args: { id: 2 }, requestId: 'rq-c6-old' });
   assert.notEqual(old.status, 'EXECUTED', 'the pre-restore key no longer works');
   const fresh = fw.rotateAgentKey('adm', 'o', agentId);
-  const s3 = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x' } });
+  const s3 = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   assert.equal((await fw.submit({ apiKey: fresh, sessionId: s3.id, tool: 'get_customer', args: { id: 3 }, requestId: 'rq-c6-new' })).status, 'EXECUTED');
   fw.close();
 });

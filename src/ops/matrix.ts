@@ -55,6 +55,8 @@ export const NEVER_A_TOOL: readonly string[] = Object.freeze([
 
 export function opsToolSpecs(): ToolSpec[] {
   return Object.entries(OPS_TOOLS).map(([name, t]) => ({ name, kind: t.kind, adapter: 'ops', params: t.params, reversible: t.reversible,
+    // these tools work inside AIF and send nothing: a link in a research register or an incident is data
+    notDestinations: Object.keys(t.params), ...(t.kind === 'read' ? { argumentsStayInside: true } : {}),
     outputTrust: t.untrusted ? 'UNTRUSTED_EXTERNAL' : 'TRUSTED_SYSTEM' }));
 }
 export const grantsOf = (r: OpsRole): string[] => Object.keys(OPS_TOOLS).filter((t) => OPS_TOOLS[t].grantedTo.includes(r));

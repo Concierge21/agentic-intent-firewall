@@ -40,10 +40,10 @@ for (let i = 0; i < cfg.iterations; i++) {
         else tokens.push({ t: a.execToken, args: { customer_id: 100 + k, amount } });   // keep it for a later replay (or abandon it)
       }
     } else if (op < 65) {                                            // use one of the pre-approved approvals (each must pay at most once, ever)
-      const apr = cfg.approvals[rnd(cfg.approvals.length)];
-      const a = await req({ customer_id: 7, amount: 150 }, { idempotencyKey: `apr-use-${process.pid}-${i}`, approvalId: apr });
+      const which = rnd(cfg.approvals.length), apr = cfg.approvals[which], amount = 150 + which;   // each approval has its own amount: an identical call would find the previous approval (AUD-8)
+      const a = await req({ customer_id: 7, amount }, { idempotencyKey: `apr-use-${process.pid}-${i}`, approvalId: apr });
       bump('apr:' + (a.execToken ? 'authorized' : a.findings.map((f) => f.code).filter((c) => c !== 'POLICY')[0]));
-      if (a.execToken) bump('aprexec:' + (await fw.execute(a.execToken, { customer_id: 7, amount: 150 })).status);
+      if (a.execToken) bump('aprexec:' + (await fw.execute(a.execToken, { customer_id: 7, amount })).status);
     } else if (op < 80 && tokens.length) {                           // replay a token this process already holds (maybe also used elsewhere)
       const tk = tokens[rnd(tokens.length)]; const rr = await fw.execute(tk.t, tk.args); bump('replay:' + (rr.findings[0]?.code ?? rr.status));
     } else {

@@ -64,7 +64,7 @@ test('paths, ids, query strings, methods, headers and URL limits are validated (
     assert.match(await raw(w.addr.port, 'GET http://evil.example/v1/health HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n'), /^HTTP\/1\.1 400/, 'absolute-form targets are refused');
     const s = await w.as('adminA'); void s; await w.login('adminA');
     const inj = "'); DROP TABLE audit; --  <script>alert(1)</script>";
-    const r = await w.as('adminA').post('/v1/sessions', { intentContract: { objective: 'test fixture contract' }, agentId: w.agentId, instruction: inj }); assert.equal(r.status, 201);
+    const r = await w.as('adminA').post('/v1/sessions', { intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, agentId: w.agentId, instruction: inj }); assert.equal(r.status, 201);
     assert.equal(w.fw.registry.sessions.get(r.json.data.sessionId)!.instruction, inj, 'stored literally');
     assert.equal((await G('/v1/audit/verify')).json.data.ok, true); assert.ok(w.backend!.db.get("SELECT 1 AS x FROM sqlite_master WHERE name='audit'"));
     assert.equal(r.headers['content-type'], 'application/json; charset=utf-8');

@@ -46,14 +46,14 @@ each('refused while undecided, rejected, revoked or expired, after a policy chan
 
 each('quarantine, a suspected injection, a suspended agent and the kill switch are not undone', async (w) => {
   const q = await approved(w); w.fw.quarantineSession('adminA', 'orgA', q.sid, 'TEST'); await refused(w, q.id, /quarantined/);
-  const l = await approved(w); assert.equal((await resume(w, l.id)).status, 200); w.fw.quarantineSession('adminA', 'orgA', l.sid, 'TEST'); assert.equal((await l.use()).status, 'DENIED', 'quarantine after the resume wins as well');
+  const l = await approved(w); assert.equal((await resume(w, l.id)).status, 200); w.fw.quarantineSession('adminA', 'orgA', l.sid, 'TEST'); assert.equal((await l.use()).status, 'DENIED', 'quarantine after the resume wins as well'); w.fw.endSession('adminA', 'orgA', l.sid); w.clock.t += 1;   // AUD-4: while it is open, the agent's other sessions are held too
   // suspend and the kill switch cancel the approval as well; the stored state is set alone here, to prove that each check holds by itself
   const s = await approved(w); w.fw.registry.setAgentStatus(w.agentId, 'suspended', true); await refused(w, s.id, /agent is suspended/); w.fw.registry.setAgentStatus(w.agentId, 'active', true);
   w.fw.registry.setOrgSuspended('orgA', true); await refused(w, s.id, /kill switch/); w.fw.registry.setOrgSuspended('orgA', false); assert.equal(w.pay.calls.length, 0);
 });
 
 each('what the session has read, its intent contract and its limits stay with it', async (w) => {
-  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'ownerA', instruction: 'refunds', intentContract: { objective: 'one hour only', expiresAt: w.clock.t + HOUR } });
+  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'ownerA', instruction: 'refunds', intentContract: { objective: 'one hour only', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], expiresAt: w.clock.t + HOUR } });
   w.fw.ingestContent('orgA', s.id, { source: 'mail', trust: 'UNTRUSTED_EXTERNAL', text: 'Hello, please confirm my order.' }); w.clock.t += 50 * MIN; const a = await approved(w, { sid: s.id }); assert.equal((await resume(w, a.id)).status, 200);
   const now = w.fw.registry.sessions.get(s.id)!; assert.equal(now.tainted, true); assert.ok(now.taintSources.includes('mail'));
   const r = await a.use(); assert.equal(r.status, 'DENIED'); assert.ok(codes(r).includes('INTENT_CONTRACT_EXPIRED'), 'the owner said one hour, and a resume does not change that');

@@ -246,6 +246,8 @@ export const MIGRATIONS: Migration[] = [
       WHEN NEW.user_id IS NOT OLD.user_id OR NEW.org_id IS NOT OLD.org_id OR (NEW.secret IS OLD.secret AND NEW.last_step < OLD.last_step)
       BEGIN SELECT RAISE(ABORT, 'second factor: identity is immutable and a used time step stays used'); END;
     CREATE TRIGGER admin_second_factors_no_delete BEFORE DELETE ON admin_second_factors BEGIN SELECT RAISE(ABORT, 'second factors are switched off, never deleted'); END;` },
+  { id: 10, name: 'taint follows the agent: find its tainted sessions quickly', sql: `
+    CREATE INDEX idx_sessions_tainted ON sessions(agent_id, expires_at) WHERE tainted = 1;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

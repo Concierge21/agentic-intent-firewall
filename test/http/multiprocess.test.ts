@@ -21,7 +21,7 @@ async function cluster(n: number, extra: Record<string, unknown> = {}) {
   const at = (i: number) => servers[i % servers.length].base;
   const R = (i: number, method: string, p: string, o: { token?: string; body?: unknown } = {}) => call(at(i), method, p, o);
   const login = async (i: number, userId: string, orgId = userId.endsWith('B') ? 'orgB' : 'orgA') => { const r = await R(i, 'POST', '/v1/auth/login', { body: { orgId, userId, password: PW[userId] } }); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json.data.token as string; };
-  const session = async (token: string, agentId = w.agentId) => (await R(0, 'POST', '/v1/sessions', { token, body: { agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract' } } })).json.data.sessionId as string;
+  const session = async (token: string, agentId = w.agentId) => (await R(0, 'POST', '/v1/sessions', { token, body: { agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId as string;
   const done = async () => { await stopAll(servers); await w.close(); };
   return { w, servers, ledgerFile, R, login, session, done };
 }

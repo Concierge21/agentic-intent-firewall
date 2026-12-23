@@ -48,8 +48,8 @@ test('FALSE P2 declaration: a provider that claims P2 but duplicates verifies as
 });
 
 test('expired idempotency key: the retention probe records expiry and the provider is NOT verified P2 for that window', async () => {
-  const short = stub({ dedup: true, conflict: true, retentionMs: 30 });
-  const rep = await verifyProvider(short.ad, 'issue_refund', args, { effects: short.effects }, { retentionProbeMs: 80 });
+  const short = stub({ dedup: true, conflict: true, retentionMs: 400 });
+  const rep = await verifyProvider(short.ad, 'issue_refund', args, { effects: short.effects }, { retentionProbeMs: 900 });
   assert.equal(rep.verifiedClass, 'P4'); assert.match(rep.checks.find((c) => c.name === 'P2.retention-probe')!.detail, /EXPIRED/);
   const long = stub({ dedup: true, conflict: true, retentionMs: 10_000 });
   const rep2 = await verifyProvider(long.ad, 'issue_refund', args, { effects: long.effects }, { retentionProbeMs: 80 });

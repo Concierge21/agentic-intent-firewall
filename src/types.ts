@@ -37,6 +37,13 @@ export interface ToolSpec {
   /** Completion C2 (criterion 8): redaction of the result before it reaches the agent. Default 'mask'. 'none' must be a
    *  deliberate registration choice (audited with the tool registration). */
   resultRedaction?: 'mask' | 'none';
+  /** AUD-3: only for reads. The arguments go to a system of your own and nowhere else (a customer database, not a web search). Unless this is said,
+   *  the arguments of a read are treated as data that leaves: no credentials, no organization terms, personal data as for outgoing actions. */
+  argumentsStayInside?: boolean;
+  /** AUD-5: fields that look like an address, but are only data (a link in a note). Nothing is sent there. */
+  notDestinations?: string[];
+  /** AUD-5: the one place this tool always sends to, when no argument names it. Must be on the organization's list like any other. */
+  fixedDestination?: string;
 }
 
 export interface OrgRecord {

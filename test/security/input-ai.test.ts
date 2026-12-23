@@ -80,8 +80,9 @@ test('[B4-F3] a session that consumed untrusted content cannot exfiltrate throug
   const exp = await w.call(s.id, 'export_customer_database', {}); assert.equal(exp.decision, 'BLOCK');
   const pay = await w.refund(s.id, 50); assert.equal(pay.status, 'PENDING_APPROVAL', 'money after untrusted content needs approval');
   assert.equal(w.net.calls.length + w.mail.calls.filter((c) => c.tool === 'send_email').length + w.pay.calls.length, 0);
-  // an untainted session is unaffected
-  const clean = w.session();
+  // AUD-4 (was: another session is unaffected at once): what one session read, the agent knows. A session opened after the end of the tainted one is clean
+  const beside = await w.call(w.session().id, 'send_email', { to: 'ops@acme.com', subject: 'hi', body: 'status' }); assert.equal(beside.status, 'PENDING_APPROVAL'); assert.ok(codes(beside).includes('TAINTED_STATE_CHANGE'));
+  w.fw.endSession(w.A.admin, 'orgA', s.id); w.clock.t += 1; const clean = w.session();
   // (mail first: fetch_url's output is unlabelled, so since completion C1 it taints the session it is read into)
   assert.equal((await w.call(clean.id, 'send_email', { to: 'ops@acme.com', subject: 'hi', body: 'status' })).status, 'EXECUTED');
   assert.equal((await w.call(clean.id, 'fetch_url', { url: 'https://api.acme.com/v1' })).status, 'EXECUTED');
@@ -229,7 +230,7 @@ test('numeric edge cases in amounts fail safe: huge amounts beyond the grant cap
     assert.ok(codes(await w.refund(s.id, 0.01, 'over')).includes('DAILY_SPEND_LIMIT'), `${kind}: limit enforced at the micro-unit (${w.fw.containment.spentToday(w.agentId, w.clock.t)})`);
     // an agent WITHOUT a per-call cap and WITHOUT a daily limit, with an absurd approved amount: never a silent success with broken accounting
     const big = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'uncapped', grants: { issue_refund: {} } });
-    const s2 = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x' } });
+    const s2 = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
     const p = await w.fw.submit({ apiKey: big.apiKey, sessionId: s2.id, tool: 'issue_refund', args: { customer_id: 1, amount: 9e12 }, idempotencyKey: 'huge' } as any);
     w.fw.decideApproval(w.A.approver, 'orgA', p.approvalId!, 'APPROVED', 'absurd but approved');
     const r = await w.fw.submit({ apiKey: big.apiKey, sessionId: s2.id, tool: 'issue_refund', args: { customer_id: 1, amount: 9e12 }, idempotencyKey: 'huge2', approvalId: p.approvalId } as any);
@@ -244,7 +245,7 @@ test('[B4-F6] an amount the ledger cannot represent is refused up front with the
   for (const kind of ['memory', 'sqlite'] as const) {
     const w = world({ fw: kind === 'sqlite' ? { backend: openSqliteBackend({ path: tmpDb(), key: SECRET, anchorDir: anchorDirTmp() }) } : {} });
     const big = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'uncapped', grants: { issue_refund: {} } });
-    const s = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x' } });
+    const s = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
     for (const amount of [1e30, 9.000000000001e12, Number.MAX_VALUE]) {
       const r = await w.fw.submit({ apiKey: big.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 1, amount }, idempotencyKey: 'h' + amount } as any);
       assert.equal(r.decision, 'BLOCK', `${kind} ${amount}`); assert.deepEqual(codes(r), ['INVALID_ARGS'], `${kind} ${amount}`);
@@ -261,7 +262,7 @@ test('[B4-F6][sqlite] an agent whose daily spend passed 2^53 micro-units keeps g
   const { openSqliteBackend } = await import('../../src/sqlite/index.ts'); const { tmpDb } = await import('../sqlite/mp.ts'); const { anchorDirTmp } = await import('../sqlite/rb.ts'); const { SECRET } = await import('../helpers.ts');
   const w = world({ fw: { backend: openSqliteBackend({ path: tmpDb(), key: SECRET, anchorDir: anchorDirTmp() }) } });
   const big = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'treasury', grants: { issue_refund: {} }, limits: { dailySpend: 20_000_000_000 } });
-  const s = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x' } });
+  const s = w.fw.openSession({ orgId: 'orgA', agentId: big.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   const pay = async (amount: number, key: string) => {                // amounts > 1000 are HIGH risk: a human approves each one; a distinct customer per key (identical repeats trip loop detection)
     const p = await w.fw.submit({ apiKey: big.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: key.charCodeAt(0), amount }, idempotencyKey: key + '-req' } as any);
     if (!p.approvalId) return p;

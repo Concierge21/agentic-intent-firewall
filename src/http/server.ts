@@ -106,6 +106,7 @@ const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapte
   required: { t: 'array', max: 100, items: id(RE.tool) }, amountField: id(RE.tool), destinationField: id(RE.tool), urlFields: { t: 'array', max: 20, items: id(RE.tool) },
   resourceField: id(RE.tool), outputTrust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] },
   requiresIdempotencyKey: { t: 'bool' }, reversible: { t: 'bool' }, countField: id(RE.tool),
+  argumentsStayInside: { t: 'bool' }, notDestinations: { t: 'array', max: 20, items: id(RE.tool) }, fixedDestination: S.text(253, 1),
 } };
 const agentReqSchema: Schema = { t: 'object', required: ['sessionId', 'tool', 'args'], props: {
   sessionId: id(RE.session), tool: id(RE.tool), args: { t: 'json-object' }, idempotencyKey: id(RE.idem), approvalId: id(RE.approval),
@@ -191,7 +192,8 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'POST', path: '/v1/agents/:agentId/rotate-key', access: A('agent:manage'), stepUp: true, params: { agentId: RE.agent }, body: ONLY_CONFIRM, handler: (c) => ok({ apiKey: fw.rotateAgentKey(me(c).userId, me(c).orgId, c.params.agentId), note: 'shown once; the previous key and its outstanding execution tokens no longer work' }) },
     { method: 'GET', path: '/v1/agents/:agentId/scorecard', access: A('audit:read'), params: { agentId: RE.agent }, handler: (c) => ok(fw.scorecard(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/sessions', access: A('session:open'), body: { t: 'object', required: ['agentId', 'instruction'], props: { agentId: id(RE.agent), instruction: S.text(4000, 1), scopeTools: { t: 'array', max: 100, items: id(RE.tool) }, intentContract: { t: 'json-object' } } },
-      handler: (c) => { const s = fw.openSessionAs(me(c).userId, me(c).orgId, c.body); return ok({ sessionId: s.id, agentId: s.agentId, userId: s.userId, scopeTools: s.scopeTools, expiresAt: s.expiresAt }, 201); } },
+      handler: (c) => { const s = fw.openSessionAs(me(c).userId, me(c).orgId, c.body); return ok({ sessionId: s.id, agentId: s.agentId, userId: s.userId, scopeTools: s.scopeTools, expiresAt: s.expiresAt, ...(fw.sessionCanAct(s.id) ? {} : { warning: 'READ_ONLY: no intent contract with allowedTools or allowedKinds, and no scopeTools. State-changing actions will be refused' }) }, 201); } },
+    { method: 'POST', path: '/v1/sessions/:sessionId/end', access: A('session:open'), params: { sessionId: RE.session }, handler: (c) => { fw.endSession(me(c).userId, me(c).orgId, c.params.sessionId); return ok({ ended: true }); } },
     { method: 'POST', path: '/v1/sessions/:sessionId/content', access: A('session:open'), params: { sessionId: RE.session },
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
       handler: (c) => ok(fw.ingestAs(me(c).userId, me(c).orgId, c.params.sessionId, c.body)) },

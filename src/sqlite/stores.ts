@@ -12,7 +12,7 @@ import type { CounterPort, DlpPolicyPort, IntentPort } from '../ports.ts';
 import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
-import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, SecondFactor, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
+import type { AgentTaint, AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, SecondFactor, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
 import { checkPasswordHash, checkTokenRecord, checkSecondFactor } from '../auth-store.ts';
 import { PERMISSIONS, buildOrg, mintAgent, normalizeTool, parseAgentKey } from '../registry.ts';
 import { AifError } from '../types.ts';
@@ -107,6 +107,11 @@ export class SqliteRegistry implements DirectoryPort {
     const n = this.db.run(`UPDATE sessions SET tainted=1, taint_sources=json_insert(taint_sources,'$[#]',?), injection_suspected=(injection_suspected OR ?) WHERE id=?`, source, injection, sessionId);
     if (n !== 1) throw new AifError('NOT_FOUND', 'session');
   }
+  agentTaint(s: SessionRecord): AgentTaint {
+    const l = this.db.all<Row>('SELECT id, tainted, injection_suspected i, json_array_length(taint_sources) n FROM sessions WHERE agent_id=? AND (id=? OR (tainted=1 AND expires_at>=?))', s.agentId, s.id, s.createdAt);
+    return { tainted: l.some((x) => x.tainted === 1), injectionSuspected: l.some((x) => x.i === 1), marks: l.reduce((n, x) => n + Number(x.n), 0), from: l.filter((x) => x.tainted === 1 && x.id !== s.id).map((x) => x.id) };
+  }
+  endSession(orgId: string, sessionId: string, now: number): void { if (this.db.run('UPDATE sessions SET expires_at=min(expires_at,?) WHERE id=? AND org_id=?', now, sessionId, orgId) !== 1) throw new AifError('NOT_FOUND', 'session'); }
   resumeSession(orgId: string, sessionId: string, mark: string, until: number): void {
     const n = this.db.run(`UPDATE sessions SET expires_at=max(expires_at,?), taint_sources=json_insert(taint_sources,'$[#]',?) WHERE id=? AND org_id=?`, until, mark, sessionId, orgId);
     if (n !== 1) throw new AifError('NOT_FOUND', 'session');

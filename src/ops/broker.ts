@@ -52,6 +52,9 @@ export class OpsBroker {
       const ids: Record<string, unknown> = {};
       for (const role of OPS_ROLES) { const { agentId } = this.fw.registerAgent(HUMANS.owner, OPS_ORG, { name: `aif-${role}`, grants: Object.fromEntries(grantsOf(role).map((t) => [t, {}])), environment: 'operations' }); ids[role] = { agentId, ...newIdentity() }; }
       fs.writeFileSync(idf, JSON.stringify(ids), { mode: 0o600, flag: 'wx' });
+    } else for (const t of opsToolSpecs()) {
+      // An older control plane holds older tool descriptions. The matrix in this program is the only source; no agent and no administrator can change it.
+      const old = r.tool(OPS_ORG, t.name); if (!old || JSON.stringify([old.kind, old.notDestinations, old.argumentsStayInside]) !== JSON.stringify([t.kind, t.notDestinations, t.argumentsStayInside])) { r.registerTool(OPS_ORG, t); this.journal.append(this.now(), 'broker', 'tool.updated', { tool: t.name }); }
     }
     const ids = JSON.parse(fs.readFileSync(idf, 'utf8'));
     for (const role of OPS_ROLES) { this.roles.set(ids[role].agentId, role); this.agents.set(role, ids[role].agentId); this.pub.set(role, ids[role].publicPem); }
@@ -65,7 +68,11 @@ export class OpsBroker {
     this.runs.set(s.id, {}); this.journal.append(this.now(), 'broker', 'run.started', { role, sessionId: s.id });
     return { role, agentId, apiKey, sessionId: s.id, privatePem: JSON.parse(fs.readFileSync(path.join(this.o.dir, 'identities.json'), 'utf8'))[role].privatePem };
   }
-  endRun(role: OpsRole): void { this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, this.agents.get(role)!); }     // the run's key stops working now, not at its expiry
+  /** The run's key stops working now, not at its expiry, and its sessions end: what one run has read does not follow the agent into the next. */
+  endRun(role: OpsRole): void {
+    const id = this.agents.get(role)!; this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, id);
+    for (const s of this.runs.keys()) if (this.fw.registry.sessions.get(s)?.agentId === id) { this.fw.endSession(HUMANS.owner, OPS_ORG, s); this.runs.delete(s); }
+  }
 
   private pendingSig = new Map<string, { sig: string; session: string }>();
   async call(m: { apiKey: string; sessionId: string; env: Envelope; sig: string; approvalId?: string }): Promise<Outcome> {

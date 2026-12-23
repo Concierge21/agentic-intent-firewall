@@ -58,7 +58,7 @@ test('baseline: blocked attempts never become "normal"', async () => {
   for (let i = 0; i < 25; i++) await w.call(s.id, 'get_customer', { id: i });
   await w.call(s.id, 'export_customer_database', {});                                                   // pending approval, not authorized
   await w.call(s.id, 'export_customer_database', {});
-  const an = w.fw.audit.query('orgA', { type: 'anomaly.detected' }).filter((e) => e.data.tool === 'export_customer_database');
+  const an = w.fw.audit.query('orgA', { type: 'anomaly.detected' }).filter((e) => e.data.tool === 'export_customer_database' && e.data.code === 'NEW_TOOL');
   assert.equal(an.length, 2);                                                                           // still "new" the second time
 });
 

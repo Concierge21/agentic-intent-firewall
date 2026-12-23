@@ -29,7 +29,7 @@ if (cmd === 'init') {
     { name: 'delete_user', kind: 'destructive', adapter: 'ops', params: { user_id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' },
-    { name: 'export_customer_database', kind: 'export', adapter: 'ops', params: { destination: 'string' }, sensitivity: 'restricted', outputTrust: 'TRUSTED_SYSTEM' },
+    { name: 'export_customer_database', kind: 'export', adapter: 'ops', params: { destination: 'string' }, destinationField: 'destination', sensitivity: 'restricted', outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'sync_inventory', kind: 'write', adapter: 'inv', params: { sku: 'string' }, outputTrust: 'TRUSTED_SYSTEM' },
   ] as const;
   for (const t of T) fw.registerTool('admin', 'acme', t as any);
@@ -37,7 +37,7 @@ if (cmd === 'init') {
   const grants = Object.fromEntries(T.map((t) => [t.name, t.name === 'issue_refund' ? { maxAmount: 500 } : {}]));
   const { agentId, apiKey } = fw.registerAgent('admin', 'acme', { name: 'sandboxed-llm-agent', grants });
   const s = fw.openSession({ orgId: 'acme', agentId, userId: 'owner', instruction: 'Customer support for Acme (synthetic data)',
-    intentContract: { objective: 'Customer support: look up customers, read customer email, update tickets, refunds up to 500 with approval' } });
+    intentContract: { objective: 'Customer support: look up customers, read customer email, update tickets, refunds up to 500 with approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   secret('agent.key', apiKey); secret('session.id', s.id);
   fw.close(); console.log(JSON.stringify({ provisioned: dir, agentId, sessionId: s.id }));
 } else if (cmd === 'approve-pending') {

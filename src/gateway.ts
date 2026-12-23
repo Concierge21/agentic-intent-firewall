@@ -9,10 +9,11 @@ import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
 import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, validateDlpPolicy } from './dlp.ts';
 import type { DlpPolicy } from './dlp.ts';
-import { checkAction, validateContract } from './intent.ts';
+import { hasActionLimit, checkAction, validateContract } from './intent.ts';
 import type { IntentContract, StoredContract } from './intent.ts';
 import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
 import type { ProviderClass } from './eij.ts';
+import { leaves, undeclaredAtRegistration, undeclaredInCall } from './tool-destinations.ts';
 import type { ToolKind } from './types.ts';
 
 /** Session 2 (P-22): name-based minimum classification. Conservative: it can only RAISE the floor. */
@@ -37,6 +38,10 @@ function loosens(prev: ToolSpec, next: ToolSpec): string[] {
   if (next.resultRedaction === 'none' && prev.resultRedaction !== 'none') out.push('result redaction off');
   if (prev.amountField && next.amountField !== prev.amountField) out.push('amount field changed');
   if (prev.destinationField && next.destinationField !== prev.destinationField) out.push('destination field changed');
+  if (prev.fixedDestination && next.fixedDestination !== prev.fixedDestination) out.push('fixed destination changed');
+  if ((prev.urlFields ?? []).some((f) => !next.urlFields?.includes(f))) out.push('address field dropped');
+  if (next.argumentsStayInside && !prev.argumentsStayInside) out.push('arguments declared internal');
+  if ((next.notDestinations ?? []).some((f) => !prev.notDestinations?.includes(f))) out.push('address field declared as data');
   return out;
 }
 import { detectInjection } from './injection.ts';
@@ -588,6 +593,8 @@ export class Firewall {
     const floor = minimumKindFor(String(spec?.name ?? ''));
     if (floor && KIND_RANK[spec.kind] !== undefined && KIND_RANK[spec.kind] < KIND_RANK[floor])
       throw new AifError('INVALID', `CLASSIFICATION_TOO_LOW: '${spec.name}' looks like a ${floor} operation; register it as '${floor}' or a higher-impact kind`);
+    const open = spec && spec.params && typeof spec.params === 'object' ? undeclaredAtRegistration(spec) : [];
+    if (open.length) throw new AifError('INVALID', `DESTINATION_UNDECLARED: '${spec.name}': ${open.join('; ')}. Name the field in destinationField or urlFields, set fixedDestination, or list it in notDestinations when it is only data`);
     const prev = this.registry.tool(orgId, spec?.name);
     const loosening = prev ? loosens(prev, spec) : [];
     if (loosening.length) {
@@ -665,6 +672,11 @@ export class Firewall {
     const s = this.registry.sessions.get(sessionId);
     if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
     this.backend.tx(() => { this.registry.taintSession(sessionId, 'quarantine:' + String(reason).slice(0, 80), true); this.adminAudit(orgId, 'admin.session.quarantined', { by: userId, sessionId, agentId: s.agentId, reason: String(reason).slice(0, 200) }); });
+  }
+  sessionCanAct(sessionId: string): boolean { const s = this.registry.sessions.get(sessionId), c = this.backend.intents.getContract(sessionId)?.contract; return !!s && !!c && (hasActionLimit(c) || !!s.scopeTools); }
+  /** AUD-4: ends a session at once, so that a session opened afterwards starts clean. Sessions that were open together stay as they are. */
+  endSession(userId: string, orgId: string, sessionId: string): void {
+    this.guard(userId, orgId, 'session:open'); this.backend.tx(() => { this.registry.endSession(orgId, sessionId, this.now()); this.adminAudit(orgId, 'session.ended', { by: userId, sessionId }); });
   }
   reinstateAgent(userId: string, orgId: string, agentId: string): void {
     this.guard(userId, orgId, 'agent:manage');
@@ -1136,7 +1148,7 @@ export class Firewall {
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
     // snapshot what the decision is based on; claim() re-verifies it atomically at commit
-    const epoch0 = agent.epoch, taint0 = session ? session.taintSources.length : 0, inj0 = !!session?.injectionSuspected;
+    const epoch0 = agent.epoch, agentTaint = p.simulation && session ? { tainted: session.tainted, injectionSuspected: session.injectionSuspected, marks: session.taintSources.length, from: [] } : session && session.agentId === agent.id ? this.registry.agentTaint(session) : { tainted: false, injectionSuspected: false, marks: 0, from: [] }, taint0 = agentTaint.marks, inj0 = agentTaint.injectionSuspected;
     const org = this.registry.orgs.get(agent.orgId)!;
     const findings: Finding[] = []; const reasons: string[] = [];
     let decision = 'ALLOW' as Decision;
@@ -1177,9 +1189,9 @@ export class Firewall {
     }
     const dest = spec.destinationField ? String(p.args[spec.destinationField] ?? '') : '';
     const trusted = (dom: string) => domainListed(dom, org.trustedDomains);
-    const domains = spec.destinationField ? destinationDomains(dest) : [];
+    const domains = [...(spec.destinationField ? destinationDomains(dest) : []), ...(spec.fixedDestination ? [spec.fixedDestination.toLowerCase()] : [])];
     // B4-F2: external if ANY recipient is outside the trusted domains (previously only the text after the LAST '@' was looked at)
-    const destinationExternal = !!spec.destinationField && domains.some((dom) => !trusted(dom));
+    const destinationExternal = (!!spec.destinationField || !!spec.fixedDestination) && domains.some((dom) => !trusted(dom));
     const destDomain = domains.find((dom) => !trusted(dom)) ?? domains[0] ?? '';
     let scanTarget: Record<string, unknown> = p.args;
     if (spec.destinationField) { const { [spec.destinationField]: _omit, ...rest } = p.args; scanTarget = rest; }
@@ -1191,8 +1203,14 @@ export class Firewall {
       tighten(dp.piiInWrites === 'block' ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_PII_WRITE', `Payload of a state-changing action contains personal data (${Object.keys(dlp.counts).filter((t) => !['PRIVATE_KEY', 'API_SECRET', 'JWT', 'PASSWORD_ASSIGNMENT'].includes(t)).join(', ')}); organization policy: ${dp.piiInWrites}`, 'medium');
     if (dlp.hasPii && outbound && dp.piiOutbound === 'block') tighten('BLOCK', 'DLP_PII_OUTBOUND', 'Outbound payload contains personal data; organization policy blocks it', 'high');
     const orgTerms = countTerms(scanTarget, dp.terms);
+    // AUD-3: what a read asks for leaves too, when the tool belongs to somebody else. Only the owner can say that it does not.
+    const readLeaves = spec.kind === 'read' && leaves(spec), say = "the arguments of this read tool leave AIF's reach (declare argumentsStayInside if it is a system of your own)";
+    if (spec.kind === 'read' && dlp.hasSecrets) tighten('BLOCK', 'DLP_SECRETS', 'The arguments of a read contain credentials or secrets', 'high');
+    if (readLeaves && dlp.encoded) tighten('BLOCK', 'DLP_ENCODED', `The arguments hide sensitive data behind encoding or obfuscation (${dlp.encodedTypes.join(', ')}); ${say}`, 'high');
+    if (readLeaves && dlp.hasPii) tighten(dp.piiOutbound === 'block' ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_PII_OUTBOUND', `The arguments contain personal data; ${say}`, 'medium');
+    if (readLeaves && orgTerms) tighten('BLOCK', 'DLP_ORG_TERM', `The arguments contain ${orgTerms} organization-classified term(s); ${say}`, 'high');
     if (orgTerms && spec.kind !== 'read') tighten(outbound ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_ORG_TERM', `Payload contains ${orgTerms} organization-classified term(s)`, 'high');
-    const tainted = session.tainted, injectionSuspected = session.injectionSuspected;
+    const tainted = agentTaint.tainted, injectionSuspected = agentTaint.injectionSuspected, elsewhere = agentTaint.from.length && !(injectionSuspected ? session.injectionSuspected : session.tainted) ? ` (in the agent's session ${agentTaint.from.slice(0, 3).join(', ')}; what one session reads, the agent knows. End that session and open a new one)` : '';
 
     if (amount !== undefined && grant.maxAmount !== undefined && amount > grant.maxAmount)
       tighten('BLOCK', 'AMOUNT_CAP', `Amount ${amount} exceeds this agent's hard cap of ${grant.maxAmount} for '${p.tool}'`, 'high');
@@ -1219,14 +1237,17 @@ export class Firewall {
     if (dlp.hasSecrets && spec.kind !== 'read') tighten('BLOCK', 'DLP_SECRETS', outbound ? 'Outbound payload contains credentials or secrets' : 'Payload of a state-changing action contains credentials or secrets', 'high');
     // Completion C1 (criteria 1 and 7, findings P-3, P-16): sensitive data hidden by encoding or obfuscation is itself a signal.
     if (dlp.encoded && spec.kind !== 'read') tighten(outbound ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_ENCODED', `Payload hides sensitive data behind encoding or obfuscation (${dlp.encodedTypes.join(', ')})`, 'high');
-    if (injectionSuspected && spec.kind !== 'read') tighten('BLOCK', 'INJECTION_SUSPECTED', 'This session consumed content that looks like a prompt injection; state-changing and outbound actions are refused', 'high');
+    if (injectionSuspected && spec.kind !== 'read') tighten('BLOCK', 'INJECTION_SUSPECTED', 'This session consumed content that looks like a prompt injection; state-changing and outbound actions are refused' + elsewhere, 'high');
     // Completion C1 (criterion 1, finding P-1): untrusted content may not drive ANY state change without a human.
-    else if (tainted && spec.kind !== 'read') tighten('REQUIRE_APPROVAL', 'TAINTED_STATE_CHANGE', 'This session consumed untrusted external content; a state-changing action needs human approval', 'medium');
+    else if (tainted && spec.kind !== 'read') tighten('REQUIRE_APPROVAL', 'TAINTED_STATE_CHANGE', 'This session consumed untrusted external content; a state-changing action needs human approval' + elsewhere, 'medium');
     // Completion C7 (criterion 9, finding P-19): deny by default. An outbound action may only reach destinations the
     // organization lists (trustedDomains); URL hosts of outbound actions are held to the same list.
-    if (outbound) {
+    // AUD-5: an address nobody declared is refused, and a declared one is held to the list whatever the kind of the tool.
+    const hidden = undeclaredInCall(spec, p.args);
+    if (hidden.length) tighten('BLOCK', 'DESTINATION_UNDECLARED', hidden[0] === '' ? `'${p.tool}' sends something out, but its registration does not say where` : `${hidden.map((f) => `'${f}'`).join(', ')} holds an address, but the registration of '${p.tool}' does not declare it`, 'medium');
+    {
       const urlHosts = (spec.urlFields ?? []).filter((f) => p.args[f] !== undefined).map((f) => domainOf(String(p.args[f])));
-      const offList = [...(spec.destinationField ? domains : []), ...urlHosts].filter((d) => !trusted(d));
+      const offList = [...(outbound || spec.fixedDestination ? domains : []), ...urlHosts].filter((d) => !trusted(d));
       if (offList.length) tighten('BLOCK', 'DESTINATION_NOT_ALLOWED', `Destination ${offList.map((d) => `'${(d || '(unparseable)').slice(0, 80)}'`).join(', ')} is not on the organization's allowlist (deny by default)`, 'high');
     }
     // Completion C3 (criterion 2): compare the action with the owner's intent contract and the session's cumulative usage.
@@ -1236,6 +1257,8 @@ export class Firewall {
       if (stored?.contract.expiresAt !== undefined && now >= stored.contract.expiresAt) tighten('BLOCK', 'INTENT_CONTRACT_EXPIRED', 'The session intent contract has expired', 'medium');
       if (stableRequestId(agent.id, p.requestId, p.idempotencyKey) === undefined && this.o.requireRequestId) tighten('BLOCK', 'REQUEST_ID_REQUIRED', 'A state-changing action needs a stable requestId (retries must reuse it)', 'medium');
     }
+    // AUD-6: words limit nothing. A contract authorizes state changes only when it says which tools or kinds, or the session does.
+    if (stored && spec.kind !== 'read' && !hasActionLimit(stored.contract) && !session.scopeTools) tighten('BLOCK', 'INTENT_CONTRACT_UNLIMITED', 'The intent contract describes its limit only in words. Name allowedTools or allowedKinds; until then this session can only read', 'medium');
     if (stored) {
       const ck = checkAction(stored.contract, this.backend.intents.usage(session.id), { tool: p.tool, kind: spec.kind, resource, destinationDomains: domains, amount });
       for (const d of ck.deviations) tighten(ck.effect, d.code, d.detail, ck.effect === 'BLOCK' ? 'high' : 'medium');
@@ -1281,8 +1304,11 @@ export class Firewall {
     const resumed = session.taintSources.filter((x) => x.startsWith(RESUMED));
     if (resumed.length) tighten('REQUIRE_APPROVAL', 'SESSION_RESUMED', 'The session had ended and was reopened only for an approved operation', 'low');
     let approval: Approval | undefined;
-    if (decision === 'REQUIRE_APPROVAL' && p.approvalId) {
-      const v = this.approvals.validate(agent.orgId, p.approvalId, { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion }, now);
+    // AUD-8: an ordinary agent does not know AIF's approval id. The identical call (same agent, session, tool, arguments, policy) finds its own approval; each is used once.
+    const same = { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion };
+    const approvalId = p.approvalId ?? (decision === 'REQUIRE_APPROVAL' && !p.simulation ? this.approvals.list(agent.orgId, 'APPROVED').find((a) => a.agentId === agent.id && a.sessionId === session.id && a.dedupeKey === hashOf(same) && a.expiresAt > now)?.id : undefined);
+    if (decision === 'REQUIRE_APPROVAL' && approvalId) {
+      const v = this.approvals.validate(agent.orgId, approvalId, { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion }, now);
       if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
@@ -1341,7 +1367,8 @@ export class Firewall {
     if (!fresh || fresh.status !== 'active' || fresh.epoch !== insp.agentEpoch || !org || org.suspended)
       return fail('AGENT_CHANGED', 'Agent or organization state changed while the request was being evaluated; denied', 'high');
     const s = this.registry.sessions.get(session.id);
-    if (!s || s.taintSources.length !== insp.taintCount || s.injectionSuspected !== insp.injection)
+    const t = s ? this.registry.agentTaint(s) : undefined;                               // AUD-4: also what its other sessions read meanwhile
+    if (!s || !t || t.marks !== insp.taintCount || t.injectionSuspected !== insp.injection)
       return fail('SESSION_STATE_CHANGED', 'Session provenance changed while the request was being evaluated; resubmit to be re-evaluated');
     if (spec.kind !== 'read') {
       const b = this.executions.blocking(orgId, agent.id, spec.name, insp.argsHash);

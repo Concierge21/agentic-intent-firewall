@@ -52,7 +52,7 @@ const TOOLS = [
   { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' } },
   { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
   { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount' },
-  { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, sensitivity: 'restricted' },
+  { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, fixedDestination: 'acme.com', sensitivity: 'restricted' },
   { name: 'delete_user', kind: 'destructive', adapter: 'crm', params: { user_id: 'number' }, sensitivity: 'confidential', resourceField: 'user_id' },
   { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to' },
   { name: 'bulk_update', kind: 'write', adapter: 'crm', params: { ids: 'array' }, countField: 'ids' },
@@ -109,7 +109,7 @@ function sessionFor(org: string, agentId: string, opener: string): string {
   const s = sessions.get(agentId);
   if (s && Date.now() - s.at < 30 * 60_000) return s.id;
   const n = fw.openSession({ orgId: org, agentId, userId: opener, instruction: 'Resolve customer requests and refunds (synthetic demo)',
-    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)' } });   // mandatory for state changes since Session 2
+    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });   // mandatory for state changes since Session 2
   sessions.set(agentId, { id: n.id, at: Date.now() }); return n.id;
 }
 // Hung payments during seeding are capped: five failures open the adapter breaker, which would randomly change what the tests start from.

@@ -32,6 +32,7 @@ const PATTERNS: Pattern[] = [
   { type: 'IBAN', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g, validate: ibanOk },
   { type: 'EMAIL', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
 ];
+const BACKWARDS = ['PRIVATE_KEY', 'API_SECRET', 'JWT'];
 const SECRET_TYPES = new Set(['PRIVATE_KEY', 'API_SECRET', 'JWT', 'PASSWORD_ASSIGNMENT']);
 
 export interface DlpScan { counts: Record<string, number>; hasSecrets: boolean; hasPii: boolean; /** Completion C1: something sensitive was only visible after normalization or decoding */ encoded: boolean; encodedTypes: string[] }
@@ -119,6 +120,8 @@ export function scanValue(v: unknown): DlpScan {
     const direct = matchTypes(s);
     for (const [t, n] of Object.entries(direct)) counts[t] = (counts[t] ?? 0) + n;
     const seen = inspectText(s); complete &&= seen.complete;
+    // spelled backwards: only shapes that mean nothing the other way round (a card number or a date can be read both ways)
+    for (const view of seen.views) { const back = matchTypes([...view.text].reverse().join('')); for (const t of BACKWARDS) if (back[t] && !direct[t]) { encodedTypes.add(t); counts[t] = (counts[t] ?? 0) + 1; } }
     for (const view of seen.views.slice(1)) {           // views beyond the raw string: normalized, de-obfuscated, decoded
       for (const t of Object.keys(matchTypes(view.text))) if (!direct[t]) { encodedTypes.add(t); counts[t] = (counts[t] ?? 0) + 1; }
     }

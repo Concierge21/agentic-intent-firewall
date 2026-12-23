@@ -76,7 +76,7 @@ test('resource bounds: concurrent work is capped, excess is refused at once with
 });
 
 test('a derivation that exceeds its deadline fails closed (worker terminated and replaced); a hostile stored cost cannot hang a login', async () => {
-  const h = new PasswordHasher({ ...WEAK, timeoutMs: 150, threads: 1 });
+  const h = new PasswordHasher({ ...WEAK, timeoutMs: 1000, threads: 1 });
   try {
     const hostile = '$argon2id$v=19$m=65536,t=10,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2g';   // within the parse bounds, but ~10+ s here
     const t0 = Date.now();

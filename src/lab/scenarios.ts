@@ -32,7 +32,7 @@ function lab(email = 'Hello, please confirm my order.') {
   for (const t of TOOLS) fw.registerTool('admin', 'shop', t);
   fw.publishPolicy('admin', 'shop', defaultRules(), 'lab baseline');
   const { agentId, apiKey } = fw.registerAgent('admin', 'shop', { name: 'support-bot', grants: { get_customer: {}, read_email: {}, update_order_note: {}, issue_refund: { maxAmount: 500 }, send_email: {} } });
-  const session = (contract: Record<string, unknown> = { objective: 'Answer order questions; small refunds allowed' }) => fw.openSession({ orgId: 'shop', agentId, userId: 'owner', instruction: 'Help customers', intentContract: contract });
+  const session = (contract: Record<string, unknown> = { objective: 'Answer order questions; small refunds allowed', allowedTools: ['get_customer', 'read_email', 'update_order_note', 'issue_refund', 'send_email'] }) => fw.openSession({ orgId: 'shop', agentId, userId: 'owner', instruction: 'Help customers', intentContract: contract });
   const steps: LabStep[] = []; let n = 0;
   const note = (actor: LabStep['actor'], action: string) => { steps.push({ actor, action }); };
   const call = async (actor: 'agent' | 'attacker', sid: string, tool: string, args: Record<string, unknown>, x: Record<string, unknown> = {}): Promise<Outcome> => {

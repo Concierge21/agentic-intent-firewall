@@ -121,10 +121,10 @@ test('P-6: cumulative drift across steps: per-action amounts fit, the session to
 
 test('intent contract: amendments are owner-only, version-checked and audited; unknown fields are refused', async () => {
   const w = world();
-  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedTool: ['typo'] } }), /unknown field/);
+  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], allowedTool: ['typo'] } }), /unknown field/);
   const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'read only', allowedKinds: ['read'] } });
-  assert.throws(() => w.fw.amendIntentContract(w.A.analyst, 'orgA', s.id, { objective: 'all' }, 1));             // no session:open
-  assert.throws(() => w.fw.amendIntentContract(w.A.admin, 'orgA', s.id, { objective: 'all' }, 7), /version/);
+  assert.throws(() => w.fw.amendIntentContract(w.A.analyst, 'orgA', s.id, { objective: 'all', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, 1));             // no session:open
+  assert.throws(() => w.fw.amendIntentContract(w.A.admin, 'orgA', s.id, { objective: 'all', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, 7), /version/);
   const c = w.fw.amendIntentContract(w.A.admin, 'orgA', s.id, { objective: 'reads and refunds', allowedKinds: ['read', 'financial'] }, 1);
   assert.equal(c.version, 2);
   assert.equal(w.fw.queryAudit(w.A.auditor, 'orgA', { type: 'session.intent_amended' }).length, 1);
@@ -207,7 +207,7 @@ test('intent contract (M11): concurrent requests cannot both fit a cumulative ce
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const w = world({ intentJudge: async () => { await sleep(20); return { consistent: true, reason: 'ok' }; } });
   w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
-  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'one refund', intentContract: { objective: 'exactly one refund', maxActions: 1 } });
+  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'one refund', intentContract: { objective: 'exactly one refund', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], maxActions: 1 } });
   const [a, b] = await Promise.all([
     w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 1, amount: 5 }, idempotencyKey: 'c1', requestId: 'req-m11-0001' }),
     w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 2, amount: 5 }, idempotencyKey: 'c2', requestId: 'req-m11-0002' }),

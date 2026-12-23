@@ -71,6 +71,9 @@ export function validateContract(raw: unknown): IntentContract {
   return c;
 }
 
+/** Does the contract say, in a form that is checked, which actions are allowed? */
+export const hasActionLimit = (c: IntentContract): boolean => !!(c.allowedTools || c.allowedKinds);
+
 const resOk = (pat: string[], v: string) => pat.some((p) => (p.endsWith('*') ? v.startsWith(p.slice(0, -1)) : v === p));
 const domOk = (pat: string[], d: string) => domainListed(d, pat);
 
