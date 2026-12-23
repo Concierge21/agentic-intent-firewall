@@ -13,7 +13,7 @@ def run(m):
         for x in ('src', 'test', 'dashboard', 'sandbox', 'docs', 'completion', 'lab', 'research'): shutil.copytree(os.path.join(ROOT, x), os.path.join(d, x))
         for x in os.listdir(ROOT):
             if os.path.isfile(os.path.join(ROOT, x)): shutil.copy2(os.path.join(ROOT, x), d)
-        os.symlink(os.path.join(ROOT, 'node_modules'), os.path.join(d, 'node_modules')); os.mkdir(os.path.join(d, 'anchors'), 0o700)
+        os.symlink(os.path.realpath(os.path.join(ROOT, 'node_modules')), os.path.join(d, 'node_modules')); os.mkdir(os.path.join(d, 'anchors'), 0o700)
         if m['id'] != 'CONTROL':
             for x in m.get('edits') or [m]:      # several edits: for a rule that is checked in more than one place
                 p = os.path.join(d, x['file']); s = open(p).read()
