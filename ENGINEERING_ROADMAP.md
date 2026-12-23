@@ -27,7 +27,7 @@ Item 3 is now A1; the agent half of item 5 is A8.
 |---|---|---|---|
 | 2 | Passkeys as second factor | 11 | A fake sign-in page gets nothing it can use |
 | 3 | Done with A1: adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
-| 4 | Patterns per organization; split values in number fields and more than 4 parts | 7, 8 | Measured on the existing corpus, false alarms not worse |
+| 4 | **Done 2026-12-23** in part: patterns per organization, credentials in more than 4 pieces (`docs/platform/TOOLS.md`). Open: values cut into number fields (30 to 100% false alarms in the corpus), and pieces spread over several calls (case D6) | 7, 8 | Measured on the existing corpus, false alarms not worse |
 | 5 | Done with A8: encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
 | 6 | Faster engine: tail caused by single slow disk syncs, median by one busy thread | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
 | 7 | Leases required by default, after existing clients had time to change | 6 | Old clients get a clear message |

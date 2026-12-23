@@ -9,7 +9,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import zlib from 'node:zlib';
 import type { Duplex } from 'node:stream';
-import { linkLocal } from '../dlp.ts';
+import { linkLocal, termsOf } from '../dlp.ts';
 import { publicAddress, validateDestination } from '../egress.ts';
 import type { Resolver } from '../egress.ts';
 import { AifError } from '../types.ts';
@@ -21,7 +21,7 @@ export interface Leaving { host: string; method: string; path: string; bytes: nu
 export interface FilterOptions {
   hosts: HostRule[]; upstream?: string; resolver?: Resolver;
   /** Asked before every request; returns the organization's terms. It throws when the agent may not act any more. */
-  permit: () => Promise<{ terms: string[] }>;
+  permit: () => Promise<{ terms: string[]; patterns?: string[] }>;
   /** Told about every request, sent or refused. A request is sent only after this has been written down. */
   record: (l: Leaving) => Promise<void>; max?: number;
 }
@@ -49,7 +49,7 @@ export function createFilter(o: FilterOptions): { server: http.Server; ca: strin
   const inner = http.createServer({ maxHeaderSize: 32 * 1024 }, (q, r) => void (async () => {
     const h = where.get(q.socket)!; const raw = q.url ?? ''; const l: Leaving = { host: h.host, method: q.method ?? '', path: raw.split('?')[0].slice(0, 120), bytes: 0, redacted: {} }; let told = false;
     try {
-      const { terms } = await o.permit();
+      const terms = termsOf(await o.permit());
       const said = String(q.headers.host ?? '').toLowerCase(); if (said !== h.host && said !== `${h.host}:${h.port}`) deny('OTHER_HOST', 'the request names another host than the connection');
       const [p, query] = [raw.split('?')[0], raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '']; if (!/^\/[A-Za-z0-9._~:/-]*$/.test(p) || p.includes('//') || !ruleAllows(h.requests, l.method, p)) deny('NOT_LISTED', `'${l.method} ${l.path}' is not one of the listed requests`);
       const now = Date.now(), times = (pace.get(h) ?? []).filter((t) => t > now - 60_000); if (times.length >= h.maxRequestsPerMinute) deny('TOO_MANY', `more than ${h.maxRequestsPerMinute} requests in a minute`); times.push(now); pace.set(h, times);

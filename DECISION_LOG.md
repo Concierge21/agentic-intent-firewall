@@ -54,3 +54,5 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1248 | 2026-12-23 | The internal agents do not start where they cannot be cut off from the network | Same reason as DEC-1236 | Done |
 | DEC-1249 | 2026-12-23 | Defense's "security review" stays a check for open incidents, and says that it did not read the change | A rule program cannot judge a change. Claiming it would be false | Done |
 | DEC-1250 | 2026-12-23 | Two tests got more time: password deadline 150 ms to 1 s, provider memory 30 to 400 ms | They failed under load, in the safe direction. Their assertions are unchanged | Done |
+| DEC-1251 | 2026-12-23 | Organizations describe their numbers as shapes (`KD-######`), not as regular expressions | A regular expression can be written so that it stops AIF | Done |
+| DEC-1252 | 2026-12-23 | The audit hides the organization's own words and keeps the hash of the arguments | A record that spreads secrets is a leak of its own | Done |

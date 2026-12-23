@@ -59,7 +59,7 @@ function matchTypes(s: string): Record<string, number> {
  * normalized; a sensitive type that appears in a joined view but in none of its fragments is a split finding, and every
  * fragment of the run is marked for redaction. Bounded: at most SPLIT_MAX_LEAVES leaves are analysed; beyond that the
  * payload is reported as SPLIT_SCAN_INCOMPLETE (treated as sensitive: fail closed rather than pass unseen).
- * NOT detected (documented): fragments reordered or interleaved with other leaves, more than SPLIT_WINDOW fragments, other
+ * NOT detected (documented): fragments reordered or interleaved with other leaves, more than SPLIT_WINDOW fragments (except credentials with a known prefix), other
  * separators, fragments longer than SPLIT_MAX_FRAGMENT, values reassembled by arithmetic or by the recipient's own logic. */
 export const SPLIT_WINDOW = 4, SPLIT_MAX_FRAGMENT = 48, SPLIT_MAX_LEAVES = 5000;
 const SPLIT_SEPARATORS = ['', ' ', '-', '.'];
@@ -85,6 +85,7 @@ function splitTypes(s: string): Record<string, number> {
   }
   return c;
 }
+const CHAINED = /(?:[spr]k_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,})/g;
 export interface SplitScan { types: Record<string, number>; leafIdx: Map<number, string>; incomplete: boolean }
 export function splitScan(v: unknown): SplitScan {
   const { leaves, total } = leavesOf(v); const types: Record<string, number> = {}; const leafIdx = new Map<number, string>();
@@ -108,6 +109,11 @@ export function splitScan(v: unknown): SplitScan {
       }
     }
   }
+  // More than SPLIT_WINDOW pieces: credentials only. Their prefix is so particular that a chain of five or more pieces is no accident.
+  let line = ''; const from: number[] = []; const chain = () => {
+    for (const m of line.matchAll(CHAINED)) { const hit = new Set<number>(); for (let i = m.index; i < m.index + m[0].length; i++) hit.add(from[i]); if (hit.size > SPLIT_WINDOW && ![...hit].some((i) => leafIdx.has(i))) { types.SPLIT_API_SECRET = (types.SPLIT_API_SECRET ?? 0) + 1; for (const i of hit) leafIdx.set(i, 'SPLIT_API_SECRET'); } }
+    line = ''; from.length = 0; };
+  for (const l of leaves) { if (l.text.length > SPLIT_MAX_FRAGMENT) { chain(); continue; } const t = normalizeText(l.text).trim(); line += t; for (let i = 0; i < t.length; i++) from.push(l.idx); } chain();
   const incomplete = total > SPLIT_MAX_LEAVES;
   if (incomplete) types.SPLIT_SCAN_INCOMPLETE = 1;
   return { types, leafIdx, incomplete };
@@ -262,34 +268,44 @@ export interface DlpPolicy {
   piiOutbound: 'approve' | 'block';
   /** Organization-specific sensitive terms (project names, customer codes): treated as sensitive in payloads and redacted in results. */
   terms: string[];
+  /** The shape of your own numbers: # is a digit, @ a letter, everything else stands for itself. 'KD-######' finds KD-104711. Treated like terms. */
+  patterns?: string[];
 }
+/** A search word, or the shape of one. A shape has a fixed length, so matching it cannot become slow. */
+export type Term = string | RegExp;
+const shape = (p: string): RegExp => new RegExp(`(?<![A-Za-z0-9])${[...p].map((c) => (c === '#' ? '[0-9]' : c === '@' ? '[A-Za-z]' : c === ' ' ? '\\s' : c.replace(/[^A-Za-z0-9]/g, '\\$&'))).join('')}(?![A-Za-z0-9])`, 'i');
+const shapes = new Map<string, RegExp>();
+export const termsOf = (p: Pick<DlpPolicy, 'terms' | 'patterns'>): Term[] => [...p.terms, ...(p.patterns ?? []).map((x) => { let r = shapes.get(x); if (!r) { if (shapes.size > 5000) shapes.clear(); shapes.set(x, (r = shape(x))); } return r; })];
 export const DEFAULT_DLP_POLICY: DlpPolicy = Object.freeze({ piiInWrites: 'approve', piiOutbound: 'approve', terms: [] }) as DlpPolicy;
 export function validateDlpPolicy(raw: unknown): DlpPolicy {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('dlp policy must be an object');
   const r = raw as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (!['piiInWrites', 'piiOutbound', 'terms'].includes(k)) throw new Error(`dlp policy: unknown field '${k}'`);
+  for (const k of Object.keys(r)) if (!['piiInWrites', 'piiOutbound', 'terms', 'patterns'].includes(k)) throw new Error(`dlp policy: unknown field '${k}'`);
   const piiInWrites = (r.piiInWrites ?? 'approve') as DlpPolicy['piiInWrites'];
   const piiOutbound = (r.piiOutbound ?? 'approve') as DlpPolicy['piiOutbound'];
   if (!['allow', 'approve', 'block'].includes(piiInWrites)) throw new Error("dlp policy: piiInWrites must be 'allow', 'approve' or 'block'");
   if (!['approve', 'block'].includes(piiOutbound)) throw new Error("dlp policy: piiOutbound must be 'approve' or 'block'");
   const terms = r.terms ?? [];
   if (!Array.isArray(terms) || terms.length > 200 || terms.some((t) => typeof t !== 'string' || t.trim().length < 3 || t.length > 100)) throw new Error('dlp policy: terms must be up to 200 strings of 3-100 characters');
-  return { piiInWrites, piiOutbound, terms: [...new Set((terms as string[]).map((t) => t.trim()))] };
+  const patterns = r.patterns ?? [];
+  // at least 5 characters, one of them fixed and 3 open: a shape like '####' would find every year
+  if (!Array.isArray(patterns) || patterns.length > 50 || patterns.some((t) => typeof t !== 'string' || !/^[\x20-\x7e]{5,60}$/.test(t) || t !== t.trim() || !/[A-Za-z0-9]/.test(t) || (t.match(/[#@]/g) ?? []).length < 3)) throw new Error("dlp policy: patterns must be up to 50 shapes of 5-60 characters, with # for a digit and @ for a letter, at least three of these and one fixed letter or digit, for example 'KD-######'");
+  return { piiInWrites, piiOutbound, terms: [...new Set((terms as string[]).map((t) => t.trim()))], ...(patterns.length ? { patterns: [...new Set(patterns as string[])] } : {}) };
 }
 /** Org terms found in any string of `v`, on normalized/decoded views, case-insensitively. Returns the count only (never the values). */
-export function countTerms(v: unknown, terms: string[]): number {
+export function countTerms(v: unknown, terms: Term[]): number {
   if (!terms.length) return 0;
-  const lower = terms.map((t) => normalizeTerm(t));
+  const lower = terms.map((t) => (typeof t === 'string' ? normalizeTerm(t) : t));
   let n = 0;
-  for (const s of strings(v)) for (const view of inspectText(s).views) { const t = normalizeTerm(view.text); for (const term of lower) if (t.includes(term)) { n++; } }
+  for (const s of strings(v)) for (const view of inspectText(s).views) { const t = normalizeTerm(view.text); for (const term of lower) if (typeof term === 'string' ? t.includes(term) : term.test(t)) { n++; } }
   return n;
 }
 function normalizeTerm(s: string): string { return s.toLowerCase().replace(/\s+/g, ' '); }
 /** Masks org terms (case-insensitive) inside strings, structure preserved. */
-export function redactTerms(v: unknown, terms: string[]): { value: unknown; redacted: number } {
+export function redactTerms(v: unknown, terms: Term[]): { value: unknown; redacted: number } {
   if (!terms.length) return { value: v, redacted: 0 };
   let redacted = 0;
-  const res = terms.map((t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'));
+  const res = terms.map((t) => typeof t !== 'string' ? new RegExp(t.source, 'gi') : new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'));
   const walk = (x: unknown, d: number): unknown => {
     if (d > 16) return '[REDACTED:DEPTH]';
     if (typeof x === 'string') {

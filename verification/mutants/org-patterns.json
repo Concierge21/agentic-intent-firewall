@@ -1,0 +1,73 @@
+{
+ "tests": [
+  "test/completion/dlp-org-patterns.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "OP1-pattern-ignored",
+   "file": "src/dlp.ts",
+   "old": "...(p.patterns ?? []).map(",
+   "new": "...([] as string[]).map("
+  },
+  {
+   "id": "OP2-inside-longer",
+   "file": "src/dlp.ts",
+   "old": "(?<![A-Za-z0-9])${[...p]",
+   "new": "${[...p]"
+  },
+  {
+   "id": "OP3-dot-is-any",
+   "file": "src/dlp.ts",
+   "old": ": c.replace(/[^A-Za-z0-9]/g, '\\\\$&')",
+   "new": ": c"
+  },
+  {
+   "id": "OP4-too-wide-ok",
+   "file": "src/dlp.ts",
+   "old": "|| !/[A-Za-z0-9]/.test(t) ||",
+   "new": "||"
+  },
+  {
+   "id": "OP5-too-short-ok",
+   "file": "src/dlp.ts",
+   "old": "(t.match(/[#@]/g) ?? []).length < 3",
+   "new": "false"
+  },
+  {
+   "id": "OP6-room-gets-none",
+   "file": "src/gateway.ts",
+   "old": "return { terms, patterns };",
+   "new": "return { terms };"
+  },
+  {
+   "id": "OP7-old-list-counts",
+   "file": "src/agent-room/outbound.ts",
+   "old": "hash(mark(terms) + ':' + s)",
+   "new": "hash(terms.length + ':' + s)"
+  },
+  {
+   "id": "OP8-words-in-audit",
+   "file": "src/gateway.ts",
+   "old": ": hide(req.args),",
+   "new": ": req.args,"
+  },
+  {
+   "id": "OP9-chain-off",
+   "file": "src/dlp.ts",
+   "old": "if (hit.size > SPLIT_WINDOW &&",
+   "new": "if (false &&"
+  },
+  {
+   "id": "OP10-chain-any-length",
+   "file": "src/dlp.ts",
+   "old": "if (hit.size > SPLIT_WINDOW &&",
+   "new": "if (hit.size > 1 &&"
+  },
+  {
+   "id": "OP11-result-not-hidden",
+   "file": "src/gateway.ts",
+   "old": "termsOf(this.dlpPolicyOf(org))",
+   "new": "this.dlpPolicyOf(org).terms"
+  }
+ ]
+}

@@ -18,6 +18,7 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | **Repaired 2026-12-23:** connectors by configuration; the identical call finds its approval and runs once (R3b, two real models) |
 | AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | **Repaired in part 2026-12-23:** the Host Manager starts them, independent, without network, on Linux. Open: Defense does not read a proposed change; its record says so |
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
+| AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
 ## Open
 

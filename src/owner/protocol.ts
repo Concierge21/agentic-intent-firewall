@@ -22,7 +22,7 @@ export interface AgentEngine {
   /** AUD-2: told where the caller of a connection is; may throw. */
   agentCalledFrom?(credential: unknown, place: 'room' | 'same-account' | 'room-ended'): void;
   agentRoomVerified?(credential: unknown, ok: boolean, detail: string): void;
-  agentOutboundPermit?(credential: unknown, sessionId: string): { terms: string[] };
+  agentOutboundPermit?(credential: unknown, sessionId: string): { terms: string[]; patterns?: string[] };
   agentOutboundRecord?(credential: unknown, sessionId: string, what: unknown): void;
 }
 export interface AgentLease { lease: string; leaseId: string; sessionId: string; expiresAt: number }

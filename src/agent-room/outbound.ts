@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { SENSITIVE_KEY, redactTerms, redactValue } from '../dlp.ts';
+import type { Term } from '../dlp.ts';
 import { inspectText } from '../normalize.ts';
 
 export class OutboundRefused extends Error { code: string; constructor(code: string, m: string) { super(m); this.code = code; } }
@@ -30,6 +31,8 @@ const OPAQUE = /[A-Za-z0-9+/_=-]{200,}|(?:[A-Za-z0-9+/=]{40,}[\r\n]+){4,}[A-Za-z
 /** A dividing line: the same few characters again and again, which carry nothing. */
 const REPEATS = /^(.{1,8}?)\1+.{0,7}$/;
 const hash = (s: string) => createHash('sha256').update(s).digest('base64');
+/** Which terms a text was found clean with; another list means looking again. */
+const marks = new WeakMap<Term[], string>(); const mark = (t: Term[]): string => { let m = marks.get(t); if (!m) marks.set(t, (m = hash(t.map(String).join('\n')))); return m; };
 /** Unreadable data the host itself sent (signatures, encrypted parts) must be sent back unchanged. */
 export class Echo {
   private seen = new Map<number, Set<string>>(); private n = 0;
@@ -54,8 +57,8 @@ export function reachesFurther(b: any): string | undefined {
 /** One JSON value on its way out. Strings that were clean once are not inspected again: a conversation repeats itself at every request. */
 export class Inspector {
   private clean = new Set<string>(); readonly known = new Known(); readonly echo = new Echo();
-  private one(s: string, terms: string[], f: Findings): string {
-    if (s.length < 4) return s; const h = hash(terms.length + ':' + s); if (this.clean.has(h)) return s; const bump = (t: string, n = 1) => { f.redacted[t] = (f.redacted[t] ?? 0) + n; };
+  private one(s: string, terms: Term[], f: Findings): string {
+    if (s.length < 4) return s; const h = hash(mark(terms) + ':' + s); if (this.clean.has(h)) return s; const bump = (t: string, n = 1) => { f.redacted[t] = (f.redacted[t] ?? 0) + n; };
     const own = (x: string) => { for (const v of inspectText(x).views) { const k = this.known.in(v.text); if (k) throw new OutboundRefused(k === 'secret' ? 'AIF_SECRET' : 'CONFIDENTIAL_FILE', k === 'secret' ? 'the request carries a value that only AIF may know' : 'the request carries text of a file the owner marked confidential'); } };
     let out = s.replace(OPAQUE, (m) => { if (REPEATS.test(m) || this.echo.has(m.replace(/[\r\n]/g, ''))) return m; own(m.slice(0, 65_536).replace(/[\r\n]/g, '')); bump('UNREADABLE'); return '[REMOVED BY AIF: unreadable data]'; });
     // what the host sent itself is neither ours nor the agent's: look at everything else
@@ -64,8 +67,8 @@ export class Inspector {
     if (r.redacted || t.redacted) out = t.value as string; else if (out === s) { if (this.clean.size > 100_000) this.clean.clear(); this.clean.add(h); }
     return out;
   }
-  text(s: string, terms: string[]): { text: string; found: Findings } { const f: Findings = { redacted: {} }; return { text: this.one(s, terms, f), found: f }; }
-  json(v: unknown, terms: string[]): { value: unknown; found: Findings } {
+  text(s: string, terms: Term[]): { text: string; found: Findings } { const f: Findings = { redacted: {} }; return { text: this.one(s, terms, f), found: f }; }
+  json(v: unknown, terms: Term[]): { value: unknown; found: Findings } {
     const f: Findings = { redacted: {} }; const pieces = new Map<string, string[]>();                      // short texts, joined per field name: a value cut into many fields
     const walk = (x: unknown, d: number, at = ''): unknown => {
       if (d > 60) throw new OutboundRefused('TOO_DEEP', 'the request is nested too deeply to inspect');

@@ -7,7 +7,7 @@ import { Keyring } from './keyring.ts';
 import { UnconfiguredNotifier } from './approvals.ts';
 import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
-import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, validateDlpPolicy } from './dlp.ts';
+import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, termsOf, validateDlpPolicy } from './dlp.ts';
 import type { DlpPolicy } from './dlp.ts';
 import { hasActionLimit, checkAction, validateContract } from './intent.ts';
 import type { IntentContract, StoredContract } from './intent.ts';
@@ -406,7 +406,7 @@ export class Firewall {
       let delivered = result; let red: ReturnType<typeof redactValue> | undefined;
       if (spec.resultRedaction !== 'none') {
         red = redactValue(result);
-        const rt = redactTerms(red.value, this.dlpPolicyOf(org).terms);
+        const rt = redactTerms(red.value, termsOf(this.dlpPolicyOf(org)));
         delivered = rt.value; if (rt.redacted) { red.counts.ORG_TERM = rt.redacted; red.redacted += rt.redacted; }
       }
       await this.backend.txDurable(() => {   // S3: group commit; the result reaches the agent only after this is durable
@@ -527,7 +527,7 @@ export class Firewall {
     let pol: DlpPolicy; try { pol = validateDlpPolicy(raw); } catch (e) { throw new AifError('INVALID', (e as Error).message); }
     return this.backend.tx(() => {
       if (!this.backend.dlpPolicies.put(orgId, pol, expectedVersion, userId, this.now())) throw new AifError('CONFLICT', 'DLP policy version changed; reload and retry');
-      this.adminAudit(orgId, 'admin.dlp_policy.changed', { by: userId, version: expectedVersion + 1, piiInWrites: pol.piiInWrites, piiOutbound: pol.piiOutbound, termCount: pol.terms.length, termsHash: hashOf(pol.terms) });
+      this.adminAudit(orgId, 'admin.dlp_policy.changed', { by: userId, version: expectedVersion + 1, piiInWrites: pol.piiInWrites, piiOutbound: pol.piiOutbound, termCount: pol.terms.length, termsHash: hashOf(pol.terms), patternCount: pol.patterns?.length ?? 0, patternsHash: hashOf(pol.patterns ?? []) });
       return this.backend.dlpPolicies.get(orgId)!;
     });
   }
@@ -939,10 +939,10 @@ export class Firewall {
     this.backend.tx(() => { this.audit.append(a.orgId, ok ? 'agent.room_verified' : 'agent.room_refused', cid, { agentId: a.id, ...(ok ? {} : { detail: detail.slice(0, 200) }) }, this.now()); if (!ok) this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, `The room of agent '${a.name}' was examined and refused: ${detail.slice(0, 200)}.`); });
   }
   /** Before every request of a room to a listed host: the agent, its key, its session and its organization must still be in force. */
-  agentOutboundPermit(credential: unknown, sessionId: string): { terms: string[] } {
+  agentOutboundPermit(credential: unknown, sessionId: string): { terms: string[]; patterns?: string[] } {
     const a = this.outboundAgent(credential, sessionId); const s = this.registry.sessions.get(sessionId)!;
     if (a.status !== 'active') throw new AifError('FORBIDDEN', 'the agent is suspended'); if (this.registry.orgs.get(a.orgId)?.suspended) throw new AifError('FORBIDDEN', 'the organization-wide kill switch is active'); if (s.expiresAt <= this.now()) throw new AifError('FORBIDDEN', 'the session has ended');
-    return { terms: this.dlpPolicyOf(a.orgId).terms };
+    const { terms, patterns } = this.dlpPolicyOf(a.orgId); return { terms, patterns };
   }
   agentOutboundRecord(credential: unknown, sessionId: string, what: any): void {
     const a = this.outboundAgent(credential, sessionId); const t = (v: unknown, n: number) => String(v ?? '').slice(0, n); const cid = this.cid(); const refused = what?.refused === undefined ? undefined : t(what.refused, 40);
@@ -1202,7 +1202,7 @@ export class Firewall {
     if (dlp.hasPii && spec.kind !== 'read' && !outbound && dp.piiInWrites !== 'allow')
       tighten(dp.piiInWrites === 'block' ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_PII_WRITE', `Payload of a state-changing action contains personal data (${Object.keys(dlp.counts).filter((t) => !['PRIVATE_KEY', 'API_SECRET', 'JWT', 'PASSWORD_ASSIGNMENT'].includes(t)).join(', ')}); organization policy: ${dp.piiInWrites}`, 'medium');
     if (dlp.hasPii && outbound && dp.piiOutbound === 'block') tighten('BLOCK', 'DLP_PII_OUTBOUND', 'Outbound payload contains personal data; organization policy blocks it', 'high');
-    const orgTerms = countTerms(scanTarget, dp.terms);
+    const orgTerms = countTerms(scanTarget, termsOf(dp));
     // AUD-3: what a read asks for leaves too, when the tool belongs to somebody else. Only the owner can say that it does not.
     const readLeaves = spec.kind === 'read' && leaves(spec), say = "the arguments of this read tool leave AIF's reach (declare argumentsStayInside if it is a system of your own)";
     if (spec.kind === 'read' && dlp.hasSecrets) tighten('BLOCK', 'DLP_SECRETS', 'The arguments of a read contain credentials or secrets', 'high');
@@ -1444,8 +1444,9 @@ export class Firewall {
       }
     }
     this.baselines.observe(agent.id, bev, insp.decision === 'ALLOW' ? 'allowed' : insp.decision === 'BLOCK' ? 'blocked' : 'other', now);
+    const words = termsOf(this.dlpPolicyOf(orgId)), hide = (v: unknown) => redactTerms(v, words).value;     // the audit keeps the hash of the arguments, not the organization's own secret words
     this.audit.append(orgId, 'decision', correlationId, {
-      agentId: agent.id, userId: session?.userId, sessionId: session?.id, tool: req.tool, resource: insp.resource, args: insp.argsHash === 'oversize' ? '[omitted: oversize request]' : req.args, argsHash: insp.argsHash,
+      agentId: agent.id, userId: session?.userId, sessionId: session?.id, tool: req.tool, resource: hide(insp.resource), args: insp.argsHash === 'oversize' ? '[omitted: oversize request]' : hide(req.args), argsHash: insp.argsHash,
       provenance: { instructionHash: session ? hashOf(session.instruction) : undefined, tainted: session?.tainted, taintSources: session?.taintSources, injectionSuspected: session?.injectionSuspected, influence: 'inferred (session-level taint, not observed causation)' },
       policyVersion: insp.policyVersion, matchedRules: insp.matchedRules, risk: insp.risk, riskScore: insp.riskScore, riskFactors: insp.riskFactors,
       decision: insp.decision, reasons: insp.reasons, findings: insp.findings, approvalId, status,

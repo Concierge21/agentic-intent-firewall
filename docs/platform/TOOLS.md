@@ -31,6 +31,16 @@ What one session has read, the agent knows. Untrusted content, a suspected injec
 
 This does not empty the agent's own memory. If the agent program keeps running, restart it as well.
 
+## Your own secret words and numbers
+`PUT /v1/dlp-policy` takes two lists. AIF refuses them on the way out, hides them in results and in the audit, and the agent room removes them from requests to the model.
+
+| List | Example | Finds |
+|---|---|---|
+| `terms` | `"project falcon"` | the words, in any case, also encoded |
+| `patterns` | `"KD-######"` | the shape: `#` is a digit, `@` a letter, the rest stands for itself |
+
+A shape needs 5 to 60 characters, at least three `#` or `@` and one fixed letter or digit. At most 50.
+
 ## Approvals
 An agent does not need to know AIF's approval number. It repeats the same call after a person approved, and it runs once.
 

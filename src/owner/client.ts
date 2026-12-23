@@ -56,7 +56,7 @@ export class EngineClient implements AgentEngine {
   places(): Promise<{ secret: string[]; keys: string[] }> { return this.call('places', undefined); }
   /** For the launcher of an agent room: the engine examines the process and, if it is isolated, accepts this connection for its agent. */
   async enterRoom(pid: number, workspace: string, apiKey?: string): Promise<void> { const p = { pid, workspace, apiKey }; await this.call('room', p); this.room = p; }
-  outboundPermit(apiKey: string, sessionId: string): Promise<{ terms: string[] }> { return this.call('outbound', { apiKey, sessionId }); }
+  outboundPermit(apiKey: string, sessionId: string): Promise<{ terms: string[]; patterns?: string[] }> { return this.call('outbound', { apiKey, sessionId }); }
   outboundRecord(apiKey: string, sessionId: string, what: unknown): Promise<void> { return this.call('outbound-record', { apiKey, sessionId, what }); }
   issueAgentLease(apiKey: string, sessionId: string): Promise<AgentLease> { return this.call('lease', { apiKey, sessionId }); }
   async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
