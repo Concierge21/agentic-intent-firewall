@@ -10,7 +10,7 @@ import tls from 'node:tls';
 import { roomCa } from '../../src/agent-room/certs.ts';
 import type { HostRule } from '../../src/agent-room/config.ts';
 import type { Leaving } from '../../src/agent-room/filter.ts';
-import { Inspector, OutboundRefused, reachesFurther } from '../../src/agent-room/outbound.ts';
+import { Inspector, Known, OutboundRefused, reachesFurther } from '../../src/agent-room/outbound.ts';
 import { createFilter, ruleAllows } from '../../src/agent-room/filter.ts';
 
 const say = (text: unknown, more = {}) => ({ model: 'm', messages: [{ role: 'user', content: text }], ...more }); const code = (f: () => unknown) => { try { f(); return 'SENT'; } catch (e) { assert.ok(e instanceof OutboundRefused, String(e)); return e.code; } };
@@ -56,4 +56,11 @@ test('the filter on a real connection: content type, headers, addresses, pace, p
   const slow = await open(rule({ maxRequestsPerMinute: 2 })); assert.deepEqual([(await slow.send()).status, (await slow.send()).status, (await slow.send()).code], [200, 200, 'AIF_TOO_MANY']); slow.close(); assert.equal(seen.length, 3);
   for (const [n, h2, o] of [['a private address needs permission', rule({ allowPrivateNetwork: false }), {}], ['a name that leads to this computer', rule({ allowPrivateNetwork: false, address: undefined }), { resolver: async () => [{ address: '127.0.0.1', family: 4 }] }], ['the address of cloud metadata, always', rule({ address: '169.254.169.254' }), {}], ['another certificate', rule({ ca: roomCa().ca }), {}], ['no permission', rule(), { permit: async () => { throw new Error('engine gone'); } }], ['not written down', rule(), { record: async (l: Leaving) => { if (!l.refused) throw new Error('disk full'); } }]] as Array<[string, HostRule, any]>) { const f = await open(h2, o); const r = await f.send(); assert.ok(r.status === 502 || r.status === 403, `${n}: ${r.status}`); f.close(); }
   assert.equal(seen.length, 3, 'nothing was sent'); up.closeAllConnections(); up.close();
+});
+
+test('AIF\'s keys as fingerprints: recognised in every form as before, and not contained in what the gate holds', () => {
+  const keys = [randomBytes(48).toString('base64url'), 'pass-' + randomBytes(5).toString('hex'), randomBytes(5).toString('hex')]; const plain = new Known(); for (const k of keys) plain.secret(k); const sealed = JSON.stringify(plain.seal()), other = new Known(); assert.equal(other.empty, true); other.recognise(JSON.parse(sealed)); assert.equal(other.empty, false);
+  for (const k of keys) { for (let i = 0; i + 8 <= k.length; i++) assert.ok(!sealed.includes(k.slice(i, i + 8)), 'a piece is readable'); for (const t of [k, `see ${k} here`, k.split('').join(' '), [...k].reverse().join(''), k.slice(0, 12)]) assert.equal(other.in(t), plain.in(t), t); assert.equal(other.in(`x ${k}`), 'secret'); }
+  let text = ''; for (let i = 0; i < 4000; i++) text += randomBytes(9).toString('base64url') + ' '; assert.equal(other.in(text), undefined, 'other text passes'); const two = JSON.stringify(plain.seal()); assert.notEqual(two, sealed, 'another salt each time');
+  const i = new Inspector(); i.known.recognise(JSON.parse(sealed)); assert.throws(() => i.text(`the key is ${keys[0]}`, []), OutboundRefused);
 });

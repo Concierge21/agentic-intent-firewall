@@ -14,14 +14,14 @@
   {
    "id": "DD2-alarm-instead-of-refusal",
    "file": "src/gateway.ts",
-   "old": "if (!x) throw new AifError('AGENT_NOT_ISOLATED'",
-   "new": "if (false) throw new AifError('AGENT_NOT_ISOLATED'"
+   "old": "    if (!x) throw new AifError(listed ?",
+   "new": "    if (false) throw new AifError(listed ?"
   },
   {
    "id": "DD3-other-accounts-ok",
    "file": "src/gateway.ts",
-   "old": "if (place === 'room') return `room:${address}`;",
-   "new": "if (place === 'room' || place === 'other-account') return `room:${address}`;"
+   "old": "listed = place === 'room' ||",
+   "new": "listed = place === 'room' || place === 'other-account' ||"
   },
   {
    "id": "DD4-any-computer",
@@ -38,13 +38,13 @@
   {
    "id": "DD6-exception-without-end",
    "file": "src/gateway.ts",
-   "old": "p.exception.until > this.now() && place",
-   "new": "place"
+   "old": "p.exception.until > this.now() && (listed",
+   "new": "(listed"
   },
   {
    "id": "DD7-exception-from-afar",
    "file": "src/gateway.ts",
-   "old": " && place !== 'elsewhere' && p.exception",
+   "old": " && (listed || place !== 'elsewhere') && p.exception",
    "new": " && p.exception"
   },
   {
@@ -92,13 +92,13 @@
   {
    "id": "DD15-room-not-examined",
    "file": "src/owner/server.ts",
-   "old": "try { room = verifyRoom(f.p.pid, f.p.workspace, [...(o.secret ?? []), dir]); }",
-   "new": "try { room = { pid: f.p.pid, started: fs.readFileSync(`/proc/${f.p.pid}/stat`, 'utf8').split(') ')[1].split(' ')[19], ns: ['mnt', 'pid', 'net', 'ipc', 'uts'].map((n) => fs.readlinkSync(`/proc/${f.p.pid}/ns/${n}`)).join() }; }"
+   "old": ": verifyRoom(f.p.pid, f.p.workspace, hide); room = seen;",
+   "new": ": { pid: f.p.pid, started: fs.readFileSync(`/proc/${f.p.pid}/stat`, 'utf8').split(') ')[1].split(' ')[19], ns: ['mnt', 'pid', 'net', 'ipc', 'uts'].map((n) => fs.readlinkSync(`/proc/${f.p.pid}/ns/${n}`)).join() }; room = seen;"
   },
   {
    "id": "DD16-ended-room-counts",
    "file": "src/owner/server.ts",
-   "old": "if (room && !roomAlive(room)) room = undefined;",
+   "old": "if (room && !alive(room)) room = undefined;",
    "new": ""
   },
   {
@@ -212,14 +212,14 @@
   {
    "id": "DD35-secrets-unknown",
    "file": "src/agent-room/launch.ts",
-   "old": "for (const p of keys) for (const k of keyValues(p)) known.secret(k);",
+   "old": "for (const k of m.known) f.inspector.known.secret(k); if (m.sealed) f.inspector.known.recognise(m.sealed);",
    "new": ""
   },
   {
    "id": "DD36-confidential-unknown",
    "file": "src/agent-room/launch.ts",
-   "old": "known.file(fs.readFileSync(p, 'utf8'))",
-   "new": "void p"
+   "old": "for (const t of m.confidential) f.inspector.known.file(t);",
+   "new": ""
   },
   {
    "id": "DD37-backwards",
@@ -260,8 +260,8 @@
   {
    "id": "DD43-gate-open",
    "file": "src/agent-room/launch.ts",
-   "old": "const child0 = new Promise<number>((ok) => (began = ok));",
-   "new": "const child0 = new Promise<number>((ok) => (began = ok)); client.enterRoom = async () => {};"
+   "old": "const first = new Promise<number>((ok) => (began = ok));",
+   "new": "const first = new Promise<number>((ok) => (began = ok)); client.enterRoom = async () => {};"
   },
   {
    "id": "DD44-no-syscall-filter",

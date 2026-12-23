@@ -17,7 +17,7 @@ try {
   const at = path.resolve(file), c = loadBoundary(at);
   if (cmd === 'start') { const k = await keep(c, { say }); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(s, k.stop); process.exit(await k.exit); }
   else if (cmd === 'cli') process.exit(runInside(c, 'src/cli.ts', rest).status ?? 1);
-  else if (cmd === 'open-destinations') { unprotectDestinations(); console.log('The rules for protectedDestinations are removed until AIF starts again.'); }
+  else if (cmd === 'open-destinations') { unprotectDestinations(c.engine.uid); console.log('The rules for protectedDestinations are removed until AIF starts again.'); }
   else if (cmd === 'agent') {
     const agent = rest.shift(); if (!agent || (rest.length && rest[0] !== '--')) throw new Error('agent needs the agent file, then -- and the command');
     const a = await runAgent(c, path.resolve(agent), { command: rest.slice(1), secret: [at], say: (s) => process.stderr.write(`aif-room: ${s}\n`) }); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, a.stop); process.exit(await a.exit);

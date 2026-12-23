@@ -20,9 +20,9 @@ export function ownProblems(o: Look = {}): string[] {
 }
 const started = (pid: number) => { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'), f = s.slice(s.lastIndexOf(')') + 2).split(' '); return { state: f[0], started: f[19] }; };
 /** Undefined when this engine was not started by a keeper. Throws when it was, and anything is not as it should be. */
-export async function enterBoundary(o: { timeoutMs?: number } = {}): Promise<EngineBoundary | undefined> {
+export async function enterBoundary(o: { timeoutMs?: number; own?: () => string[] } = {}): Promise<EngineBoundary | undefined> {
   if (process.env.AIF_BOUNDARY !== '1') return undefined; delete process.env.AIF_BOUNDARY; const no = (m: string): never => { throw new AifError('BOUNDARY', `the boundary around the engine is not in place: ${m}`); };
-  if (!process.send) return no('there is no keeper'); const mine = ownProblems(); if (mine.length) return no(mine.join('; '));
+  if (!process.send) return no('there is no keeper'); const mine = (o.own ?? ownProblems)(); if (mine.length) return no(mine.join('; '));
   let n = 0; const wait = new Map<number, { ok: (r: VerifiedRoom) => void; no: (e: Error) => void }>(); let sealed: (m: { problems: string[]; attacks: number }) => void = () => {};
   process.on('message', (m: any) => { if (m?.t === 'sealed') sealed(m); else if (m?.t === 'room') { const w = wait.get(m.n); wait.delete(m.n); if (m.room) w?.ok(m.room); else w?.no(new RoomNotVerified(String(m.error ?? 'it could not be examined'))); } });
   process.on('disconnect', () => { process.stderr.write('aif: the keeper is gone; stopping\n'); process.exit(3); });      // and Linux ends this process with it anyway

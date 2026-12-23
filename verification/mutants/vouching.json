@@ -1,0 +1,119 @@
+{
+ "tests": [
+  "test/security/audit-attacks.test.ts",
+  "test/security/stolen-credentials.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "VO1 the old sentence is taken silently",
+   "file": "src/intent.ts",
+   "old": "if (r.outsideContentTrusted !== undefined) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "VO2 anything can be vouched for",
+   "edits": [
+    {
+     "file": "src/intent.ts",
+     "old": "if (NEVER_VOUCHED.has(kind)) throw",
+     "new": "if (false) throw"
+    },
+    {
+     "file": "src/intent.ts",
+     "old": "if (!c?.vouched || NEVER_VOUCHED.has(call.kind))",
+     "new": "if (!c?.vouched)"
+    }
+   ]
+  },
+  {
+   "id": "VO3 for any time",
+   "file": "src/intent.ts",
+   "old": "if (v.until <= now || v.until > now + MAX_VOUCH_MS) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "VO4 without end",
+   "file": "src/intent.ts",
+   "old": "&& now < v.until &&",
+   "new": "&&"
+  },
+  {
+   "id": "VO5 any number of times",
+   "file": "src/intent.ts",
+   "old": "(u.vouched?.[vouchKey(v)] ?? 0) < v.uses &&",
+   "new": ""
+  },
+  {
+   "id": "VO6 additional arguments",
+   "file": "src/intent.ts",
+   "old": "&& names.length === Object.keys(v.args).length\n    && names.every((k) => Object.hasOwn(v.args, k) && ",
+   "new": "\n    && names.every((k) => !Object.hasOwn(v.args, k) || "
+  },
+  {
+   "id": "VO7 other values",
+   "file": "src/intent.ts",
+   "old": "v.args[k].some((x) => x === call.args[k])",
+   "new": "true"
+  },
+  {
+   "id": "VO8 missing arguments",
+   "file": "src/intent.ts",
+   "old": "&& names.length === Object.keys(v.args).length\n",
+   "new": "\n"
+  },
+  {
+   "id": "VO9 other tools",
+   "file": "src/intent.ts",
+   "old": "(v) => v.tool === call.tool &&",
+   "new": "(v) =>"
+  },
+  {
+   "id": "VO10 also after a suspected attack",
+   "file": "src/gateway.ts",
+   "old": "|| t.injectionSuspected || !t.unseenOnly)",
+   "new": "|| !t.unseenOnly)"
+  },
+  {
+   "id": "VO11 also after hostile content was read",
+   "file": "src/gateway.ts",
+   "old": "|| t.injectionSuspected || !t.unseenOnly)",
+   "new": "|| t.injectionSuspected)"
+  },
+  {
+   "id": "VO12 by somebody who may not",
+   "file": "src/gateway.ts",
+   "old": "try { this.registry.assertCan(c.updatedBy, c.orgId, 'session:open'); } catch { return undefined; }",
+   "new": ""
+  },
+  {
+   "id": "VO13 uses are not counted",
+   "file": "src/gateway.ts",
+   "old": "this.backend.intents.recordUsage(session.id, k, undefined);",
+   "new": ""
+  },
+  {
+   "id": "VO14 not looked at again when it counts",
+   "file": "src/gateway.ts",
+   "old": "if (insp.vouch && vouchKey(",
+   "new": "if (false && vouchKey("
+  },
+  {
+   "id": "VO15 not written down",
+   "file": "src/gateway.ts",
+   "old": "this.audit.append(orgId, 'provenance.vouch_used',",
+   "new": "void (orgId, 'provenance.vouch_used',"
+  },
+  {
+   "id": "VO16 without a reason",
+   "file": "src/intent.ts",
+   "old": "if (typeof v.reason !== 'string' || v.reason.trim().length < 10 || v.reason.length > 300)",
+   "new": "if (false)"
+  },
+  {
+   "id": "VO17 every exception frees from review",
+   "file": "src/gateway.ts",
+   "old": "return !!x?.readsNothingElse",
+   "new": "return !!x"
+  }
+ ]
+}

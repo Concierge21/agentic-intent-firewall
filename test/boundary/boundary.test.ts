@@ -11,7 +11,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { identity, layout, onlyRootChanges, parseBoundary, processesOf } from '../../src/boundary/config.ts';
+import { identity, layout, onlyRootChanges, onlyRootChangesTree, parseBoundary, processesOf } from '../../src/boundary/config.ts';
 import { enterBoundary, ownProblems } from '../../src/boundary/engine.ts';
 import { attack, keep, prepare, runInside } from '../../src/boundary/keeper.ts';
 import { rules, unprotectDestinations } from '../../src/boundary/net.ts';
@@ -21,7 +21,7 @@ const REPO = path.join(import.meta.dirname, '../..'), ROOT = process.platform ==
 const note = (attack: number | string, as_: string, what: string, result: string, expected: 'HELD' | 'WORKS' = 'HELD') => { if (process.env.AIF_EVIDENCE_FILE) fs.appendFileSync(process.env.AIF_EVIDENCE_FILE, JSON.stringify({ attack, as: as_, what, expected, result: result.slice(0, 200) }) + '\n'); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); const until = async (f: () => boolean, ms = 15_000) => { for (const end = Date.now() + ms; !f();) { if (Date.now() > end) return false; await sleep(50); } return true; };
 const ends: Array<() => void> = []; after(() => { for (const f of ends.reverse()) f(); });
-const dir = ROOT ? fs.mkdtempSync('/var/lib/aif-boundary-test-') : ''; if (ROOT) { fs.chmodSync(dir, 0o755); ends.push(() => fs.rmSync(dir, { recursive: true, force: true }), () => unprotectDestinations()); }
+const dir = ROOT ? fs.mkdtempSync('/var/lib/aif-boundary-test-') : ''; if (ROOT) { fs.chmodSync(dir, 0o755); ends.push(() => fs.rmSync(dir, { recursive: true, force: true }), () => unprotectDestinations(UID)); }
 const base = 61_600 + randomInt(1000) * 3, UID = base, GATE = base + 1, OPERATOR = base + 2, AGENT = base + 3000;
 const put = (p: string, v: string, uid = 0, mode = 0o600) => { fs.writeFileSync(p, v, { mode }); fs.chmodSync(p, mode); fs.chownSync(p, uid, uid); return p; };
 /** A program under a given account, outside every room. */
@@ -46,6 +46,13 @@ test('the engine looks at itself: every single deviation is noticed, and a varia
   for (const [a, b] of [['Uid:\t990\t990\t990', 'Uid:\t990\t990\t0'], ['Uid:\t990', 'Uid:\t991'], ['Groups:\t', 'Groups:\t120'], ['CapPrm:\t0000', 'CapPrm:\t0001'], ['CapEff:\t0000', 'CapEff:\t0001'], ['CapBnd:\t0000', 'CapBnd:\t0001'], ['CapInh:\t0000', 'CapInh:\t0001'], ['CapAmb:\t0000', 'CapAmb:\t0001'], ['NoNewPrivs:\t1', 'NoNewPrivs:\t0'], ['CapBnd:\t0000\n', '']]) assert.ok(ownProblems({ ...ok, status: good.replace(a, b) }).length > 0, b);
   assert.match(ownProblems({ ...ok, owner: 990 })[0], /memory/); assert.match(ownProblems({ ...ok, euid: 0 })[0], /administrator/); for (const p of ['win32', 'darwin']) assert.match(ownProblems({ ...ok, platform: p })[0], /no boundary/, p);
   assert.equal(await enterBoundary(), undefined); process.env.AIF_BOUNDARY = '1'; await assert.rejects(enterBoundary({ timeoutMs: 200 }), /not in place/); assert.equal(process.env.AIF_BOUNDARY, undefined);
+  // a keeper that answers: its answer counts, and only a complete one
+  const send = process.send; const told = async (answer: object, own = () => [] as string[]) => { process.env.AIF_BOUNDARY = '1'; process.send = ((m: any) => { if (m.t === 'hello') setImmediate(() => process.emit('message', answer as any, undefined as any)); return true; }) as any; try { return await enterBoundary({ timeoutMs: 300, own }); } finally { process.send = send; process.removeAllListeners('disconnect'); process.removeAllListeners('message'); } };
+  assert.equal((await told({ t: 'sealed', problems: [], attacks: 9 }))!.attacks, 9); for (const x of [{ t: 'sealed', problems: ['a hole'], attacks: 9 }, { t: 'sealed', problems: [], attacks: 0 }, { t: 'sealed' }, { t: 'other' }]) await assert.rejects(told(x), /not in place|did not answer/, JSON.stringify(x)); await assert.rejects(told({ t: 'sealed', problems: [], attacks: 9 }, () => ['it runs as administrator']), /administrator/, 'the keeper says yes, the kernel says no');
+});
+test('AIF\'s program: one file that another account can change, or a link that leads to one, stops the start', NEEDS, () => {
+  const d = fs.mkdtempSync(path.join(dir, 'program-')); fs.chmodSync(d, 0o755); fs.mkdirSync(path.join(d, 'a')); const f = put(path.join(d, 'a', 'x.ts'), '1', 0, 0o644); onlyRootChangesTree(d, 'program'); fs.chmodSync(f, 0o664); assert.throws(() => onlyRootChangesTree(d, 'program'), /can be changed/); fs.chmodSync(f, 0o644); fs.chownSync(f, OPERATOR, OPERATOR); assert.throws(() => onlyRootChangesTree(d, 'program'), /can be changed/); fs.chownSync(f, 0, 0);
+  const out = put(path.join(dir, 'loose.ts'), '1', OPERATOR, 0o644); fs.symlinkSync(out, path.join(d, 'link')); assert.throws(() => onlyRootChangesTree(d, 'program'), /can be changed/); fs.rmSync(path.join(d, 'link')); onlyRootChangesTree(d, 'program');
 });
 
 /* ---- the whole thing */
@@ -125,4 +132,6 @@ test('a foreign program appears under AIF\'s account while AIF runs: AIF stops',
 });
 test('without the boundary the server starts for watching only: a verified room is not enough, also with every setting that could hide it', NEEDS, async () => {
   const k = await new Promise<{ code: number | null; err: string }>((ok) => { const c = spawn(process.execPath, ['--no-warnings', path.join(REPO, 'src/server-main.ts')], { env: { PATH: process.env.PATH!, AIF_BOUNDARY: '1', AIF_DB_PATH: L.db, AIF_ANCHOR_DIR: L.anchors, AIF_SIGNING_KEY_FILE: L.signingKey, AIF_KEYRING_DIR: L.keyring }, stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; c.stderr.on('data', (d) => (err += d)); c.on('exit', (code) => ok({ code, err })); }); assert.equal(k.code, 2); assert.match(k.err, /boundary around the engine is not in place/);
+  const old = path.join(dir, 'old'), at = (x: string) => path.join(old, x); assert.equal(spawnSync(process.execPath, ['--no-warnings', path.join(REPO, 'sandbox/provision.ts'), 'init', old]).status, 0);
+  const c = spawn(process.execPath, ['--no-warnings', path.join(REPO, 'src/server-main.ts')], { env: { PATH: process.env.PATH!, AIF_HTTP_PORT: '0', AIF_DB_PATH: at('aif.db'), AIF_ANCHOR_DIR: at('anchors'), AIF_SIGNING_KEY_FILE: at('signing.key'), AIF_KEYRING_DIR: at('keyring') }, stdio: ['ignore', 'ignore', 'pipe'] }); ends.push(() => c.kill('SIGKILL')); let log = ''; c.stderr.on('data', (d) => (log += d)); assert.ok(await until(() => /"listening"/.test(log)), log); assert.match(log, /"mode":"WATCHING_ONLY","protectedEngine":false,"roomsPossible":false/); assert.match(log, /ENGINE_NOT_PROTECTED/); c.kill('SIGTERM');
 });

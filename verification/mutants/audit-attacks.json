@@ -17,28 +17,10 @@
    "new": "new Set(['in-process', 'operations', 'exception:same-account'])"
   },
   {
-   "id": "AA3 any contract vouches",
-   "file": "src/credentials.ts",
-   "old": "?.contract.outsideContentTrusted ||",
-   "new": "?.contract ||"
-  },
-  {
    "id": "AA4 no record of unseen content",
    "file": "src/credentials.ts",
    "old": "this.d.audit(a.orgId, 'provenance.unseen',",
    "new": "void (a.orgId, 'provenance.unseen',"
-  },
-  {
-   "id": "AA5 vouching without a reason",
-   "file": "src/intent.ts",
-   "old": "r.outsideContentTrusted.trim().length < 10 ||",
-   "new": ""
-  },
-  {
-   "id": "AA6 vouching may be any value",
-   "file": "src/intent.ts",
-   "old": "typeof r.outsideContentTrusted !== 'string' ||",
-   "new": "typeof r.outsideContentTrusted === 'string' &&"
   },
   {
    "id": "AA7 sentences of trusted systems ignored",

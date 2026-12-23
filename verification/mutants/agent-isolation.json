@@ -15,8 +15,8 @@
   {
    "id": "AR2-strict",
    "file": "src/gateway.ts",
-   "old": "    if (!x) throw new AifError('AGENT_NOT_ISOLATED'",
-   "new": "    if (false) throw new AifError('AGENT_NOT_ISOLATED'"
+   "old": "    if (!x) throw new AifError(listed ?",
+   "new": "    if (false) throw new AifError(listed ?"
   },
   {
    "id": "AR3-no-alarm",

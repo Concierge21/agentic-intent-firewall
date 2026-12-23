@@ -1,0 +1,249 @@
+{
+ "tests": [
+  "test/boundary/boundary.test.ts",
+  "test/agent-room/isolation.test.ts",
+  "test/agent-room/outbound.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "EB1 a room is enough without the boundary",
+   "file": "src/gateway.ts",
+   "old": "if (listed && p.protectedEngine) return at;",
+   "new": "if (listed) return at;"
+  },
+  {
+   "id": "EB2 the server claims a boundary it does not have",
+   "file": "src/server-main.ts",
+   "old": "if (boundary) isolation.protectedEngine = true;",
+   "new": "isolation.protectedEngine = true;"
+  },
+  {
+   "id": "EB3 the engine can be read by its own account",
+   "edits": [
+    {
+     "file": "src/boundary/vault.ts",
+     "old": "fs.chmodSync(tmp, 0o711);",
+     "new": "fs.chmodSync(tmp, 0o755);"
+    },
+    {
+     "file": "src/boundary/vault.ts",
+     "old": "(x.mode & 0o777) === 0o711",
+     "new": "(x.mode & 0o777) === 0o755"
+    }
+   ]
+  },
+  {
+   "id": "EB4 the engine does not look at itself",
+   "file": "src/boundary/engine.ts",
+   "old": "if (mine.length) return no(",
+   "new": "if (false) return no("
+  },
+  {
+   "id": "EB5 the engine ignores holes",
+   "file": "src/boundary/engine.ts",
+   "old": "|| s.problems.length || !(s.attacks > 0)",
+   "new": "|| !(s.attacks > 0)"
+  },
+  {
+   "id": "EB6 no attack counts as success",
+   "file": "src/boundary/engine.ts",
+   "old": "|| !(s.attacks > 0)",
+   "new": ""
+  },
+  {
+   "id": "EB7 the folder above is open",
+   "file": "src/boundary/keeper.ts",
+   "old": "dir(l.home, 0, 0, 0o700);",
+   "new": "dir(l.home, 0, 0, 0o755);"
+  },
+  {
+   "id": "EB8 files of others accepted",
+   "file": "src/boundary/keeper.ts",
+   "old": "if (st.uid !== c.engine.uid) bad(`${f} does",
+   "new": "if (false) bad(`${f} does"
+  },
+  {
+   "id": "EB9 open files accepted",
+   "file": "src/boundary/keeper.ts",
+   "old": "if ((st.mode & 0o077) !== 0 && !st.isSocket())",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB10 links accepted",
+   "file": "src/boundary/keeper.ts",
+   "old": "if (st.isSymbolicLink()) bad(`${f} is a link",
+   "new": "if (false) bad(`${f} is a link"
+  },
+  {
+   "id": "EB11 second names accepted",
+   "file": "src/boundary/keeper.ts",
+   "old": "if (st.isFile() && st.nlink > 1)",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB12 the engine keeps powers",
+   "file": "src/boundary/vault.ts",
+   "old": "--clear-groups --bounding-set=-all --inh-caps=-all --no-new-privs setpriv",
+   "new": "--clear-groups --no-new-privs setpriv"
+  },
+  {
+   "id": "EB13 the engine could gain powers",
+   "file": "src/boundary/vault.ts",
+   "old": "--inh-caps=-all --no-new-privs setpriv --pdeathsig",
+   "new": "--inh-caps=-all setpriv --pdeathsig"
+  },
+  {
+   "id": "EB14 groups of root kept",
+   "file": "src/boundary/vault.ts",
+   "old": "--regid=\"$GID_\" --clear-groups",
+   "new": "--regid=\"$GID_\" --keep-groups"
+  },
+  {
+   "id": "EB15 a stopped agent goes on in its room",
+   "file": "src/owner/server.ts",
+   "old": "if (who && engine.agentMayRun) watch",
+   "new": "if (false) watch"
+  },
+  {
+   "id": "EB16 suspension does not end the room",
+   "file": "src/gateway.ts",
+   "old": "if (!a || a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended !== false) return false;",
+   "new": "if (!a || this.registry.orgs.get(a.orgId)?.suspended !== false) return false;"
+  },
+  {
+   "id": "EB17 the kill switch does not end the room",
+   "file": "src/gateway.ts",
+   "old": "if (!a || a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended !== false) return false;",
+   "new": "if (!a || a.status !== 'active') return false;"
+  },
+  {
+   "id": "EB18 quarantine does not end the room",
+   "file": "src/gateway.ts",
+   "old": "s.expiresAt > this.now() && !s.taintSources.some((x) => x.startsWith('quarantine:')))",
+   "new": "s.expiresAt > this.now())"
+  },
+  {
+   "id": "EB19 a room without its engine goes on",
+   "file": "src/boundary/agent.ts",
+   "old": "x?.t === 'refused' || x?.t === 'gone'",
+   "new": "x?.t === 'refused'"
+  },
+  {
+   "id": "EB20 an agent under an account of AIF",
+   "file": "src/boundary/agent.ts",
+   "old": "if ([c.engine, c.gate].some((x) => x.uid === account.uid || x.gid === account.gid))",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB21 foreign programs not noticed",
+   "file": "src/boundary/keeper.ts",
+   "old": "if (at === outside) {",
+   "new": "if (false) {"
+  },
+  {
+   "id": "EB22 foreign programs at the start accepted",
+   "file": "src/boundary/keeper.ts",
+   "old": "const p = processesOf(id.uid); if (p.length)",
+   "new": "const p = processesOf(id.uid); if (false)"
+  },
+  {
+   "id": "EB23 everybody reaches the destinations",
+   "file": "src/boundary/net.ts",
+   "old": "meta skuid != ${uid} reject",
+   "new": "meta skuid ${uid} accept"
+  },
+  {
+   "id": "EB24 the rules are not set",
+   "file": "src/boundary/keeper.ts",
+   "old": "  protectDestinations(c.engine.uid, c.protectedDestinations);",
+   "new": ""
+  },
+  {
+   "id": "EB25 any setting",
+   "file": "src/boundary/config.ts",
+   "old": "if (!SETTINGS.has(k)) bad(",
+   "new": "if (false) bad("
+  },
+  {
+   "id": "EB26 people may sign in",
+   "file": "src/boundary/config.ts",
+   "old": "if (row && !/(\\/nologin|\\/false)$/.test(row[6]))",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB27 the account may be in other groups",
+   "file": "src/boundary/config.ts",
+   "old": "if (row && g[3].split(',').includes(id.name))",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB28 a shared number",
+   "file": "src/boundary/config.ts",
+   "old": "if (rows.filter((r) => Number(r[2]) === id.uid).length > 1)",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB29 any socket",
+   "file": "src/boundary/agent.ts",
+   "old": "if (a.engineSocket !== l.socket)",
+   "new": "if (false)"
+  },
+  {
+   "id": "EB30 keys not recognised by the gate",
+   "file": "src/agent-room/launch.ts",
+   "old": "if (m.sealed) f.inspector.known.recognise(m.sealed);",
+   "new": ""
+  },
+  {
+   "id": "EB31 fingerprints readable",
+   "edits": [
+    {
+     "file": "src/agent-room/outbound.ts",
+     "old": "digests.push(hash(salt + p));",
+     "new": "digests.push(p);"
+    },
+    {
+     "file": "src/agent-room/outbound.ts",
+     "old": "z.digests.has(hash(z.salt + s.slice(i, i + w)))",
+     "new": "z.digests.has(s.slice(i, i + w))"
+    }
+   ]
+  },
+  {
+   "id": "EB32 variables of whoever starts it",
+   "file": "src/boundary/keeper.ts",
+   "old": "env: { ...engineEnv(c, l), ...o.env, AIF_BOUNDARY: '1' }",
+   "new": "env: { ...process.env, ...engineEnv(c, l), ...o.env, AIF_BOUNDARY: '1' }"
+  },
+  {
+   "id": "EB33 a program file others can change",
+   "file": "src/boundary/config.ts",
+   "old": "if (st.uid !== 0 || (st.mode & 0o022) !== 0) bad(`${what}: ${f}",
+   "new": "if (false) bad(`${what}: ${f}"
+  },
+  {
+   "id": "EB34 links out of the program",
+   "file": "src/boundary/config.ts",
+   "old": "if (!t.startsWith(root + '/') && t !== root) onlyRootChanges(t, what); continue;",
+   "new": "continue;"
+  },
+  {
+   "id": "EB35 the refusal is an internal error",
+   "file": "src/http/server.ts",
+   "old": "ENGINE_NOT_PROTECTED: 403,",
+   "new": ""
+  },
+  {
+   "id": "EB36 the keeper looks only at what it is told",
+   "file": "src/boundary/keeper.ts",
+   "old": "[...new Set([l.home, l.state, l.socket, ...extra as string[]])]",
+   "new": "extra as string[]"
+  },
+  {
+   "id": "EB37 a second connection",
+   "file": "src/owner/client.ts",
+   "old": "if (this.used) {",
+   "new": "if (false) {"
+  }
+ ]
+}
