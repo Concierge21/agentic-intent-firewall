@@ -20,10 +20,10 @@ async function waitFor(fn, ms, step = 300) { const end = Date.now() + ms; while 
 (async () => {
   const { totp, stepAt } = await import(path.join(ROOT, 'src/auth/second-factor.ts'));
   const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-e2e2f-')); const BPORT = 18851, DPORT = 4251;
-  await run(['--no-warnings', 'dashboard/dev/demo-backend.ts', '--port', String(BPORT), '--dir', DIR, '--quiet-traffic', '--rate-limit', '5000']);
+  await run(['--no-warnings', 'dashboard/dev/demo-backend.ts', '--port', String(BPORT), '--dir', DIR, '--quiet-traffic', '--rate-limit', '5000', '--require-second-factor']);
   await run(['dashboard/serve.mjs', String(DPORT)], { AIF_API_URL: `http://127.0.0.1:${BPORT}`, AIF_DASHBOARD_LOG: '0' }, 'AIF Command Center');
   const creds = JSON.parse(fs.readFileSync(path.join(DIR, 'demo-credentials.json'), 'utf8')); const cred = (u) => creds.find((c) => c.userId === u); const st = JSON.parse(fs.readFileSync(path.join(DIR, 'demo-state.json'), 'utf8'));
-  const B = `http://127.0.0.1:${BPORT}`, D = `http://127.0.0.1:${DPORT}`; const U = cred('nw-approver');
+  let B = `http://127.0.0.1:${BPORT}`, D = `http://127.0.0.1:${DPORT}`; let U = cred('nw-approver');
   const call = async (method, p, tok, body) => { const r = await fetch(B + p, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(tok ? { authorization: `Bearer ${tok}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: (await r.json()).data }; };
   const root = (await call('POST', '/v1/auth/login', null, { orgId: cred('nw-root').orgId, userId: 'nw-root', password: cred('nw-root').password })).data.token; const rb = st.agents['northwind-demo'][1];
   const sid = (await call('POST', '/v1/sessions', root, { agentId: rb.id, instruction: 'e2e second factor', intentContract: { objective: 'e2e second factor' } })).data.sessionId;
@@ -31,13 +31,14 @@ async function waitFor(fn, ms, step = 300) { const end = Date.now() + ms; while 
   const browser = await chromium.launch(); const errs = [];
   const open = async (opts) => { const ctx = await browser.newContext(opts); const p = await ctx.newPage(); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); }); p.on('pageerror', (e) => errs.push(e.message)); await p.goto(D + '/', { waitUntil: 'networkidle' }); return p; };
   const signIn = async (p, code = '') => { await p.fill('#orgId', U.orgId); await p.fill('#userId', 'nw-approver'); await p.fill('#password', U.password); await p.fill('#code', code); await p.click('#loginbtn'); };
-  const inside = (p) => p.waitForSelector('[data-banner]', { timeout: 30000 }); const snap = async (p, n) => { await p.screenshot({ path: path.join(SHOTS, n + '.png') }); };
+  const inside = (p) => p.waitForSelector('#usermenu', { timeout: 30000 }); const snap = async (p, n) => { await p.screenshot({ path: path.join(SHOTS, n + '.png') }); };
   const panel = async (p) => { await p.click('#usermenu'); await p.click('#secondfactor'); await p.waitForSelector('#sfstart'); }; const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   let secret, last = 0; /** a code that was not used yet: waits for the next 30 seconds when needed */
   const code = async () => { while (stepAt(Date.now()) <= last) await sleep(500); last = stepAt(Date.now()); return totp(secret, last); };
 
   const p = await open({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }); await signIn(p); await inside(p);
-  await p.click('#usermenu'); ok('the account menu says it is off', /off/.test(await p.textContent('#secondfactor'))); await p.click('#secondfactor'); await p.waitForSelector('#sfstart'); await snap(p, '01-off');
+  ok('required and not set up: the page to set it up comes first', !!(await p.waitForSelector('#sfstart', { timeout: 5000 }).catch(() => null)) && /needs it/.test(await p.textContent('#secondview')));
+  await p.click('#usermenu'); ok('the account menu says it is needed', /needed/.test(await p.textContent('#secondfactor'))); await p.click('#secondfactor'); await p.waitForSelector('#sfstart'); await snap(p, '01-off');
   await p.fill('#sfpassword', 'not-the-' + 'password'); await p.click('#sfstart button'); await p.waitForSelector('#sferror'); ok('a wrong password starts nothing', !(await p.$('#sfsecret')));
   await p.fill('#sfpassword', U.password); await p.click('#sfstart button'); await p.waitForSelector('#sfsecret'); secret = (await p.textContent('#sfsecret')).replace(/ /g, ''); ok('the key is shown for the app', /^[A-Z2-7]{32}$/.test(secret)); ok('and as a link for the phone', (await p.getAttribute('#sfuri', 'href')).startsWith('otpauth://totp/')); await snap(p, '02-key');
   await p.waitForTimeout(6500); ok('polling does not empty the form', !!(await p.$('#sfsecret')));
@@ -49,8 +50,15 @@ async function waitFor(fn, ms, step = 300) { const end = Date.now() + ms; while 
   await p.waitForSelector('[data-decide="APPROVED"]', { timeout: 20000 }); await p.click('[data-decide="APPROVED"]'); await p.waitForSelector('#afcode'); await p.check('#afreviewed'); await p.fill('#afpassword', U.password); ok('password alone: the button stays off', await p.isDisabled('#afconfirm')); await p.fill('#afcode', await code()); await p.waitForTimeout(6500); ok('polling keeps the code', (await p.inputValue('#afcode')).length === 6); await snap(p, '04-approve');
   await p.click('#afconfirm'); await p.waitForSelector('[data-outcome]', { timeout: 30000 }); ok('approved with password and code', ['APPROVED', 'EXECUTED', 'CONSUMED'].includes((await call('GET', `/v1/approvals/${id}`, root)).data.status), (await call('GET', `/v1/approvals/${id}`, root)).data.status);
 
-  const m = await open({ ...devices['iPhone 13'] }); await signIn(m); await m.waitForTimeout(1500); ok('sign-in with the password alone is refused', !(await m.$('[data-banner]')) && /invalid credentials/.test(await m.textContent('body'))); ok('phone: the sign-in page fits', !(await wide(m))); await snap(m, '05-phone-signin');
+  const m = await open({ ...devices['iPhone 13'] }); await signIn(m); await m.waitForTimeout(1500); ok('sign-in with the password alone is refused', !(await m.$('#usermenu')) && /invalid credentials/.test(await m.textContent('body'))); ok('phone: the sign-in page fits', !(await wide(m))); await snap(m, '05-phone-signin');
   await signIn(m, rec[0]); await inside(m); ok('a recovery code signs in', true); await panel(m); ok('and is used up', (await m.textContent('#sfleft')) === '9'); ok('phone: the page fits', !(await wide(m))); await snap(m, '06-phone-on');
-  await m.click('#sfoff'); await m.waitForSelector('#sfremove'); await m.fill('#sfpassword', U.password); await m.fill('#sfcode', await code()); await m.click('#sfremove button[type=submit]'); await m.waitForFunction(() => /is off/.test(document.body.innerText)); ok('turned off with password and code', (await call('POST', '/v1/auth/login', null, { orgId: U.orgId, userId: 'nw-approver', password: U.password })).status === 200);
+  ok('required: there is no way to turn it off', !(await m.$('#sfoff')));
+
+  // the same account name in a second AIF where the second factor is optional: turn off
+  const DIR2 = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-e2e2f-')); await run(['--no-warnings', 'dashboard/dev/demo-backend.ts', '--port', '18852', '--dir', DIR2, '--quiet-traffic', '--rate-limit', '5000']); await run(['dashboard/serve.mjs', '4252'], { AIF_API_URL: 'http://127.0.0.1:18852', AIF_DASHBOARD_LOG: '0' }, 'AIF Command Center');
+  U = JSON.parse(fs.readFileSync(path.join(DIR2, 'demo-credentials.json'), 'utf8')).find((c) => c.userId === 'nw-approver'); B = 'http://127.0.0.1:18852'; D = 'http://127.0.0.1:4252'; last = 0; const who = { orgId: U.orgId, userId: 'nw-approver', password: U.password };
+  const tok = (await call('POST', '/v1/auth/login', null, who)).data.token; secret = (await call('POST', '/v1/auth/second-factor/start', tok, { confirmPassword: U.password })).data.secret; await call('POST', '/v1/auth/second-factor/confirm', tok, { code: await code() });
+  const o = await open({ ...devices['iPhone 13'] }); await signIn(o, await code()); await inside(o); ok('optional: sign-in opens the overview, not the setup', !(await o.$('#secondview'))); await panel(o);
+  await o.click('#sfoff'); await o.waitForSelector('#sfremove'); await o.fill('#sfpassword', U.password); await o.fill('#sfcode', await code()); await o.click('#sfremove button[type=submit]'); await o.waitForFunction(() => /is off/.test(document.body.innerText)); ok('turned off with password and code', (await call('POST', '/v1/auth/login', null, who)).status === 200);
   ok('no error in the console', errs.length === 0, errs.join(' | ')); await browser.close();
 })().catch((e) => ok('script finished', false, e.stack)).finally(() => { procs.forEach((k) => k.kill('SIGTERM')); console.log(results.join('\n')); const f = results.filter((r) => r.startsWith('FAIL')).length; console.log(`${results.length - f} passed, ${f} failed`); process.exit(f ? 1 : 0); });

@@ -4,7 +4,7 @@ Updated 2026-12-22. Order: what blocks trust first, then the criteria, then feat
 
 ## Done on 2026-12-22
 Items 1 to 10 of the previous list are built and merged, except for the parts named below. The owner's mandate of that day replaced the approval per High branch.
-On 2026-12-23: an approval can be used after its session ended (`verification/C11-APPROVAL-STEP-UP.md`); a second sign-in factor (`verification/C11-SECOND-FACTOR.md`).
+On 2026-12-23: an approval can be used after its session ended (`verification/C11-APPROVAL-STEP-UP.md`); a second sign-in factor, required for everyone (`verification/C11-SECOND-FACTOR.md`).
 
 ## Now, no owner needed
 
@@ -21,7 +21,6 @@ On 2026-12-23: an approval can be used after its session ended (`verification/C1
 
 | Decision or resource | Unblocks |
 |---|---|
-| Make the second factor a duty? Everyone needs an authenticator app first | Rest of the C11 finding |
 | Phone test with Tailscale; one Windows and one Mac computer | H-1, H-2 |
 | Name a second person for releases | releases, SU-2 |
 | Independent reviewer (EB-3) and assessor (EB-4) | Every acceptance, Q59, release |

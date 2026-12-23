@@ -115,6 +115,10 @@ each('the key and the recovery codes are nowhere but in the one answer; a change
   const put = (r: object) => w.fw.backend.auth!.putSecondFactor('orgA', 'approverA', { lastStep: 1, recovery: [], ...r } as any, w.clock.t); assert.throws(() => put({ secret: f.secret }), /encrypted/); assert.throws(() => put({ recovery: [f.recovery[0]] })); assert.throws(() => w.fw.backend.auth!.putSecondFactor('orgB', 'approverA', { lastStep: 0, recovery: [] }, 1), /user/);
 });
 
+test('second factor: a program that embeds AIF and says nothing gets the duty', async () => {
+  const w = await apiWorld({ backend: 'memory' }); try { await w.login('approverA'); const id = w.auth.authenticate(w.tokens.approverA)!; assert.equal(w.auth.secondFactorStatus(id).required, false, 'the test harness opts out by name'); assert.equal(new AdminAuth(w.fw, 'test-signing-key-0123456789abcdef', { hasher: w.hasher }).secondFactorStatus(id).required, true); } finally { await w.close(); }
+});
+
 test('second factor: the database itself refuses a readable secret, a reused time step and a deletion', async () => {
   const w = await apiWorld({ backend: 'sqlite' }); try {
     await enrol(w); const db = (w.fw.backend as any).db; const run = (sql: string) => () => db.run(sql);

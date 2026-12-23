@@ -17,7 +17,7 @@ export interface HostConfig {
   port: number;                 // the address the owner opens: http://127.0.0.1:<port>
   remotePort: number;           // loopback port the tunnel program talks to; 0 = any free port (a named Cloudflare tunnel needs a fixed one)
   openBrowser: boolean;
-  /** true: without a second factor an account can sign in and look, but not approve or change anything that widens authority */
+  /** true (default): without a second factor an account can sign in and look, but not approve or change anything that widens authority */
   requireSecondFactor: boolean;
   connectivity: { enabled: boolean; probes: string[] };
   remote: { hostname: string; maxHours: number; resumeAfterRestart: boolean; allowedLogins: string[] };
@@ -27,7 +27,7 @@ export interface HostConfig {
   cost: { watts: number; hoursPerDay: number; pricePerKwh: number; currency: string; commercialUse: boolean };
 }
 export const DEFAULTS: HostConfig = {
-  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: false,
+  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true,
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
   alerts: { webhookUrl: '' },

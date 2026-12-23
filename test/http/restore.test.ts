@@ -19,7 +19,7 @@ import type { Srv } from './mp.ts';
 
 const MAIN = path.resolve(import.meta.dirname, '../../src/server-main.ts');
 const CLI = path.resolve(import.meta.dirname, '../../src/cli.ts');
-const envFor = (db: string, anchorDir: string) => ({ ...process.env, AIF_DB_PATH: db, AIF_ANCHOR_DIR: anchorDir, AIF_SIGNING_KEY: SECRET, AIF_HTTP_PORT: '0', AIF_HTTP_HOST: '127.0.0.1' });
+const envFor = (db: string, anchorDir: string) => ({ ...process.env, AIF_DB_PATH: db, AIF_ANCHOR_DIR: anchorDir, AIF_SIGNING_KEY: SECRET, AIF_HTTP_PORT: '0', AIF_HTTP_HOST: '127.0.0.1', AIF_REQUIRE_SECOND_FACTOR: '0' /* about restoring; the duty is tested in test/host/second-factor.test.ts */ });
 const cli = (db: string, anchorDir: string, ...args: string[]) => { const r = spawnSync(process.execPath, ['--no-warnings', CLI, ...args], { env: envFor(db, anchorDir), encoding: 'utf8' }); return { status: r.status, out: r.stdout, err: r.stderr, json: (() => { try { return JSON.parse(r.stdout); } catch { return undefined; } })() }; };
 const main = (db: string, anchorDir: string) => startServer({}, MAIN, envFor(db, anchorDir));
 const refusesToStart = async (db: string, anchorDir: string) => { try { const s = await main(db, anchorDir); await stopAll([s]); return false; } catch (e: any) { return /refusing to start/.test(e.err ?? e.message) ? (e.code ?? true) : (e.message as string); } };

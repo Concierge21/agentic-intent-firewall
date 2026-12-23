@@ -22,11 +22,18 @@ Whoever had both an approver's token and the password could approve.
 | API | `POST /v1/auth/second-factor/start`, `/confirm`, `/remove`. Then `code` at sign-in, approval and password change, `confirmCode` next to `confirmPassword` |
 | Lost phone, codes at hand | A recovery code in place of the code |
 | Lost phone and codes | Another administrator: `POST /v1/admin/users/:userId/second-factor/reset`. Or on the server: `src/cli.ts reset-second-factor`, Host Manager: `reset-second-factor` |
-| Make it a duty | `AIF_REQUIRE_SECOND_FACTOR=1`, Host Manager: `"requireSecondFactor": true`. Without one an account can then sign in and look, but not approve or widen anything |
+| Make it optional again | Server: `AIF_REQUIRE_SECOND_FACTOR=0`, Host Manager: `"requireSecondFactor": false` in `host/config.json`, library: `requireSecondFactor: false`. The server then warns at every start |
+
+## Required for everyone (the owner's decision, 2026-12-23)
+- This is the default everywhere: server, Host Manager and library. It needs no setting.
+- An account without a second factor can sign in, look, reject and set one up. It cannot approve, change its rights upwards or do anything else that
+  needs `confirmPassword`: 403 `SECOND_FACTOR_NOT_SET_UP`. The dashboard opens the setup page right after sign-in.
+- It cannot be turned off, only replaced, while it is required.
+- **This breaks existing use:** after an update nobody can approve until they have set it up, and a script that sent only a password has to send a code.
+- The synthetic demonstration (`dashboard/dev/demo-backend.ts`) and tests about other subjects opt out by name.
 
 ## What it does not do
-- It is **off** until an account switches it on or the duty is set.
-- While an account has none, a thief with token and password can switch it on first, also when it is a duty.
+- While an account has none, a thief with token and password can set one up first. So everybody should do it right after the update.
 - A fake sign-in page can pass a fresh code on. Only passkeys prevent that.
 - An administrator can reset another person's password and second factor, or create an approver, and then approve (SU-2). This is audited, not prevented.
 - Somebody who controls the AIF host has the keys and the database.
@@ -36,9 +43,9 @@ Whoever had both an approver's token and the password could approve.
 - The dashboard shows the key as text and as a link, not as a QR code. It has no button to reset somebody else's.
 
 ## Evidence
-- `test/http/second-factor.test.ts` (24, on memory and SQLite, with the RFC's own test values), `dashboard/test/proxy-second-factor.test.ts`, `test/host/second-factor.test.ts` (1 each), `dashboard/test/unit-7.4.test.ts` (extended).
-- `verification/mutants/second-factor.json`: 33 deliberate breaks, all noticed in the end. SF22 survived first and led to one more check.
-- `dashboard/test/e2e-second-factor.cjs`: 19 checks in a real browser, desktop and phone size.
+- `test/http/second-factor.test.ts` (25, on memory and SQLite, with the RFC's own test values), `dashboard/test/proxy-second-factor.test.ts`, (1), `test/host/second-factor.test.ts` (3), `dashboard/test/unit-7.4.test.ts` (extended).
+- `verification/mutants/second-factor.json`: 36 deliberate breaks, all noticed in the end. SF22 survived first and led to one more check.
+- `dashboard/test/e2e-second-factor.cjs`: 22 checks in a real browser, desktop and phone size.
 - Pinned lists changed on purpose: migration ids (9 added, **8 stays reserved for Q59**), routes that need a password, the self-service routes. No assertion was removed or loosened.
 
     node --no-warnings --test test/http/second-factor.test.ts

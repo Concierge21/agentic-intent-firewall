@@ -5,6 +5,7 @@
  * synthetic agent traffic through the real agent endpoints so the dashboard has genuine backend records to display.
  *
  *   node --no-warnings dashboard/dev/demo-backend.ts [--port 8787] [--dir <workdir>] [--quiet-traffic]
+ *        [--require-second-factor]   (the real server's default; off here because the synthetic accounts have no phone)
  *        [--approval-ttl-ms <ms>] [--rate-limit <requests per agent per minute>]      (Batch 7.3, dev/test only; defaults unchanged)
  *
  * Synthetic credentials are generated randomly and written to <workdir>/demo-credentials.json (mode 0600); they are
@@ -72,7 +73,7 @@ const AGENTS: Record<string, Array<{ name: string; grants: Record<string, any>; 
 };
 
 const hasher = new PasswordHasher({});
-const auth = new AdminAuth(fw, KEY, { hasher } as any);
+const auth = new AdminAuth(fw, KEY, { hasher, requireSecondFactor: process.argv.includes('--require-second-factor') /* synthetic accounts; the real server requires it unless told otherwise */ } as any);
 interface DemoState { agents: Record<string, Array<{ id: string; key: string; name: string }>> }
 let st: DemoState;
 if (fresh) {

@@ -35,7 +35,7 @@ export interface AdminAuthOptions {
   /** Upper bound for CLI-issued API tokens (default 90 days). */
   apiTokenMaxTtlMs?: number;
   throttle?: { windowMs?: number; perAccount?: number; perSource?: number };
-  /** Without a second factor an account can sign in and look, but not approve or widen anything (default: each account decides for itself). */
+  /** Without a second factor an account can sign in and look, but not approve or widen anything (DEFAULT: true, the owner's decision of 2026-12-23). false: each account decides for itself. */
   requireSecondFactor?: boolean;
 }
 export type LoginResult =
@@ -56,7 +56,7 @@ export class AdminAuth {
     this.fw = fw; this.key = signingKey; this.auth = fw.backend.auth; this.hasher = o.hasher;
     this.o = {
       sessionTtlMs: o.sessionTtlMs ?? 8 * 3_600_000, idleTimeoutMs: o.idleTimeoutMs ?? 30 * 60_000, touchIntervalMs: o.touchIntervalMs ?? 60_000,
-      apiTokenMaxTtlMs: o.apiTokenMaxTtlMs ?? 90 * 86_400_000, requireSecondFactor: o.requireSecondFactor ?? false,
+      apiTokenMaxTtlMs: o.apiTokenMaxTtlMs ?? 90 * 86_400_000, requireSecondFactor: o.requireSecondFactor ?? true,
       throttle: { windowMs: o.throttle?.windowMs ?? 15 * 60_000, perAccount: o.throttle?.perAccount ?? 5, perSource: o.throttle?.perSource ?? 50 },
     };
     if (this.o.touchIntervalMs >= this.o.idleTimeoutMs) throw new AifError('CONFIG', 'touchIntervalMs must be shorter than idleTimeoutMs');

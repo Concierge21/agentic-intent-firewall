@@ -442,7 +442,7 @@ async function startLive(){
   const s = L.current()!.session; AF.setUser({ userId: s.userId, permissions: s.permissions, secondFactor: s.secondFactor?.active });
   AF.configure({ onChange: () => { if (isLive() && state.route === 'approvals') renderLive(true); }, onSessionEnded: (msg) => showLogin({ message: msg }) });
   L.subscribe(()=>{ if (isLive()) { renderLive(); if (state.route === 'approvals' && AF.isOpen()) void AF.poll(); } });
-  shell(); navigate(state.route);
+  shell(); navigate(s.secondFactor?.required && !s.secondFactor.active ? SECOND.id : state.route);   // required and not set up yet: first things first
 }
 async function signOut(){ L.stop(); await API.logout().catch(()=>{}); showLogin({ message: 'Signed out. The session token was revoked on the backend.' }); }
 function startDemo(){ L.stop(); API.clearToken(); state.mode = 'demo'; shell(); navigate('command'); }

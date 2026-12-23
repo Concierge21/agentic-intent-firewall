@@ -14,6 +14,8 @@ You need Node.js 22.18 or newer (the LTS version from nodejs.org). Internet is n
 
 Keep the window open while you use AIF. The browser opens by itself once AIF has passed its checks. The first time, you create your administrator account there. Write down the organization ID it shows: you need it to sign in.
 
+After your first sign-in AIF asks you to set up a second factor. You need an authenticator app on your phone. Until you have done it you can look at everything, but not approve. Save the ten recovery codes somewhere else than on that phone.
+
 Starting AIF a second time does not start a second copy. It opens the one that is running.
 
 To stop: press Ctrl+C in the window, or use **Host & access → Shut down AIF**.

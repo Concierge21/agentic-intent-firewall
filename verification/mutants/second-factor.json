@@ -193,8 +193,8 @@
   {
    "id": "SF31 host setting not passed on",
    "file": "src/host/manager.ts",
-   "old": "(this.cfg.requireSecondFactor ?",
-   "new": "(false ?",
+   "old": "this.cfg.requireSecondFactor ? '1' : '0'",
+   "new": "'0'",
    "tests": [
     "test/host/second-factor.test.ts"
    ]
@@ -213,6 +213,30 @@
    "tests": [
     "dashboard/test/unit-7.4.test.ts"
    ]
+  },
+  {
+   "id": "SF34 server: not required by default",
+   "file": "src/server-main.ts",
+   "old": "env.AIF_REQUIRE_SECOND_FACTOR !== '0'",
+   "new": "env.AIF_REQUIRE_SECOND_FACTOR === '1'",
+   "tests": [
+    "test/host/second-factor.test.ts"
+   ]
+  },
+  {
+   "id": "SF35 host: not required by default",
+   "file": "src/host/config.ts",
+   "old": "requireSecondFactor: true,",
+   "new": "requireSecondFactor: false,",
+   "tests": [
+    "test/host/second-factor.test.ts"
+   ]
+  },
+  {
+   "id": "SF36 library: not required by default",
+   "file": "src/auth/admin-auth.ts",
+   "old": "o.requireSecondFactor ?? true",
+   "new": "o.requireSecondFactor ?? false"
   }
  ]
 }

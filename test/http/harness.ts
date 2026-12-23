@@ -37,7 +37,7 @@ export async function apiWorld(o: ApiWorldOpts = {}) {
   w.fw.registry.addUser('orgA', 'superA', 'SUPER_ADMIN'); w.fw.registry.addUser('orgA', 'engineerA', 'SECURITY_ENGINEER');
   const hasher = new PasswordHasher(o.hasher ?? WEAK);
   // generous default limits so tests do not throttle each other; the throttling tests configure their own
-  const auth = new AdminAuth(w.fw, SECRET, { hasher, ...(o.auth as any), throttle: { perAccount: 5, perSource: 100_000, windowMs: 15 * 60_000, ...(o.auth as any)?.throttle } });
+  const auth = new AdminAuth(w.fw, SECRET, { hasher, requireSecondFactor: false /* the default (true) has its own tests: second-factor.test.ts */, ...(o.auth as any), throttle: { perAccount: 5, perSource: 100_000, windowMs: 15 * 60_000, ...(o.auth as any)?.throttle } });
   if (!o.bare) {
     let i = 0;
     for (const [u, org] of [...Object.keys(USERS_A).map((u) => [u, 'orgA']), ['adminB', 'orgB'], ['approverB', 'orgB']]) {

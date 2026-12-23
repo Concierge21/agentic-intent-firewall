@@ -35,7 +35,7 @@ All four ports are on 127.0.0.1. The remote port exists only while remote access
 - Other programs on this computer can connect to the remote port and invent a client address. This affects logs and per-address limits, not pairing or sign-in.
 - The launcher link is visible to other accounts on the same computer for a moment. It works once, for 2 minutes.
 - An attacker can make the public pairing page slow or use up the pairing limit. Nobody gets in that way.
-- AIF's own second factor is off until you switch it on (account menu, "Second factor"). Do that before you allow remote access. It does not stop a fake sign-in page that passes your code on at once.
+- AIF requires a second factor before you can approve anything; it asks you to set it up after you sign in. Do that before you allow remote access: until then your password alone signs in. It does not stop a fake sign-in page that passes your code on at once.
 - A personal computer sleeps, restarts and loses its connection. No uptime is promised.
 - On Windows, file protection depends on `icacls`. AIF refuses to start if that fails. Not yet tested on a real Windows computer.
 

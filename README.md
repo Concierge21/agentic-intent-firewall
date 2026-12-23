@@ -108,6 +108,7 @@ npm ci
 | `AIF_HTTP_HOST` / `AIF_HTTP_PORT` | server | default `127.0.0.1` / `8787` |
 | `AIF_TRUST_PROXY` | server | comma-separated proxy peer addresses whose `X-Forwarded-For` is used (default none) |
 | `AIF_CORS_ORIGINS` | server | comma-separated exact origins (default none) |
+| `AIF_REQUIRE_SECOND_FACTOR` | server | `1` (default): approving and widening authority need an account with a second factor. Only `0` makes it optional (not recommended) |
 | `AIF_HSTS` | server | `1` sends HSTS (only if every client uses HTTPS) |
 
 Node does not read `.env` files by itself. Export the variables, or copy `.env.example` to a private `.env` (mode 0600, never committed) and start with `node --env-file=.env ...`. **Variables already set in the environment win over the file** (Node's `--env-file` rule): an exported `AIF_ANCHOR_DIR` or `AIF_DB_PATH` silently replaces the value in `.env`, so check the environment before starting.
@@ -121,7 +122,7 @@ export AIF_DB_PATH=/var/lib/aif/aif.db AIF_ANCHOR_DIR=/var/lib/aif-anchors AIF_S
 node src/cli.ts bootstrap --org acme --user root --password-file /root/pw    # first SUPER_ADMIN; pw file mode 0600, 12-256 chars
 node src/server-main.ts                                                      # listens on 127.0.0.1:8787
 ```
-Then log in (`POST /v1/auth/login`), create agents, register tools and publish a policy over the API (section 6). **Bootstrap publishes no policy**: publish `defaultRules()` (exported from `src/index.ts`) or your own. TLS must be terminated by a reverse proxy in front of the server (HANDOFF 3-L); it is not tested here.
+Then log in (`POST /v1/auth/login`) and **set up the second factor** (`verification/C11-SECOND-FACTOR.md`): it is required, and nothing below works without it. Create agents, register tools and publish a policy over the API (section 6). **Bootstrap publishes no policy**: publish `defaultRules()` (exported from `src/index.ts`) or your own. TLS must be terminated by a reverse proxy in front of the server (HANDOFF 3-L); it is not tested here.
 
 **As a library** (in-memory by default; SQLite with `openSqliteBackend`):
 ```ts
@@ -301,7 +302,7 @@ The full table with the permission, the allowed roles and the body fields of eve
 - **Per-process state:** rate-limit, loop and breaker windows, baselines and HTTP edge limits are per process (N processes allow about N x the rate). Only the login throttle is shared.
 - **Single host, single symmetric key;** no key rotation, no KMS/HSM, no encryption at rest; `node:sqlite` is experimental; power-loss durability untested.
 - **Rollback anchor is not tamper-proof;** restoring the database together with its anchor defeats it.
-- **Administrator auth:** the Argon2 implementation is not externally audited (pure JS, about 250 ms per login on 2 vCPU); the second factor (authenticator codes) is off by default; no passkeys, SSO or breached-password checks; lockout can be abused to lock a known account out for 15 minutes; restore brings back passwords changed and users disabled after the backup.
+- **Administrator auth:** the Argon2 implementation is not externally audited (pure JS, about 250 ms per login on 2 vCPU); the second factor (authenticator codes, required by default) does not stop a fake sign-in page; no passkeys, SSO or breached-password checks; lockout can be abused to lock a known account out for 15 minutes; restore brings back passwords changed and users disabled after the backup.
 - **HTTP:** no in-process TLS (bearer tokens without TLS are unsafe); duplicate JSON keys are not detected; no OpenAPI document; no route to list users or agents.
 - **Amounts:** below one micro-unit they round to zero; above `MAX_AMOUNT` they cannot be processed (refused).
 - **Memory backend** has no transactional rollback and keeps nothing across restarts.
