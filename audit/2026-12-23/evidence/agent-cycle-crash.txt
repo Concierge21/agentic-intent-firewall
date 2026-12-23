@@ -1,0 +1,3 @@
+$ node src/ops/cycle.ts --demo <dir> --attack --propose <400 kB patch>
+cycle failed: maintenance agent exited 13: 
+cycle exit 2

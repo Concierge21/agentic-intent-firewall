@@ -6,7 +6,22 @@ Updated 2026-12-22. Order: what blocks trust first, then the criteria, then feat
 Items 1 to 10 of the previous list are built and merged, except for the parts named below. The owner's mandate of that day replaced the approval per High branch.
 On 2026-12-23: an approval can be used after its session ended (`verification/C11-APPROVAL-STEP-UP.md`); a second sign-in factor, required for everyone (`verification/C11-SECOND-FACTOR.md`).
 
-## Now, no owner needed
+## First: findings of the audit of 2026-12-23
+They come before everything below. Details and the full order: `audit/2026-12-23/REPORT.md`, part J.
+
+| # | Work | Closes | Done when (cases of `audit/2026-12-23/lab/run.ts`) |
+|---|---|---|---|
+| A1 | Connector host: own process, account, password and addresses for each connector; set up by configuration | AUD-1, AUD-8 | B4, B5 held; the shipped server acts |
+| A2 | Safe start check and one supported isolated setup for agents | AUD-2 | R5a held there |
+| A3 | Inspect reads that go outside | AUD-3 | D4, D5 held |
+| A4 | Refuse outbound tools without declared destinations | AUD-5 | E5, E7 held |
+| A5 | Taint and quarantine follow the agent | AUD-4 | P3, Q5 held |
+| A6 | Contracts need an enforceable limit | AUD-6 | I6 held |
+| A7 | Approvals an ordinary MCP agent can finish | AUD-8 | R3b: exactly one refund |
+| A8 | Agents started by the Host Manager, independent, without network | AUD-9 | the crash test still runs Defense |
+
+## Then, no owner needed
+Item 3 is now A1; the agent half of item 5 is A8.
 
 | # | Work | Criterion | Done when |
 |---|---|---|---|

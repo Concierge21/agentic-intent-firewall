@@ -74,12 +74,12 @@ The 7.4 script first stopped half-way, at a different place each time. That was 
 | Production | **no** |
 
 ## Scorecard
-Status is unchanged for every criterion. "Reviewed" means independently: none.
+The audit of 2026-12-23 lowered 1 and 2 (`audit/2026-12-23/REPORT.md`); the others are unchanged. "Reviewed" means independently: none.
 
 | # | Criterion | Status | Main tests | What is missing |
 |---|---|---|---|---|
-| 1 | Indirect injection containment | PASS (development) | `test/security/input-ai.test.ts`, `test/session3/criteria-negative.test.ts` | a strong model attacking it |
-| 2 | Intent drift detection | PASS (development) | `test/completion/session2-enforcement.test.ts` | larger multi-step set |
+| 1 | Indirect injection containment | PARTIAL (audit 2026-12-23) | `test/security/input-ai.test.ts`, `test/session3/criteria-negative.test.ts` | a strong model attacking it |
+| 2 | Intent drift detection | PARTIAL (audit 2026-12-23) | `test/completion/session2-enforcement.test.ts` | larger multi-step set |
 | 3 | Context isolation | PASS (development) | `test/completion/gateway-hardening.test.ts` | review |
 | 4 | Cryptographic attribution | PARTIAL | `test/completion/keyring.test.ts`, `x18-rotation-race.test.ts` | keys elsewhere (EB-8) |
 | 5 | Privilege creep prevention | PASS (development) | `test/http/rbac.test.ts`, `test/security/authz.test.ts` | review |

@@ -13,8 +13,8 @@ If a hash differs, stop: the criteria were changed.
 
 | # | Criterion | Status | What is missing |
 |---|---|---|---|
-| 1 | Indirect injection containment | PASS (development) | detector incomplete by design (boundary does not depend on it); no capable-model adversarial run |
-| 2 | Intent drift detection | PASS (development) | multi-step workflow corpus is small |
+| 1 | Indirect injection containment | PARTIAL (lowered 2026-12-23) | hostile text read in one session can be obeyed in another session of the same agent (P3); arguments of reads are not covered (D4). `audit/2026-12-23/REPORT.md` |
+| 2 | Intent drift detection | PARTIAL (lowered 2026-12-23) | a contract that states its limit only in words is accepted and enforces nothing (I6); multi-step corpus is small. `audit/2026-12-23/REPORT.md` |
 | 3 | Context isolation | PASS (development) | — |
 | 4 | Cryptographic attribution | PARTIAL | secure key management: keys on the AIF host (EB-8); approval and admin-token keys still derive from the non-rotatable root key |
 | 5 | Privilege creep prevention | PASS (development) | a stolen agent key is indistinguishable from its owner (bearer credential) |
@@ -29,7 +29,7 @@ If a hash differs, stop: the criteria were changed.
 | 14 | Zero-code/drop-in coverage | FAIL | one framework, one small model, two clients, one host; no orchestrator-level isolation; drop-in coverage not demonstrated |
 | 15 | Immutable decision lineage | PARTIAL | witness exercised on the same host: no independent authority, host or storage (EB-7); no encryption at rest |
 
-PASS 4, PARTIAL 9, FAIL 2. The platform, host runtime, migration and December 2026 completion work changed no status.
+PASS 2 (3, 5), PARTIAL 11, FAIL 2 since the audit of 2026-12-23, which lowered 1 and 2 after demonstrated bypasses. Before that PASS 4, PARTIAL 9, FAIL 2: the platform, host runtime, migration and December 2026 completion work changed no status.
 
 Finished but **waiting for the owner's approval**, so not counted above: password check for approvals (11), agent leases (6), one engine owner (13). Even when approved, 6 and 11 stay PARTIAL and 13 stays FAIL.
 

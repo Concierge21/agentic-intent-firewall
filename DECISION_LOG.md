@@ -28,3 +28,5 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1222 | 2026-12-23 | The second factor is **off by default**; a setting makes it a duty | Switching it on for everybody would lock out existing accounts and scripts. The owner decides | Done, duty is the owner's decision |
 | DEC-1223 | 2026-12-23 | Migration number 9; number 8 stays free for Q59 | Shipped migrations cannot be renumbered, and the Q59 package already names 8 | Done |
 | DEC-1224 | 2026-12-23 | **Owner:** the second factor is required for everyone. Replaces the default of DEC-1222 | Asked and answered in the session. Applied to server, Host Manager and library; whoever runs AIF can still make it optional, with a warning at every start | Done |
+| DEC-1225 | 2026-12-23 | Lower criteria 1 and 2 from PASS (development) to PARTIAL | The audit carried out bypasses that their text rules out. Wording and thresholds are untouched, the locked files too | Done |
+| DEC-1226 | 2026-12-23 | The audit changes no code in `src/`; repairs follow the order in `audit/2026-12-23/REPORT.md` | The owner asked for findings first | Done |
