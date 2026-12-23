@@ -122,14 +122,14 @@ export class OpsBroker {
         return { events: events.slice(-2000), lastHandledSeq: last, facts: { chainOk: T.fw.verifyAudit(T.reader, T.orgId).ok, unauthenticatedFailures: Number(db.get<any>("SELECT COUNT(*) AS n FROM audit WHERE org_id='_unauthenticated' AND ts>=?", now - 600_000)?.n ?? 0) },
           contained: { agents: T.fw.registry.listAgents(T.orgId).filter((x) => x.status !== 'active').map((x) => x.id), sessions: db.all<any>('SELECT id FROM sessions WHERE org_id=? AND injection_suspected=1', T.orgId).map((x) => x.id), breaker: T.fw.registry.orgs.get(T.orgId)?.suspended === true } }; }
       case 'observe_recovery': { const p = this.points(); const good = p.filter((x) => x.state === 'VERIFIED').at(-1); return { points: p.slice(-20), rpo: { targetMs: TARGETS.rpoMs, actualMs: good ? now - good.at : null }, rto: { targetMs: TARGETS.rtoMs, lastRestoreMs: good?.restoreMs ?? null } }; }
-      case 'observe_changes': return { changes: changeViews(this.journal.list()) };
+      case 'observe_changes': return { changes: changeViews(this.journal.list()).map(({ title: _t, why, ...v }) => ({ ...v, why: why.length })) };   // a title and file names are written by the author of the change: people read them, agents do not
       case 'read_research_intake': return { items: JSON.parse(fs.readFileSync(this.o.intakePath ?? path.join(T.repo, 'research/intake.json'), 'utf8')).items };
       case 'verify_audit_independently': {
         const mine = recomputeChains(T.dbPath); const earlier = this.journal.list('verifier.heads').at(-1)?.body.heads ?? []; const problems = [...mine.filter((c) => !c.ok).map((c) => `${c.org}: ${c.problem}`), ...compareWithEarlier(mine, earlier, T.dbPath)];
         log('verifier.audit', { ok: !problems.length, problems }); if (!problems.length) log('verifier.heads', { heads: mine.map((c) => ({ org: c.org, entries: c.entries, head: c.head })) });
         return { ok: !problems.length, problems, entries: mine.reduce((n, c) => n + c.entries, 0), comparedWithEarlier: earlier.length, engineSays: T.fw.verifyAudit(T.reader, T.orgId).ok }; }
       case 'verify_recovery_independently': { const r = checkPoint(path.join(this.o.dir, 'recovery'), a.point, T.dbPath, (from, to) => openPoint(from, to, this.o.backupKey)); log('verifier.recovery', { point: a.point, ...r }); return r; }
-      case 'challenge_change': { const { v, c } = this.view(a.change); const r = await challenge(T.repo, c, v.cls, this.o.verifierSuite ?? VERIFIER_SUITE); log('change.challenged', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r }; }
+      case 'challenge_change': { const { v, c } = this.view(a.change); const r = await challenge(T.repo, c, v.cls, this.o.verifierSuite ?? VERIFIER_SUITE); log('change.challenged', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r, problems: r.problems.map((p) => p.replace(/^(own security suite fails|could not reproduce): .*$/s, '$1 (details in the journal)')) }; }   // test names come from the change itself
       case 'record_verdict': {
         const { v, author } = this.view(a.change, a.hash); need(author !== actor, 'SELF_VERIFICATION'); need(['PASS', 'FAIL'].includes(a.verdict), 'VERDICT');
         const ch = this.journal.list('change.challenged').filter((e) => e.body.change === v.id && e.body.hash === v.hash).at(-1); need(ch, 'NO_CHALLENGE_FOR_THIS_VERSION');
@@ -144,7 +144,7 @@ export class OpsBroker {
         const { v, c } = this.view(a.change); const files = parsePatch(c.patch); let r: Record<string, unknown>;
         try { r = await withPatchedClone(T.repo, c.baseCommit, c.patch, async (d) => { const tests = impactedTests(d, files.filter((f) => !f.isDelete).map((f) => f.path)); const tc = await typecheck(d); const t = await runTests(d, tests, 12 * 60_000); return { ok: tc && t.ok, typecheck: tc, impacted: tests.length, tests: t.tests, fail: t.fail, failing: t.failing, networkIsolated: networkIsolation() }; }); }
         catch (e) { r = { ok: false, error: (e as Error).message.slice(0, 80) }; }
-        log('change.tested', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r }; }
+        log('change.tested', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r, ...(r.failing ? { failing: (r.failing as string[]).length } : {}), ...(r.error ? { error: 'COULD_NOT_TEST' } : {}) }; }
       case 'create_recovery_point': { const m = await createPoint(T.backend, this.o.targetKey, path.join(this.o.dir, 'recovery'), now, this.o.targetKeyring, this.o.backupKey); log('recovery.point', m); return { point: m.id, bytes: m.bytes, state: 'UNVERIFIED' }; }
       case 'test_restore': { need(this.points().some((p) => p.id === a.point), 'NO_SUCH_POINT'); const r = await testRestore(path.join(this.o.dir, 'recovery'), a.point, this.o.targetKey, now, this.o.targetKeyring, this.o.backupKey); log('recovery.tested', r); return r; }
       case 'record_recovery_readiness': {

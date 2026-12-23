@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { inspectText, normalizeText } from './normalize.ts';
+export { normalizeText } from './normalize.ts';
 
 interface Pattern { type: string; re: RegExp; validate?: (m: string) => boolean }
 function ibanOk(m: string): boolean {
@@ -85,7 +86,7 @@ function splitTypes(s: string): Record<string, number> {
   }
   return c;
 }
-const CHAINED = /(?:[spr]k_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,})/g;
+export const CHAINED = /(?:[spr]k_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,})/g;
 export interface SplitScan { types: Record<string, number>; leafIdx: Map<number, string>; incomplete: boolean }
 export function splitScan(v: unknown): SplitScan {
   const { leaves, total } = leavesOf(v); const types: Record<string, number> = {}; const leafIdx = new Map<number, string>();

@@ -117,8 +117,8 @@
   {
    "id": "AR19-gateway-with-keys",
    "file": "src/mcp/server-main.ts",
-   "old": "  try { fw.agentCalledFrom(env('AIF_AGENT_KEY'), 'same-account'); } catch",
-   "new": "  try { /* nothing */ } catch"
+   "old": "try { from = fw.agentCalledFrom(ticket, 'same-account'); } catch",
+   "new": "try { from = 'in-process'; } catch"
   },
   {
    "id": "AR20-launcher-variables",
@@ -129,8 +129,8 @@
   {
    "id": "AR21-report-without-room",
    "file": "src/owner/server.ts",
-   "old": " || f.m === 'outbound-record') { if",
-   "new": " ) { if"
+   "old": "f.m !== 'places' && f.m !== 'room') { if",
+   "new": "f.m !== 'places' && f.m !== 'room' && f.m !== 'outbound-record') { if"
   }
  ]
 }

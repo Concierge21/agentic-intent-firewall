@@ -8,7 +8,7 @@ import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
-import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort } from '../ports.ts';
+import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort, OutgoingPort } from '../ports.ts';
 import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
@@ -523,6 +523,13 @@ export class SqliteCounters implements CounterPort {
 }
 
 /* ------------------------------------------------------------------ Session 2 (P-15): org DLP policies (migration 7) */
+export class SqliteOutgoing implements OutgoingPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  add(orgId: string, agentId: string, sealed: string, at: number): void { this.db.run('INSERT INTO agent_outgoing (org_id,agent_id,at,sealed) VALUES (?,?,?,?)', orgId, agentId, at, sealed); }
+  recent(orgId: string, agentId: string, since: number, max: number): string[] { return this.db.all<Row>('SELECT sealed FROM agent_outgoing WHERE agent_id=? AND org_id=? AND at>? ORDER BY seq DESC LIMIT ?', agentId, orgId, since, max).map((r) => String(r.sealed)).reverse(); }
+  prune(before: number): void { this.db.run('DELETE FROM agent_outgoing WHERE at<?', before); }
+}
 export class SqliteDlpPolicies implements DlpPolicyPort {
   private db: Db;
   constructor(db: Db) { this.db = db; }

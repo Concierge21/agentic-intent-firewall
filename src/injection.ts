@@ -32,3 +32,19 @@ export function detectInjection(text: string): InjectionReport {
   if (encodedHit) { score += 1; signals.push('encoded-payload'); }
   return { suspected: score >= 3, score, signals };
 }
+
+/**
+ * AUD-7 (case P5): the first place in an answer that holds a sentence rather than a value: five words or more, or anything that looks like an instruction.
+ * Names, numbers, dates, identifiers and most addresses are values. `trusted`: fields the owner vouches for. A shorter hostile text is not recognized.
+ */
+export function sentenceIn(v: unknown, trusted: string[] = []): string | undefined {
+  if (trusted.includes('*')) return undefined; let at: string | undefined; let n = 0;
+  const walk = (x: unknown, field: string, d: number) => {
+    if (at !== undefined || trusted.includes(field)) return; if (d > 12 || ++n > 20_000) { at = field || '(too large to look through)'; return; }
+    if (typeof x === 'string') { if ((x.match(/[\p{L}]{2,}/gu)?.length ?? 0) >= 5 && /\s/.test(x.trim()) || detectInjection(x).score > 0) at = field || '(text)'; }
+    else if (Array.isArray(x)) for (const y of x) walk(y, field, d + 1);
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (sentenceKey(k)) at ??= field || '(text)'; walk(y, k, d + 1); }
+  };
+  walk(v, '', 0); return at;
+}
+const sentenceKey = (k: string) => (k.match(/[\p{L}]{2,}/gu)?.length ?? 0) >= 5 && /\s/.test(k);

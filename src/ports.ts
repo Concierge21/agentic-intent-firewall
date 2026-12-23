@@ -102,6 +102,9 @@ export interface DlpPolicyPort {
   put(orgId: string, policy: import('./dlp.ts').DlpPolicy, expectedVersion: number, by: string, at: number): boolean;
 }
 
+/** AUD-8: what an agent has sent in small pieces, sealed; the store never sees the text (src/outgoing.ts). */
+export interface OutgoingPort { add(orgId: string, agentId: string, sealed: string, at: number): void; /** newest `max`, oldest first */ recent(orgId: string, agentId: string, since: number, max: number): string[]; prune(before: number): void }
+
 /** Session 2 (P-26): sliding-window event counters for rate, loop and circuit-breaker decisions. */
 export interface CounterPort {
   /** Number of events with at > since. */
@@ -195,7 +198,7 @@ export interface Backend {
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
-  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort; credentials: CredentialPort;
+  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort; credentials: CredentialPort; outgoing: OutgoingPort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**

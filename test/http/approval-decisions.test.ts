@@ -87,7 +87,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
   test(`[${backend}] separation of duties: the user who opened the session cannot decide; the attempt is audited`, async () => {
     const w = await apiWorld({ backend });
     try {
-      const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'adminA', instruction: 'refunds (opened by an admin)', intentContract: { objective: 'refunds', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } as any);
+      const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'adminA', instruction: 'refunds (opened by an admin)', intentContract: { objective: 'refunds', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } as any);
       const id = await held(w, 450, 'sod', s.id); await w.login('adminA');
       const r = await post(w, 'adminA', id, { decision: 'APPROVED', expectedBindingHash: rec(w, id).bindingHash });
       assert.equal(r.status, 403); assert.equal(r.json.error.code, 'SEPARATION_OF_DUTIES');

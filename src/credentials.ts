@@ -18,6 +18,9 @@ export const PROOF_WINDOW_MS = 30_000;
 const OVERLAP_MS = 10_000;
 /** This much backwards is ordinary clock correction; more, and AIF no longer knows what has expired. */
 const CLOCK_TOLERANCE_MS = 60_000;
+/** AIF's own process and its five internal agents, whose tools are all AIF's. */
+const INSIDE = new Set(['in-process', 'operations']);
+export const UNSEEN = 'outside AIF: files, pages and messages this agent reads by itself';
 /** One admitted call. Only this class's authority can make one; an object that merely looks the same is refused. */
 export class AgentCall {
   readonly orgId: string; readonly agentId: string; readonly sessionId: string; readonly credentialId: string; readonly family: string; readonly tools: ReadonlySet<string>; readonly workspace: string;
@@ -87,8 +90,17 @@ export class CredentialAuthority {
   /* ---------------------------------------------------------------- issue and renewal */
   private grant(a: AgentRecord, s: SessionRecord, publicKey: string, workspace: string, now: number, x: { family: string; gen: number; before?: string[]; until?: number; via: string }): IssuedCredential {
     const r: AgentCredentialRecord = { id: randomId('crd'), family: x.family, gen: x.gen, orgId: a.orgId, agentId: a.id, sessionId: s.id, userId: s.userId, workspace, publicKey, tools: this.toolsOf(a, s, x.before), context: this.context(a, s), epoch: a.epoch, issuedAt: now, expiresAt: Math.min(now + this.d.ttlMs, s.expiresAt, x.until ?? Infinity) };
-    this.s.put(r); this.s.sawTime(a.orgId, now);
+    this.s.put(r); this.s.sawTime(a.orgId, now); this.unseen(a, s, workspace);
     this.d.audit(a.orgId, 'agent.credential.issued', { agentId: a.id, sessionId: s.id, credentialId: r.id, family: r.family, generation: r.gen, workspace, tools: r.tools, expiresAt: r.expiresAt, via: x.via }); return this.view(r);
+  }
+  /**
+   * AUD-7 (case P4): an agent outside AIF's own process reads files, web pages and messages that never pass through AIF. AIF cannot know what they say, so
+   * the session counts as having read something untrusted from the start: people decide about its changes. Only the person who opens the session can vouch for
+   * that content, with a reason, in the contract. Taking it back later taints the session at the next renewal; giving it later does not clean it.
+   */
+  private unseen(a: AgentRecord, s: SessionRecord, workspace: string): void {
+    if (INSIDE.has(workspace) || this.d.backend.intents.getContract(s.id)?.contract.outsideContentTrusted || s.taintSources.includes(UNSEEN)) return;
+    this.d.backend.registry.taintSession(s.id, UNSEEN, false); this.d.audit(a.orgId, 'provenance.unseen', { agentId: a.id, sessionId: s.id, workspace, note: 'content this agent reads without AIF counts as untrusted' });
   }
   private view(r: AgentCredentialRecord): IssuedCredential { return { credentialId: r.id, sessionId: r.sessionId, agentId: r.agentId, tools: r.tools, issuedAt: r.issuedAt, expiresAt: r.expiresAt }; }
   /** Runs a decision that may end something (a family, a ticket) and then refuse: what it ended must stay ended, so the refusal is thrown after the commit. */
@@ -109,8 +121,8 @@ export class CredentialAuthority {
           this.d.incident(t.orgId, 'CREDENTIAL_THEFT_SUSPECTED', 'high', a.id, t.sessionId, `A ticket of agent '${a.name}' was presented a second time by another holder. Its credential was ended. Find out who else had the ticket, then open a new one.`);
           return new CredentialRefused('TICKET_REUSED', 'This ticket was already used; its credential was ended', a);
         }
-        if (t.droppedAt !== undefined || now >= t.expiresAt || !a || a.epoch !== t.epoch) return none(); sessionId = t.sessionId;
-        if (!this.s.useTicket(t.id, now)) return none();
+        if (t.droppedAt !== undefined || !a || a.epoch !== t.epoch) return none(); sessionId = t.sessionId;
+        if (!this.s.useTicket(t.id, now)) return none();                      // one winner, and only before it runs out
       } else {
         a = reg.authenticate(raw); if (!a) return none(); const now = this.time(a.orgId);
         if (a.keyIssuedAt !== undefined && now - a.keyIssuedAt > this.d.keyTtlMs) return new CredentialRefused('AGENT_KEY_EXPIRED', 'Agent key is older than the maximum key lifetime; rotate it', a); if (a.keyIssuedAt !== undefined) until = a.keyIssuedAt + this.d.keyTtlMs;
@@ -179,6 +191,8 @@ export class CredentialAuthority {
     const r = id ? this.s.get(id) : undefined; if (!r || r.revokedAt !== undefined || r.sessionId !== sessionId) return false; const a = this.d.backend.registry.agents.get(r.agentId), s = this.d.backend.registry.sessions.get(sessionId);
     try { const now = this.time(r.orgId); return now < r.expiresAt && !!a && a.epoch === r.epoch && !!s && s.expiresAt > now; } catch { return false; }
   }
+  /** Why a credential was ended by somebody, if it was. A newer enrollment or its own end is no reason to stop an action under way. */
+  revokedFor(id: string | undefined): string | undefined { const r = id ? this.s.get(id) : undefined; return r?.revokedAt === undefined || r.revokedFor === 'replaced by a new enrollment' ? undefined : `the credential was ended (${r.revokedFor ?? 'revoked'})`; }
   familyOf(id: string | undefined): string | undefined { return id ? this.s.get(id)?.family : undefined; }
   oldKey(a: AgentRecord, op: string): void { this.d.audit(a.orgId, 'agent.credential.refused', { agentId: a.id, code: 'LEGACY_KEY_REFUSED', op }); }
 

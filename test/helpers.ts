@@ -53,7 +53,7 @@ export function world(opts: { limits?: { perMinute?: number; dailySpend?: number
   const { agentId, apiKey } = fw.registerAgent(A.admin, 'orgA', { name: 'SalesAutomation-01', grants, limits: opts.limits });
   // Session 2: state-changing actions need an intent contract and a requestId. The fixture contract is the owner's explicit
   // "anything the grants allow" contract; tests of contract enforcement pass their own (or contract: false).
-  const FIXTURE_CONTRACT = { objective: 'Help customers with orders and refunds (test fixture contract)', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] };
+  const FIXTURE_CONTRACT = { objective: 'Help customers with orders and refunds (test fixture contract)', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' };
   const session = (scopeTools?: string[], contract: false | Record<string, unknown> | undefined = opts.contract) =>
     fw.openSession({ orgId: 'orgA', agentId, userId: A.owner, instruction: 'Help customers with orders and refunds', scopeTools, intentContract: contract === false ? undefined : (contract ?? FIXTURE_CONTRACT) });
   let n = 0; let rq = 0;

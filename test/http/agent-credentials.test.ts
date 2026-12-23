@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Firewall } from '../../src/index.ts';
 import { CredentialHolder, CredentialedEngine, HeldKey } from '../../src/agent-proof.ts';
+import { HttpAgent } from '../../src/http/agent.ts';
 import { sha256 } from '../../src/crypto.ts';
 import { EngineClient } from '../../src/owner/client.ts';
 import { serveEngine } from '../../src/owner/server.ts';
@@ -26,6 +27,7 @@ const ask = (w: AW, h: Held, method: string, p: string, body?: unknown, x: { ske
   return plain(w.base, method, p, { token: x.token ?? signed(h, m, q, t, w.clock.t - Date.now() + (x.skew ?? 0)), body });
 };
 const read = (w: AW, h: Held, sessionId: string) => ask(w, h, 'POST', '/v1/agent/submit', { sessionId, tool: 'get_customer', args: { id: ++n } });
+const ticketLike = () => `aife.tkt_${'0'.repeat(24)}.${'A'.repeat(43)}`;
 const errorOf = (r: any) => r.json?.error?.code ?? codesOf(r)[0];
 
 for (const backend of ['memory', 'sqlite'] as const) {
@@ -127,6 +129,14 @@ for (const backend of ['memory', 'sqlite'] as const) {
 test('the lifetime and the migration period are bounded by configuration checks', () => {
   for (const agentCredentialTtlMs of [0, 999, 900_001, 1.5, NaN, Infinity]) assert.throws(() => new Firewall({ signingKey: SECRET, agentCredentialTtlMs }), /agentCredentialTtlMs/);
   for (const until of [Date.now() + 31 * 86_400_000, NaN, Infinity]) assert.throws(() => new Firewall({ signingKey: SECRET, legacyAgentKeys: { until } }), /30 days/);
+});
+
+test('the HTTP client for an agent\'s launcher: enrolls, signs each request, renews under a changed policy, and refuses an unencrypted way to another computer', async () => {
+  const w = await apiWorld({ fw: { ...NOLEGACY, now: Date.now } }); const s = w.session().id; const a = new HttpAgent(w.base, ticket(w, s)); try {
+    assert.equal(await a.sessionId(), s); const ask1 = (id: number) => a.call('POST', '/v1/agent/submit', { sessionId: s, tool: 'get_customer', args: { id } }); assert.equal((await ask1(1)).body.data.status, 'EXECUTED'); assert.equal((await a.call('GET', '/v1/agent/executions?idempotencyKey=none')).status, 404);
+    w.fw.publishPolicy('adminA', 'orgA', w.fw.policies.current('orgA').rules, 'again'); assert.equal((await ask1(2)).body.data.status, 'EXECUTED'); w.fw.suspendAgent('adminA', 'orgA', w.agentId, 'test'); assert.equal((await ask1(3)).body.data.status, 'DENIED');
+    await assert.rejects(new HttpAgent(w.base, ticketLike()).sessionId(), (e: any) => e.code === 'UNAUTHENTICATED'); assert.throws(() => new HttpAgent('http://aif.example', 'x'), /https/);
+  } finally { a.close(); await w.close(); }
 });
 
 test('an MCP gateway over the engine socket: enrolls once, renews in time with a new key, and stops when the agent is suspended', async () => {

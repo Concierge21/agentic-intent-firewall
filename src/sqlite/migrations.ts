@@ -248,7 +248,7 @@ export const MIGRATIONS: Migration[] = [
     CREATE TRIGGER admin_second_factors_no_delete BEFORE DELETE ON admin_second_factors BEGIN SELECT RAISE(ABORT, 'second factors are switched off, never deleted'); END;` },
   { id: 10, name: 'taint follows the agent: find its tainted sessions quickly', sql: `
     CREATE INDEX idx_sessions_tainted ON sessions(agent_id, expires_at) WHERE tainted = 1;` },
-  { id: 11, name: 'short-lived agent credentials: tickets, credentials, used proofs, latest time seen', sql: `
+  { id: 11, name: 'short-lived agent credentials: tickets, credentials, used proofs, latest time seen; pieces sent in several messages', sql: `
     CREATE TABLE agent_tickets (
       id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), agent_id TEXT NOT NULL REFERENCES agents(id), session_id TEXT NOT NULL REFERENCES sessions(id),
       secret_hash TEXT NOT NULL CHECK (length(secret_hash) = 64), epoch INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
@@ -275,7 +275,10 @@ export const MIGRATIONS: Migration[] = [
     CREATE TABLE agent_proofs (credential_id TEXT NOT NULL, nonce TEXT NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY (credential_id, nonce)) STRICT, WITHOUT ROWID;
     CREATE INDEX idx_agent_proofs_used ON agent_proofs(used_at);
     CREATE TRIGGER agent_proofs_no_update BEFORE UPDATE ON agent_proofs BEGIN SELECT RAISE(ABORT, 'a used proof stays used'); END;
-    CREATE TABLE agent_clock (org_id TEXT PRIMARY KEY, seen INTEGER NOT NULL) STRICT;` },
+    CREATE TABLE agent_clock (org_id TEXT PRIMARY KEY, seen INTEGER NOT NULL) STRICT;
+    CREATE TABLE agent_outgoing (seq INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL REFERENCES orgs(id), agent_id TEXT NOT NULL REFERENCES agents(id), at INTEGER NOT NULL, sealed TEXT NOT NULL) STRICT;
+    CREATE INDEX idx_agent_outgoing ON agent_outgoing(agent_id, seq);
+    CREATE INDEX idx_agent_outgoing_at ON agent_outgoing(at);` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

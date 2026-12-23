@@ -7,11 +7,12 @@
  */
 import http from 'node:http';
 import os from 'node:os';
-import { apiWorld } from '../test/http/harness.ts';
+import { apiWorld, enrollOverHttp, signed } from '../test/http/harness.ts';
 
 const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+let held: import('../test/support/agent-client.ts').Held;
 function req(base: string, method: string, path: string, token?: string, body?: unknown): Promise<number> {
-  const u = new URL(base); const b = body === undefined ? undefined : JSON.stringify(body);
+  const u = new URL(base); const b = body === undefined ? undefined : JSON.stringify(body); if (path.startsWith('/v1/agent/')) token = signed(held, method, path, b ?? '');
   return new Promise((res, rej) => {
     const r = http.request({ host: u.hostname, port: u.port, method, path, agent, headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(b ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(b)) } : {}) } }, (s) => { s.resume(); s.on('end', () => res(s.statusCode ?? 0)); });
     r.on('error', rej); if (b) r.write(b); r.end();
@@ -21,7 +22,7 @@ const pct = (a: number[], p: number) => { const s = [...a].sort((x, y) => x - y)
 console.log(`environment: node ${process.version}, ${os.cpus().length} vCPU (${os.cpus()[0]?.model.trim()}), ${os.platform()}/${os.arch()}; database files in ${os.tmpdir()}`);
 for (const backend of ['memory', 'sqlite'] as const) {
   const w = await apiWorld({ backend, limits: { perMinute: 1e9 } });
-  const tok = await w.login('auditorA'); await w.login('adminA'); const sid = await w.openSession();
+  const tok = await w.login('auditorA'); await w.login('adminA'); const sid = await w.openSession(); held = (await enrollOverHttp(w.base, w.fw.issueAgentTicket('ownerA', 'orgA', sid).ticket)).h!; held.skew = held.c.issuedAt - Date.now();
   const n = backend === 'memory' ? 1000 : 300;
   const cases: Array<[string, (i: number) => Promise<number>, number]> = [
     ['GET /v1/health', () => req(w.base, 'GET', '/v1/health'), 200],

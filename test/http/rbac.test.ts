@@ -23,7 +23,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}), 'POST /v1/approvals/:approvalId/resume': () => ({}), 'POST /v1/admin/users/:userId/second-factor/reset': () => ({}),
   'POST /v1/sessions/:sessionId/ticket': () => ({}), 'POST /v1/credentials/clock-reset': () => ({}), 'POST /v1/credentials/:credentialId/revoke': () => ({ reason: 'matrix' }), 'POST /v1/agents/:agentId/compromised': () => ({ reason: 'matrix' }),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
-  'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, expectedVersion: 1 }),
+  'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
   'POST /v1/sessions/:sessionId/content': () => ({ source: 'matrix', trust: 'UNTRUSTED_EXTERNAL', text: 'hello' }),
   'POST /v1/policy/simulate': () => ({ agentId: FAKE.agentId, tool: 'get_customer', args: { id: 1 } }),

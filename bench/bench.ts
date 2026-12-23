@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../src/index.ts'; import { Firewall } from '../test/support/agent-client.ts';      // enrolls and signs as a real agent; its signing time is part of the measurement
 
 const N = Number(process.env.N ?? 20000);
 const fw = new Firewall({ signingKey: 'bench-signing-key-0123456789abcdef', rateLimitPerMinute: 1e9, loopThreshold: 1e9, breakerThreshold: 1e9 });

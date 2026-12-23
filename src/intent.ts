@@ -33,6 +33,8 @@ export interface IntentContract {
   onDeviation?: 'BLOCK' | 'REQUIRE_APPROVAL';
   /** Session 2: absolute expiry (ms since epoch). An expired contract authorizes no state change. */
   expiresAt?: number;
+  /** Why everything the agent can read WITHOUT AIF (files, pages, messages) is free of strangers' text. Without it the session counts as having read something untrusted. */
+  outsideContentTrusted?: string;
 }
 export interface StoredContract { sessionId: string; orgId: string; version: number; contract: IntentContract; contractHash: string; updatedBy: string; updatedAt: number }
 export interface SessionUsage { actions: number; amount: number; perTool: Record<string, number> }
@@ -54,18 +56,19 @@ const posNum = (v: unknown, name: string): number | undefined => {
 export function validateContract(raw: unknown): IntentContract {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new AifError('INVALID', 'intent contract must be an object');
   const r = raw as Record<string, unknown>;
-  const allowed = new Set(['objective', 'allowedKinds', 'allowedTools', 'resources', 'destinations', 'maxAmountPerAction', 'maxTotalAmount', 'maxActions', 'maxActionsPerTool', 'onDeviation', 'expiresAt']);
+  const allowed = new Set(['objective', 'allowedKinds', 'allowedTools', 'resources', 'destinations', 'maxAmountPerAction', 'maxTotalAmount', 'maxActions', 'maxActionsPerTool', 'onDeviation', 'expiresAt', 'outsideContentTrusted']);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new AifError('INVALID', `intent contract: unknown field '${k}'`);
   if (typeof r.objective !== 'string' || !r.objective.trim() || r.objective.length > 2000) throw new AifError('INVALID', 'intent contract: objective is required');
   const kinds = strList(r.allowedKinds, 'allowedKinds');
   if (kinds?.some((k) => !KINDS.includes(k as ToolKind))) throw new AifError('INVALID', 'intent contract: unknown action kind');
   if (r.onDeviation !== undefined && r.onDeviation !== 'BLOCK' && r.onDeviation !== 'REQUIRE_APPROVAL') throw new AifError('INVALID', "intent contract: onDeviation must be 'BLOCK' or 'REQUIRE_APPROVAL'");
+  if (r.outsideContentTrusted !== undefined && (typeof r.outsideContentTrusted !== 'string' || r.outsideContentTrusted.trim().length < 10 || r.outsideContentTrusted.length > 300)) throw new AifError('INVALID', 'intent contract: outsideContentTrusted must be the reason, 10 to 300 characters: why nothing the agent can read without AIF was written by a stranger');
   const c: IntentContract = {
     objective: r.objective.trim(), allowedKinds: kinds as ToolKind[] | undefined, allowedTools: strList(r.allowedTools, 'allowedTools'),
     resources: strList(r.resources, 'resources', 1000), destinations: strList(r.destinations, 'destinations')?.map((d) => d.toLowerCase()),
     maxAmountPerAction: posNum(r.maxAmountPerAction, 'maxAmountPerAction'), maxTotalAmount: posNum(r.maxTotalAmount, 'maxTotalAmount'),
     maxActions: posNum(r.maxActions, 'maxActions'), maxActionsPerTool: posNum(r.maxActionsPerTool, 'maxActionsPerTool'),
-    onDeviation: (r.onDeviation as IntentContract['onDeviation']) ?? 'BLOCK', expiresAt: posNum(r.expiresAt, 'expiresAt'),
+    onDeviation: (r.onDeviation as IntentContract['onDeviation']) ?? 'BLOCK', expiresAt: posNum(r.expiresAt, 'expiresAt'), outsideContentTrusted: r.outsideContentTrusted as string | undefined,
   };
   for (const k of Object.keys(c) as Array<keyof IntentContract>) if (c[k] === undefined) delete c[k];
   return c;

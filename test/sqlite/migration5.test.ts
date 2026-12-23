@@ -99,7 +99,7 @@ test('upgrading a REAL Batch 2.1-closed database (schema 1-4): every existing ro
   assert.equal(b.auth!.activeToken('tok_fixture_revoked', facts.clock + 1000), undefined, 'a token revoked by the previous release stays revoked');
   const { fw, pay } = fwOnFixture(b);
   // Session 2: state changes need an intent contract; an administrator attaches one to the pre-upgrade session first
-  if (!fw.backend.intents.getContract(facts.sessionId)) fw.amendIntentContract('adminA', 'orgA', facts.sessionId, { objective: 'post-upgrade contract for the pre-existing session', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, 0);
+  if (!fw.backend.intents.getContract(facts.sessionId)) fw.amendIntentContract('adminA', 'orgA', facts.sessionId, { objective: 'post-upgrade contract for the pre-existing session', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' }, 0);
   assert.equal(fw.audit.verify('orgA').ok, true); assert.equal(fw.policies.verify('orgA'), true);
   assert.equal(fw.containment.spentToday(facts.agentId, facts.clock + 1000), 800);
   assert.equal(fw.approvals.get('orgA', facts.consumedApprovalId)!.status, 'CONSUMED');

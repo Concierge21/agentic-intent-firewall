@@ -20,7 +20,7 @@ test('3 server processes: 18 concurrent bound decisions on one approval -> exact
     const R = (i: number, method: string, p: string, o: { token?: string; body?: unknown } = {}) => call(servers[i % 3].base, method, p, o);
     const login = async (i: number, u: string) => (await R(i, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: u, password: PW[u] } })).json.data.token as string;
     const adminA = await login(0, 'adminA'); const ap1 = await login(1, 'approverA'); const ap2 = await login(2, 'approver2A');
-    const sid = (await R(0, 'POST', '/v1/sessions', { token: adminA, body: { agentId: w.agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId;
+    const sid = (await R(0, 'POST', '/v1/sessions', { token: adminA, body: { agentId: w.agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId;
     const apr = (await R(0, 'POST', '/v1/agent/authorize', { token: w.apiKey, body: refund(sid, 750, 'mp74-a') })).json.data.approvalId;
     const other = (await R(1, 'POST', '/v1/agent/authorize', { token: w.apiKey, body: refund(sid, 640, 'mp74-b') })).json.data.approvalId;
     const h = (await R(0, 'GET', `/v1/approvals/${apr}`, { token: ap1 })).json.data.bindingHash;

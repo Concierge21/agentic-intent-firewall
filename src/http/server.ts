@@ -109,7 +109,7 @@ const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapte
   required: { t: 'array', max: 100, items: id(RE.tool) }, amountField: id(RE.tool), destinationField: id(RE.tool), urlFields: { t: 'array', max: 20, items: id(RE.tool) },
   resourceField: id(RE.tool), outputTrust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] },
   requiresIdempotencyKey: { t: 'bool' }, reversible: { t: 'bool' }, countField: id(RE.tool),
-  argumentsStayInside: { t: 'bool' }, notDestinations: { t: 'array', max: 20, items: id(RE.tool) }, fixedDestination: S.text(253, 1),
+  argumentsStayInside: { t: 'bool' }, trustedText: { t: 'array', max: 40, items: S.text(80, 1) }, notDestinations: { t: 'array', max: 20, items: id(RE.tool) }, fixedDestination: S.text(253, 1),
 } };
 const agentReqSchema: Schema = { t: 'object', required: ['sessionId', 'tool', 'args'], props: {
   sessionId: id(RE.session), tool: id(RE.tool), args: { t: 'json-object' }, idempotencyKey: id(RE.idem), approvalId: id(RE.approval),

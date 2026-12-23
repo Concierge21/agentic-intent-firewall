@@ -9,6 +9,7 @@ import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
 import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, termsOf, validateDlpPolicy } from './dlp.ts';
 import type { DlpPolicy } from './dlp.ts';
+import { KEEP, KEEP_MS, completes, openPieces, piecesOf, sealPieces } from './outgoing.ts';
 import { AgentCall, CredentialAuthority, CredentialRefused, DEFAULT_CREDENTIAL_TTL_MS, MAX_CREDENTIAL_TTL_MS, MAX_LEGACY_MS, OLD_KEY } from './credentials.ts';
 import { PAYLOAD } from './agent-proof.ts';
 import type { IssuedCredential } from './agent-proof.ts';
@@ -38,6 +39,7 @@ function loosens(prev: ToolSpec, next: ToolSpec): string[] {
   if ((KIND_RANK[next.kind] ?? 0) < (KIND_RANK[prev.kind] ?? 0)) out.push(`kind ${prev.kind} -> ${next.kind}`);
   const trusted = (t?: string) => t === 'TRUSTED_SYSTEM' || t === 'OWNER';
   if (trusted(next.outputTrust) && !trusted(prev.outputTrust)) out.push('output trusted');
+  if ((next.trustedText ?? []).some((f) => !prev.trustedText?.includes(f))) out.push('text in answers trusted');
   if (next.resultRedaction === 'none' && prev.resultRedaction !== 'none') out.push('result redaction off');
   if (prev.amountField && next.amountField !== prev.amountField) out.push('amount field changed');
   if (prev.destinationField && next.destinationField !== prev.destinationField) out.push('destination field changed');
@@ -47,7 +49,7 @@ function loosens(prev: ToolSpec, next: ToolSpec): string[] {
   if ((next.notDestinations ?? []).some((f) => !prev.notDestinations?.includes(f))) out.push('address field declared as data');
   return out;
 }
-import { detectInjection } from './injection.ts';
+import { detectInjection, sentenceIn } from './injection.ts';
 import type { InjectionReport } from './injection.ts';
 import { evaluate as evaluatePolicy, validateRules } from './policy.ts';
 import { resolveBackend } from './backend.ts';
@@ -168,10 +170,12 @@ function validateArgs(spec: ToolSpec, args: unknown): string | null {
 }
 class ExecutionTimeout extends Error {}
 class DispatchRefused extends Error { code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED'; constructor(code: 'REQUEST_CONFLICT' | 'ALREADY_DISPATCHED') { super(code); this.code = code; } }
-function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
-  let t: ReturnType<typeof setTimeout>;
+/** `stopped` is asked every 100 ms: calls faster than that never pay for it. */
+function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => void, stopped: () => string | undefined): Promise<T> {
+  let t: ReturnType<typeof setTimeout>, w: ReturnType<typeof setInterval>;
+  const halt = new Promise<never>((_, rej) => { w = setInterval(() => { let why; try { why = stopped(); } catch { return; } if (why) rej(new Error(`stopped during the call: ${why}`)); }, 100); });
   const timer = new Promise<never>((_, rej) => { t = setTimeout(() => { onTimeout(); rej(new ExecutionTimeout('adapter timeout')); }, ms); });
-  return Promise.race([p, timer]).finally(() => clearTimeout(t));
+  return Promise.race([p, timer, halt]).finally(() => { clearTimeout(t); clearInterval(w); });
 }
 function explain(o: { decision: Decision; status?: string; agent: string; tool: string; risk: Risk; reasons: string[]; findings: Finding[] }): string {
   const head = o.decision === 'BLOCK' ? 'BLOCKED' : o.decision === 'REQUIRE_APPROVAL' ? 'APPROVAL REQUIRED' : 'ALLOWED';
@@ -373,9 +377,11 @@ export class Firewall {
       const net = adapter.mode === 'live' ? guardFor(adapter.name, adapter.network) : undefined;   // C9: a live adapter reaches only what it declared or egress.ts validated
       const guarded = <T>(fn: () => T): T => (net ? runGuarded(net, fn) : fn());
       const call: Promise<unknown> = Promise.resolve().then(() => guarded(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal })));
-      let timedOut = false; let result: unknown; let failure: Error | undefined;
+      let timedOut = false; let result: unknown; let failure: Error | undefined; let stopped: string | undefined;
+      // AUD-9: a person may stop the agent while the call is under way. The connection is then cut at once; what the provider had already accepted stays UNKNOWN.
+      const stop = () => (stopped ??= this.stoppedSince(claims));
       try {
-        result = await withTimeout(call, this.o.adapterTimeoutMs, () => { timedOut = true; ac.abort(); });
+        result = await withTimeout(call, this.o.adapterTimeoutMs, () => { timedOut = true; ac.abort(); }, () => { const why = stop(); if (why) ac.abort(); return why; });
         if (net?.refused.length) throw new Error(`EGRESS_UNDECLARED: the adapter tried to reach ${net.refused[0]}, which it did not declare`);   // even when it hid the error
         if (!adapter.validateResult(result)) throw new Error('adapter result failed validation');
       } catch (e) { failure = e as Error; }
@@ -395,11 +401,11 @@ export class Firewall {
           this.executions.transition(claims.jti, st, ['EXECUTING'], this.now(), msg);
           if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, st === 'FAILED' ? 'FAILED' : 'UNKNOWN', ['DISPATCHED'], this.now(), msg);
           if (st === 'FAILED') this.releaseSpendFor(rec);                                   // UNKNOWN keeps the reservation
-          this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'FAILED_CLOSED', executionState: st, timedOut, error: msg, executionId: claims.jti, approvalId: claims.apr }, this.now());
+          this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'FAILED_CLOSED', executionState: st, timedOut, ...(stopped ? { stoppedBy: stopped } : {}), error: msg, executionId: claims.jti, approvalId: claims.apr }, this.now());
           if (st === 'UNKNOWN') this.raiseIncident(org, 'EXECUTION_UNKNOWN', 'high', agent.id, claims.session, correlationId,
             `Outcome of '${spec.name}' is UNKNOWN (${timedOut ? 'adapter timeout' : msg}). Spend and idempotency key stay reserved and identical operations are blocked until an administrator reconciles execution ${claims.jti}.`);
         });
-        if (timedOut) this.watchLateResult(call, adapter, claims, spec, correlationId);
+        if (timedOut || stopped) this.watchLateResult(call, adapter, claims, spec, correlationId);
         return {
           decision: 'ALLOW', status: 'FAILED_CLOSED', correlationId, risk: claims.rk, findings: [], executionState: st,
           reasons: [st === 'UNKNOWN' ? 'Outcome unknown: the operation may or may not have happened' : 'Integration failed before any side effect; no fallback path was taken'],
@@ -423,12 +429,15 @@ export class Firewall {
         this.executions.transition(claims.jti, 'SUCCEEDED', ['EXECUTING', 'UNKNOWN'], this.now());
         if (claims.rid) this.backend.intents.journal.settle(org, claims.rid, 'COMPLETED', ['DISPATCHED', 'UNKNOWN'], this.now(), undefined, storableOutcome(delivered));
         this.audit.append(org, 'execution', correlationId, { agentId: agent.id, tool: spec.name, status: 'EXECUTED', executionState: 'SUCCEEDED', adapterMode: adapter.mode, resultHash: hashOf(result), executionId: claims.jti, approvalId: claims.apr, requestId: claims.rid }, this.now());
+        if (stop()) this.audit.append(org, 'execution.result_withheld', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, stoppedBy: stopped }, this.now());
         if (red?.redacted) this.audit.append(org, 'execution.result_redacted', correlationId, { agentId: agent.id, tool: spec.name, executionId: claims.jti, counts: red.counts, redacted: red.redacted }, this.now());
       });
       // Completion C1 (criterion 1, finding P-4): tool output is untrusted unless the tool is explicitly labelled trusted.
       // (Scanned on the RAW result: injection detection must see what the provider actually returned.)
-      if (spec.outputTrust !== 'TRUSTED_SYSTEM' && spec.outputTrust !== 'OWNER')
-        await this.backend.txDurable(() => this.ingestContent(org, claims.session, { source: `tool:${spec.name}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) ?? '' }, correlationId));
+      const wrote = spec.outputTrust !== 'TRUSTED_SYSTEM' && spec.outputTrust !== 'OWNER' ? '' : sentenceIn(result, spec.trustedText);      // AUD-7: a trusted system repeats what strangers wrote into it
+      if (wrote !== undefined)
+        await this.backend.txDurable(() => this.ingestContent(org, claims.session, { source: `tool:${spec.name}${wrote ? `#${wrote}` : ''}`, trust: 'UNTRUSTED_EXTERNAL', text: JSON.stringify(result) ?? '' }, correlationId));
+      if (stopped) return { decision: 'ALLOW', status: 'FAILED_CLOSED', correlationId, risk: claims.rk, findings: [{ code: 'STOPPED_DURING_CALL', severity: 'high', detail: stopped }], executionState: 'SUCCEEDED', reasons: [`The operation had already happened when this was stopped: ${stopped}`], explanation: `${spec.name} was completed by the outside system, but ${stopped} in the meantime. The result is kept from the agent (execution ${claims.jti}).` };
       return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: claims.rk, reasons: ['Authorized and executed through a controlled adapter'], findings: [], result: delivered, executionState: 'SUCCEEDED', explanation: `Executed ${spec.name} via ${adapter.mode} adapter '${adapter.name}'.` };
     } catch (e) {
       if (e instanceof DispatchRefused) {
@@ -440,6 +449,11 @@ export class Firewall {
     }
   }
 
+  /** Has a person (or AIF itself) stopped this agent, session or organization since the action was authorized? The ordinary end of a credential's few minutes is no stop. */
+  private stoppedSince(c: ExecClaims): string | undefined {
+    const o = this.registry.orgs.get(c.org), a = this.registry.agents.get(c.agent), s = this.registry.sessions.get(c.session); if (!o || o.suspended) return 'the kill switch was set';
+    if (!a || a.status !== 'active' || a.epoch !== c.epoch) return 'the agent was suspended or its rights were withdrawn'; if (!s || s.taintSources.some((x) => x.startsWith('quarantine:'))) return 'the session was quarantined'; return this.creds.revokedFor(c.crd);
+  }
   /** A late adapter SUCCESS after our timeout is positive evidence the operation happened: record it. A late failure proves nothing and stays UNKNOWN. */
   private watchLateResult(call: Promise<unknown>, adapter: Adapter, claims: ExecClaims, spec: ToolSpec, correlationId: string): void {
     call.then((late) => {
@@ -489,7 +503,7 @@ export class Firewall {
   private lastPrune = 0;
   private housekeeping(): void {
     const now = this.now();
-    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); this.backend.credentials.prune(now); }); }
+    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); this.backend.credentials.prune(now); this.backend.outgoing.prune(now - KEEP_MS); }); }
     if (!this.executions.hasExpiredPending(now)) return;               // cheap read first: no write transaction on the hot path
     this.backend.tx(() => {                                             // reaping and releasing each reservation are ONE unit: a crash between them must not leak spend
       for (const e of this.executions.expirePending(now)) {
@@ -1217,7 +1231,9 @@ export class Firewall {
     const destDomain = domains.find((dom) => !trusted(dom)) ?? domains[0] ?? '';
     let scanTarget: Record<string, unknown> = p.args;
     if (spec.destinationField) { const { [spec.destinationField]: _omit, ...rest } = p.args; scanTarget = rest; }
-    const dlp = scanValue(scanTarget);
+    const dlp = scanValue(scanTarget); const pieces = (spec.kind !== 'read' || !spec.argumentsStayInside) && !p.simulation ? piecesOf(scanTarget) : [];
+    const chained = pieces.length ? completes(this.backend.outgoing.recent(agent.orgId, agent.id, now - KEEP_MS, KEEP).flatMap((x) => { try { return openPieces(this.key, agent.orgId, agent.id, x); } catch { return []; } }), pieces) : 0;
+    if (chained) tighten('BLOCK', 'DLP_SECRETS', `Together with ${chained - 1} earlier message(s) of this agent this completes a password or key that is being sent in pieces`, 'high');
     const outbound = spec.kind === 'disclose' || spec.kind === 'network' || spec.kind === 'export';
     // Session 2 (P-15): the organization's DLP policy decides plain PII in writes and org-specific sensitive terms
     const dp = this.dlpPolicyOf(agent.orgId);
@@ -1418,6 +1434,7 @@ export class Firewall {
     const execId = randomId('jti');
     if (fresh.grants[spec.name]?.maxPerMinute !== undefined) this.backend.counters.record(agent.id, 'sig', '#tool|' + spec.name, now);
     if (fresh.limits.perMinuteByKind?.[spec.kind] !== undefined) this.backend.counters.record(agent.id, 'sig', '#kind|' + spec.kind, now);
+    if (spec.kind !== 'read' || !spec.argumentsStayInside) { const { [spec.destinationField ?? '']: _to, ...rest } = r.args; const ps = piecesOf(rest); if (ps.length) this.backend.outgoing.add(orgId, agent.id, sealPieces(this.key, orgId, agent.id, ps), now); }
     if (r.idemKey) this.containment.idemRecord(orgId, agent.id, r.idemKey, insp.argsHash);
     if (spec.kind !== 'read') this.backend.intents.recordUsage(session.id, spec.name, insp.amount);
     // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a

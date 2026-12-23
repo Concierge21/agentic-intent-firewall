@@ -21,7 +21,7 @@ async function cluster(n: number, extra: Record<string, unknown> = {}) {
   const at = (i: number) => servers[i % servers.length].base;
   const R = (i: number, method: string, p: string, o: { token?: string; body?: unknown } = {}) => call(at(i), method, p, o);
   const login = async (i: number, userId: string, orgId = userId.endsWith('B') ? 'orgB' : 'orgA') => { const r = await R(i, 'POST', '/v1/auth/login', { body: { orgId, userId, password: PW[userId] } }); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json.data.token as string; };
-  const session = async (token: string, agentId = w.agentId) => (await R(0, 'POST', '/v1/sessions', { token, body: { agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId as string;
+  const session = async (token: string, agentId = w.agentId) => (await R(0, 'POST', '/v1/sessions', { token, body: { agentId, instruction: 'refunds', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId as string;
   const done = async () => { await stopAll(servers); await w.close(); };
   return { w, servers, ledgerFile, R, login, session, done };
 }
@@ -59,15 +59,16 @@ test('4 server processes: one execution token sent to all of them at once -> exa
   } finally { await c.done(); }
 });
 
-test('4 server processes: a daily limit of 100 holds across processes (8 parallel refunds of 60 -> one payment)', async () => {
+test('4 server processes: a daily limit of 100 holds across processes (5 parallel refunds of 60, then 8 more -> one payment)', async () => {
   const c = await cluster(4);
   try {
     const adminA = await c.login(0, 'adminA');
     const reg = await c.R(0, 'POST', '/v1/agents', { token: adminA, body: { name: 'limited', grants: { issue_refund: { maxAmount: 1000 } }, limits: { dailySpend: 100 }, confirmPassword: PW.adminA } });
     const key = reg.json.data.apiKey; const sid = await c.session(adminA, reg.json.data.agentId);
-    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: { ...refund(sid, 60, 'lim-' + i), args: { customer_id: i, amount: 60 } } })));   // eight customers: eight identical calls would be a loop, which suspends the agent
+    const rs = await Promise.all(Array.from({ length: 5 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: { ...refund(sid, 60, 'lim-' + i), args: { customer_id: i, amount: 60 } } })));   // different customers: identical calls would be a loop. Five, not eight: five refusals suspend the agent, which could overtake the one payment allowed
     const paid = ledgerLines(c.ledgerFile).reduce((n, l) => n + l.amount, 0);
     assert.equal(paid, 60, JSON.stringify(rs.map(codesOf))); assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED').length, 1);
+    await Promise.all(Array.from({ length: 8 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: { ...refund(sid, 60, 'lim2-' + i), args: { customer_id: 100 + i, amount: 60 } } }))); assert.equal(ledgerLines(c.ledgerFile).reduce((n, l) => n + l.amount, 0), 60, 'still one payment');
   } finally { await c.done(); }
 });
 

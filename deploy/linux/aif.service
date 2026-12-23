@@ -1,0 +1,33 @@
+# AIF under an account of its own (docs/platform/OWN_ACCOUNT.md). Nothing here opens a port to the outside.
+[Unit]
+Description=Agentic Intent Firewall
+After=network.target
+
+[Service]
+User=aif
+Group=aif
+# /var/lib/aif: database, keys. /var/lib/aif-anchors: rollback anchors, never in the same backup. /etc/aif: connectors.json and provider passwords.
+StateDirectory=aif aif-anchors
+StateDirectoryMode=0700
+RuntimeDirectory=aif
+RuntimeDirectoryMode=0700
+ConfigurationDirectory=aif
+Environment=AIF_REQUIRE_OWN_ACCOUNT=1
+Environment=NODE_ENV=production
+Environment=AIF_DB_PATH=/var/lib/aif/aif.db AIF_ANCHOR_DIR=/var/lib/aif-anchors AIF_SIGNING_KEY_FILE=/var/lib/aif/signing.key AIF_KEYRING_DIR=/var/lib/aif/keyring
+Environment=AIF_HTTP_HOST=127.0.0.1 AIF_HTTP_PORT=4180 AIF_ENGINE_SOCKET=/run/aif/engine.sock AIF_CONNECTORS_FILE=/etc/aif/connectors.json
+ExecStart=/usr/bin/node --no-warnings /opt/aif/src/server-main.ts
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+# Not ProtectKernelTunables: it covers parts of /proc, and rooms for connectors then cannot get a /proc of their own
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

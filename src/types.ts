@@ -29,6 +29,8 @@ export interface ToolSpec {
   resourceField?: string;
   /** Label for the trust of data this tool RETURNS. Tools returning third-party content must be UNTRUSTED_EXTERNAL. */
   outputTrust?: Trust;
+  /** AUD-7: a trusted system still stores what strangers wrote (a customer's note). Sentences in its answers count as untrusted, except in the fields named here ('*': all). */
+  trustedText?: string[];
   requiresIdempotencyKey?: boolean;
   /** Declared by the tool catalog: can the effect be undone? Left undefined when unknown (impact report then says so). */
   reversible?: boolean;

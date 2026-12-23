@@ -84,8 +84,8 @@
   {
    "id": "RS14 refusal lost",
    "file": "src/http/server.ts",
-   "old": "{ await undefined; return ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed)); }",
-   "new": "{ return fw.backend.tx(() => ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed))); }"
+   "old": "{ await undefined; const r = fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed);",
+   "new": "{ const r = fw.backend.tx(() => fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed));"
   },
   {
    "id": "RS15 sqlite tenant",

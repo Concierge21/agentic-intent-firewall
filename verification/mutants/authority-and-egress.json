@@ -223,21 +223,21 @@
    ]
   },
   {
-   "id": "LEASE-renew",
-   "file": "src/owner/protocol.ts",
-   "old": "if (h && this.now() < h.renewAt)",
-   "new": "if (h)",
+   "id": "HOLDER-renew",
+   "file": "src/agent-proof.ts",
+   "old": "if (!this.over && this.now() + this.skew >= c.issuedAt + (c.expiresAt - c.issuedAt) * 2 / 3) await this.renew()",
+   "new": "if (false) await this.renew()",
    "tests": [
-    "test/http/agent-lease.test.ts"
+    "test/http/agent-credentials.test.ts"
    ]
   },
   {
-   "id": "LEASE-drop",
-   "file": "src/owner/protocol.ts",
-   "old": "if (r.findings[0]?.code === 'UNAUTHENTICATED') this.drop(req.apiKey, req.sessionId);",
-   "new": "",
+   "id": "HOLDER-refit",
+   "file": "src/agent-proof.ts",
+   "old": "if (r.findings[0]?.code !== REFIT) return r;",
+   "new": "return r;",
    "tests": [
-    "test/http/agent-lease.test.ts"
+    "test/http/agent-credentials.test.ts"
    ]
   },
   {

@@ -9,7 +9,7 @@ import { AuditLog } from './audit.ts';
 import { MemorySpendIdem } from './containment.ts';
 import { ExecutionLedger } from './executions.ts';
 import { PolicyStore } from './policy.ts';
-import type { AgentCredentialRecord, AgentTicket, Backend, CredentialPort, CredentialWhere, IncidentPort } from './ports.ts';
+import type { AgentCredentialRecord, AgentTicket, Backend, CredentialPort, CredentialWhere, IncidentPort, OutgoingPort } from './ports.ts';
 import { Registry } from './registry.ts';
 import type { Incident } from './types.ts';
 
@@ -52,6 +52,12 @@ export class MemoryDlpPolicies {
   }
 }
 
+class MemoryOutgoing implements OutgoingPort {
+  private rows: Array<{ k: string; at: number; sealed: string }> = [];
+  add(orgId: string, agentId: string, sealed: string, at: number) { this.rows.push({ k: `${orgId}|${agentId}`, at, sealed }); }
+  recent(orgId: string, agentId: string, since: number, max: number) { return this.rows.filter((r) => r.k === `${orgId}|${agentId}` && r.at > since).slice(-max).map((r) => r.sealed); }
+  prune(before: number) { this.rows = this.rows.filter((r) => r.at >= before); }
+}
 export class MemoryCredentials implements CredentialPort {
   private t = new Map<string, AgentTicket>(); private c = new Map<string, AgentCredentialRecord>(); private n = new Map<string, number>(); private clock = new Map<string, number>();
   private hit = (w: CredentialWhere, x: { orgId: string; agentId: string; sessionId: string; family?: string }) => (w.family ?? x.family) === x.family && (w.sessionId ?? x.sessionId) === x.sessionId && (w.agentId ?? x.agentId) === x.agentId && (w.orgId ?? x.orgId) === x.orgId;
@@ -72,7 +78,7 @@ export function createMemoryBackend(key: Buffer | string, keyring?: Keyring): Ba
   const registry = new Registry();
   return {
     kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key, keyring), audit: new AuditLog(key, keyring),
-    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), credentials: new MemoryCredentials(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
+    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), outgoing: new MemoryOutgoing(), credentials: new MemoryCredentials(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
   };
 }
 

@@ -1,6 +1,6 @@
 /** Benchmarks the in-memory and SQLite backends. Single process first, then 1/2/4 concurrent processes on one file. */
 import { performance } from 'node:perf_hooks';
-import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../src/index.ts'; import { Firewall } from '../test/support/agent-client.ts';      // enrolls and signs as a real agent; its signing time is part of the measurement
 import { openSqliteBackend } from '../src/sqlite/index.ts';
 import { mpWorld, race } from '../test/sqlite/mp.ts';
 import { SECRET } from '../test/helpers.ts';

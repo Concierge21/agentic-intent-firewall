@@ -20,8 +20,8 @@
   {
    "id": "DD3-other-accounts-ok",
    "file": "src/gateway.ts",
-   "old": "if (place === 'room') return;",
-   "new": "if (place === 'room' || place === 'other-account') return;"
+   "old": "if (place === 'room') return `room:${address}`;",
+   "new": "if (place === 'room' || place === 'other-account') return `room:${address}`;"
   },
   {
    "id": "DD4-any-computer",
@@ -104,8 +104,8 @@
   {
    "id": "DD17-socket-not-asked",
    "file": "src/owner/server.ts",
-   "old": "engine.agentCalledFrom(id, place()); }",
-   "new": "}"
+   "old": "from = engine.agentCalledFrom(id, place(), name); }",
+   "new": "from = `room:${name}`; }"
   },
   {
    "id": "DD18-network-not-looked-at",

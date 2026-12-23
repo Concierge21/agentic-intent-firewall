@@ -53,6 +53,12 @@ for (const kind of ['memory', 'sqlite'] as const) {
     // and where rooms are required, a process outside one is stopped before its credential is even looked at
     const h = enroll(w, s); assert.throws(() => w.fw.agentCalledFrom(signed(w, h, reqOf(s)).apiKey, 'same-account'), (e: any) => e.code === 'AGENT_NOT_ISOLATED'); assert.throws(() => w.fw.agentCalledFrom(ticket(w, w.session().id), 'same-account'), (e: any) => e.code === 'AGENT_NOT_ISOLATED', 'a stolen ticket too');
   });
+  test(`[${kind}] revoked in the very moment of the renewal, two winners of one renewal, a key nobody holds: refused at the last step as well`, async () => {
+    const w = make(kind); const s = w.session().id, me = enroll(w, s); const r = renewal(w, me); const p = { publicKey: r.p.publicKey, get possession() { w.fw.revokeAgentCredential('adminA', 'orgA', me.c.credentialId, 'just now'); return r.p.possession; } };
+    assert.equal(codeOf(() => w.fw.renewAgent(r.proof, p, HOME, { op: 'renew', h: PAYLOAD.of(r.p) })), 'CREDENTIAL_REVOKED'); assert.equal(w.fw.listAgentCredentials('adminA', 'orgA').length, 0);
+    const a = enroll(w, s), store = w.fw.backend.credentials; assert.equal(store.supersede(a.c.credentialId, 'crd_1', w.clock.t), true); assert.equal(store.supersede(a.c.credentialId, 'crd_2', w.clock.t), false); assert.equal(store.get(a.c.credentialId)!.nextId, 'crd_1');
+    const t = ticket(w, s), k = new HeldKey(); assert.equal(codeOf(() => w.fw.enrollAgent(t, { publicKey: k.publicKey, possession: new HeldKey().possession(sha256(t)) }, HOME)), 'INVALID'); assert.equal(await go(w, enrollWith(w, t), s), 'EXECUTED', 'the ticket was not spent');
+  });
   test(`[${kind}] 5 another session, 6 another agent: no name in a request and no mixing of parts gives a way across`, async () => {
     const w = make(kind); const s1 = w.session().id, s2 = w.session().id; const other = w.fw.registerAgent('adminA', 'orgA', { name: 'second', grants: { get_customer: {}, bulk_update: {} } }); const so = w.fw.openSession({ orgId: 'orgA', agentId: other.agentId, userId: 'ownerA', instruction: 'x' }).id;
     const me = enroll(w, s1), two = enroll(w, s2), them = enroll(w, so); assert.equal(await go(w, me, s2), 'CREDENTIAL_SESSION_MISMATCH'); assert.equal(await go(w, me, so), 'CREDENTIAL_SESSION_MISMATCH');
@@ -106,6 +112,7 @@ for (const kind of ['memory', 'sqlite'] as const) {
     const w = make(kind); const s = w.session().id, me = enroll(w, s); w.clock.t += 6 * MIN; const cur = enroll(w, s); assert.equal(await go(w, cur, s), 'EXECUTED'); w.clock.t -= 5 * MIN; assert.equal(await go(w, me, s), 'CLOCK_UNTRUSTED'); assert.equal(await go(w, cur, s), 'CLOCK_UNTRUSTED'); assert.equal(codeOf(() => renew(w, cur)), 'CLOCK_UNTRUSTED'); assert.equal(codeOf(() => ticket(w, s)), 'CLOCK_UNTRUSTED');
     assert.equal(codeOf(() => w.fw.resetAgentClock('approverA', 'orgA')), 'FORBIDDEN'); w.fw.resetAgentClock('adminA', 'orgA'); for (const h of [me, cur]) assert.equal(await go(w, h, s), 'CREDENTIAL_REVOKED'); assert.equal(await go(w, enroll(w, s), s), 'EXECUTED');
     const x = make(kind); const sx = x.session().id, hx = enroll(x, sx); x.clock.t += MIN; assert.equal(await go(x, hx, sx), 'EXECUTED'); x.clock.t -= 20_000; assert.equal(await go(x, hx, sx), 'EXECUTED'); x.clock.t += 20_000; assert.equal(await go(x, hx, sx), 'EXECUTED', 'an ordinary correction of seconds does no lasting harm');
+    const y = make(kind); const sy = y.session().id, hy = enroll(y, sy); y.clock.t += 4 * MIN; assert.equal(await go(y, hy, sy), 'EXECUTED'); y.clock.t -= 3 * MIN; assert.equal(await go(y, hy, sy), 'CLOCK_UNTRUSTED', 'every admitted call moves the latest time seen');
     // set far FORWARD and back: also refused, not guessed
     x.clock.t += 40 * MIN; const f = enroll(x, sx); assert.equal(await go(x, f, sx), 'EXECUTED'); x.clock.t -= 40 * MIN; assert.equal(await go(x, hx, sx), 'CLOCK_UNTRUSTED');
   });
@@ -131,7 +138,7 @@ test('13 AIF restarts: what was revoked stays revoked, a used request stays used
   w.fw.revokeAgentCredential('adminA', 'orgA', gone.c.credentialId, 'test'); const spare = ticket(w, w.session().id); w.fw.close();
   const up = (b: any) => { const fw = new Real({ signingKey: SECRET, now: () => w.clock.t, backend: b }); fw.registerAdapter(w.crm); return { ...w, fw } as unknown as W; }; const w2 = up(open()); assert.equal(await go(w2, gone, s2), 'CREDENTIAL_REVOKED'); assert.equal((await w2.fw.submit(used, HOME)).findings[0].code, 'PROOF_REPLAYED'); assert.equal(await go(w2, me, s), 'EXECUTED', 'the agent goes on');
   // the copy, in which `gone` is still good
-  const stale = up(open(copy, true)); assert.equal(await go(stale, gone, s2), 'RESTORE_RECOVERY_REQUIRED'); assert.equal(codeOf(() => renew(stale, gone)), 'UNAVAILABLE'); assert.equal(codeOf(() => enrollWith(stale, spare)), 'UNAVAILABLE'); w2.fw.close(); postRestoreLockdown(stale.fw.backend as any, w.clock.t); stale.fw.close();
+  const stale = up(open(copy, true)); assert.equal(await go(stale, gone, s2), 'RESTORE_RECOVERY_REQUIRED'); assert.equal(codeOf(() => renew(stale, gone)), 'UNAVAILABLE'); assert.equal(codeOf(() => stale.fw.agentToolCatalog(gone.key.proof(gone.c.credentialId, 'catalog', PAYLOAD.of({ sessionId: s2 }), w.clock.t), s2, HOME)), 'UNAVAILABLE'); assert.equal(codeOf(() => enrollWith(stale, spare)), 'UNAVAILABLE'); w2.fw.close(); postRestoreLockdown(stale.fw.backend as any, w.clock.t); for (const h of [me, gone]) assert.equal(stale.fw.backend.credentials.get(h.c.credentialId)!.revokedFor, 'restored from backup'); stale.fw.close();
   const w3 = up(open(copy)); w3.fw.setKillSwitch('adminA', 'orgA', false); for (const h of [me, gone]) assert.notEqual(await go(w3, h, h === me ? s : s2), 'EXECUTED', 'after recovery nothing from before counts'); assert.notEqual(codeOf(() => enrollWith(w3, spare)), 'WORKED'); assert.equal(await go(w3, enroll(w3, s), s), 'EXECUTED'); w3.fw.close(); assert.throws(() => open(db), /freshness|ROLLBACK|recovery/i, 'the former primary is the old copy now');
 });
 test('AIF cannot reach its database: no answer from memory, nothing runs', async () => {
@@ -152,5 +159,5 @@ test('six AIF processes: six holders renew one credential at the same moment. At
 });
 test('three AIF processes serve one agent; a fourth revokes it: no process starts anything after the revocation', { timeout: 60_000 }, async () => {
   const { w, s, h, jwk } = mp(); const ps = await procs(w, Array.from({ length: 3 }, () => ({ do: 'loop', credentialId: h.c.credentialId, jwk, sessionId: s }))); await new Promise((r) => setTimeout(r, 1200)); w.fw.revokeAgentCredential('adminA', 'orgA', h.c.credentialId, 'test'); const at = Date.now();
-  const rs = await Promise.all(ps); for (const r of rs) { assert.ok(r.n > 1, 'it was working'); assert.match(r.code, /^CREDENTIAL_(REVOKED|NOT_IN_FORCE)$/); assert.ok(r.lastStart <= at, 'nothing began after the revocation was committed'); assert.ok(r.stopped - at < 2_000); } w.fw.close();
+  const rs = await Promise.all(ps); for (const r of rs) { assert.ok(r.n > 1, 'it was working'); assert.match(r.code, /^(CREDENTIAL_(REVOKED|NOT_IN_FORCE)|STOPPED_DURING_CALL)$/); assert.ok(r.lastStart <= at, 'nothing began after the revocation was committed'); assert.ok(r.stopped - at < 2_000); } w.fw.close();
 });

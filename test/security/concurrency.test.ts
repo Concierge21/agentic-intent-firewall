@@ -109,7 +109,7 @@ for (const [label, stop, code] of [['kill switch', 'killswitch', 'ORG_SUSPENDED'
     const c = await cluster(3, { payDelayMs: 20 });
     try {
       const admin = await c.login(0, 'adminA');
-      const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId;
+      const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId;
       const toks = [];
       for (let i = 0; i < 40; i++) toks.push((await c.R(i, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: { sessionId: sid, tool: 'issue_refund', args: { customer_id: i, amount: 1 }, idempotencyKey: 'race-' + i } })).json.data);
       assert.ok(toks.every((x) => x.executionToken));
@@ -120,7 +120,7 @@ for (const [label, stop, code] of [['kill switch', 'killswitch', 'ORG_SUSPENDED'
       const rs = await Promise.all(fire);
       const commit = auditTs(c.w.dbPath, stop === 'killswitch' ? 'admin.killswitch' : 'admin.agent.revoked');
       assert.equal(startedAfter(c.w.dbPath, commit), 0, `no execution may begin after the ${label} commit (${commit})`);
-      const executed = rs.filter((r: any) => r.json?.data?.status === 'EXECUTED').length;
+      const executed = rs.filter((r: any) => r.json?.data?.status === 'EXECUTED' || r.json?.data?.findings?.[0]?.code === 'STOPPED_DURING_CALL').length;   // begun before the stop, finished after it: happened, result withheld
       const refused = rs.filter((r: any) => r.status === 401 || (r.json?.data?.findings ?? []).some((f: any) => [code, 'TOKEN_REVOKED', 'ORG_SUSPENDED', 'CREDENTIAL_NOT_IN_FORCE'].includes(f.code))).length;   // a revoked agent's key no longer authenticates at all (401)
       assert.equal(executed + refused, 40, JSON.stringify(rs.map((r: any) => r.json?.data?.findings?.[0]?.code ?? r.json?.data?.status)));
       assert.ok(refused > 0, 'the race really happened'); assert.equal(ledgerLines(c.ledgerFile).length, executed, 'the provider saw exactly the executions AIF began');
@@ -133,7 +133,7 @@ test('race: revoking an approved approval in one process while two others submit
   const c = await cluster(3);
   try {
     const admin = await c.login(0, 'adminA'); const ap = await c.login(1, 'approverA');
-    const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId;
+    const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId;
     const outcomes: Record<string, number> = {};
     let breakerTrips = 0;
     for (let round = 0; round < 10; round++) {

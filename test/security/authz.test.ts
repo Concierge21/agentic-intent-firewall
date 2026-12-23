@@ -44,7 +44,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.equal((await w.as('approver2A').post(`/v1/approvals/${apr}/decision`, { decision: 'REJECTED' })).status, 409, 'replayed decision refused');
       assert.ok(codesOf(await req(sid2, 750, 'am-2', apr)).includes('APPROVAL_MISMATCH'), 'another session cannot use it');
       const reg = await w.as('adminA').post('/v1/agents', { name: 'second', grants: { issue_refund: { maxAmount: 1000 } } });
-      const key2 = reg.json.data.apiKey; const s3 = (await w.as('adminA').post('/v1/sessions', { intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, agentId: reg.json.data.agentId, instruction: 'x' })).json.data.sessionId;
+      const key2 = reg.json.data.apiKey; const s3 = (await w.as('adminA').post('/v1/sessions', { intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' }, agentId: reg.json.data.agentId, instruction: 'x' })).json.data.sessionId;
       const other = await w.agent(key2).post('/v1/agent/submit', { sessionId: s3, tool: 'issue_refund', args: { customer_id: 7, amount: 750 }, idempotencyKey: 'am-3', approvalId: apr });
       assert.ok(codesOf(other).includes('APPROVAL_MISMATCH'), 'another agent cannot use it');
       assert.equal((await req(sid, 750, 'am-4', apr)).json.data.status, 'EXECUTED');

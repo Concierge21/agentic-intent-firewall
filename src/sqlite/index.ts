@@ -4,7 +4,7 @@ import { backup } from 'node:sqlite';
 import type { Backend } from '../ports.ts';
 import { Db } from './db.ts';
 import { LATEST, checkSchema, migrate } from './migrations.ts';
-import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
+import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteOutgoing, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
 import { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir } from './anchor.ts';
 import type { FreshnessReport } from './anchor.ts';
 
@@ -58,7 +58,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
     registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key, o.keyring), audit: new SqliteAudit(db, o.key, o.keyring),
-    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db), credentials: new SqliteCredentials(db),
+    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db), outgoing: new SqliteOutgoing(db), credentials: new SqliteCredentials(db),
     tx: (fn) => db.tx(fn), txDurable: (fn) => db.txGroup(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.reportCached() : fresh),   // S3: read-side gate, at most once per event-loop turn
   };

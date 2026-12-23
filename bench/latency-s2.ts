@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../src/index.ts'; import { Firewall } from '../test/support/agent-client.ts';      // enrolls and signs as a real agent; its signing time is part of the measurement
 import { openSqliteBackend } from '../src/sqlite/index.ts';
 
 const KEY = 'bench-signing-key-0123456789abcdef';

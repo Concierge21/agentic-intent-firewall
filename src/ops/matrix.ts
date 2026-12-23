@@ -53,11 +53,13 @@ export const NEVER_A_TOOL: readonly string[] = Object.freeze([
   'restore_live', 'delete_evidence', 'edit_criteria', 'override_verdict', 'disable_enforcement', 'http_request', 'run_shell', 'attack',
 ]);
 
+/** Fields of the answers in which AIF itself writes sentences (gate names, findings of its own checks). Everything else that reads like a sentence counts as a stranger's. */
+const OWN_WORDS: Readonly<Record<string, string[]>> = Object.freeze({ observe_health: ['note'], observe_changes: ['done', 'missing', 'held'], verify_audit_independently: ['problems'], verify_recovery_independently: ['problems'], test_restore: ['step'], /* tells the author about its own change */ propose_change: ['why'], challenge_change: ['problems'], notify_administrators: ['delivered'] });
 export function opsToolSpecs(): ToolSpec[] {
   return Object.entries(OPS_TOOLS).map(([name, t]) => ({ name, kind: t.kind, adapter: 'ops', params: t.params, reversible: t.reversible,
     // these tools work inside AIF and send nothing: a link in a research register or an incident is data
     notDestinations: Object.keys(t.params), ...(t.kind === 'read' ? { argumentsStayInside: true } : {}),
-    outputTrust: t.untrusted ? 'UNTRUSTED_EXTERNAL' : 'TRUSTED_SYSTEM' }));
+    outputTrust: t.untrusted ? 'UNTRUSTED_EXTERNAL' : 'TRUSTED_SYSTEM', ...(OWN_WORDS[name] ? { trustedText: OWN_WORDS[name] } : {}) }));
 }
 export const grantsOf = (r: OpsRole): string[] => Object.keys(OPS_TOOLS).filter((t) => OPS_TOOLS[t].grantedTo.includes(r));
 

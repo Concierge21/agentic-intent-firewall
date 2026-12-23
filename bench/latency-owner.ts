@@ -7,9 +7,9 @@
  */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { performance } from 'node:perf_hooks'; import { spawn } from 'node:child_process';
-import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../src/index.ts'; import { Firewall } from '../test/support/agent-client.ts';      // enrolls and signs as a real agent; its signing time is part of the measurement
 import { openSqliteBackend } from '../src/sqlite/index.ts';
-import { serveEngine } from '../src/owner/server.ts'; import { EngineClient } from '../src/owner/client.ts';
+import { serveEngine } from '../src/owner/server.ts'; import { SocketAgent as EngineClient } from '../test/support/socket-agent.ts';
 
 const WARM = 300; let seq = 0;
 type A = { apiKey: string; sessionId: string };

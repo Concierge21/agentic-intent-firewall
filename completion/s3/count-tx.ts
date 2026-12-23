@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import 
 const R = process.env.AIF_REPO!;
 const { Db } = await import(R + '/src/sqlite/db.ts');
 const { openSqliteBackend } = await import(R + '/src/sqlite/index.ts');
-const { Firewall, SimulatedAdapter } = await import(R + '/src/index.ts');
+const { SimulatedAdapter } = await import(R + '/src/index.ts'); const { Firewall } = await import(R + '/test/support/agent-client.ts');
 let top = 0, writes = 0; const where: Record<string, number> = {};
 const orig = Db.prototype.tx;
 Db.prototype.tx = function (fn: any) {
