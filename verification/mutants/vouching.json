@@ -68,10 +68,10 @@
    "new": "(v) =>"
   },
   {
-   "id": "VO10 also after a suspected attack",
+   "id": "VO10 also after a suspected attack or hostile content",
    "file": "src/gateway.ts",
    "old": "|| t.injectionSuspected || !t.unseenOnly)",
-   "new": "|| !t.unseenOnly)"
+   "new": ")"
   },
   {
    "id": "VO11 also after hostile content was read",

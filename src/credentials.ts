@@ -5,7 +5,7 @@
  * ticket (one use, 10 minutes, one session)  ->  credential (5 minutes, one key pair)  ->  renewals, each with a new key, never with more rights.
  */
 import { hashOf, randomId, randomSecret, safeEqual, sha256 } from './crypto.ts';
-import { PUBLIC_KEY_RE, TICKET_PREFIX, parseProof, possessionHolds, proofHolds } from './agent-proof.ts';
+import { PUBLIC_KEY_RE, TICKET_PREFIX, parseProof, possessionHolds, proofHolds, proofHoldsAsync } from './agent-proof.ts';
 import type { IssuedCredential } from './agent-proof.ts';
 import type { AgentCredentialRecord, Backend } from './ports.ts';
 import { AifError, UNSEEN } from './types.ts';
@@ -161,9 +161,22 @@ export class CredentialAuthority {
   }
 
   /* ---------------------------------------------------------------- every call */
+  /**
+   * Calculates the signature of a call before its turn comes, on another thread. The result says one thing that never changes: THIS text was signed with THIS public
+   * key. Whether the credential is still good, revoked, used before or for another request is decided in `examine`, inside the transaction, as always.
+   * Calls that arrived together go on together and in their order, so that everything that counts simultaneous calls sees what it saw before.
+   */
+  calculate(raw: unknown): Promise<void> {
+    if (!this.wave) { const w: Array<Promise<void>> = []; this.wave = { w, all: new Promise((ok) => setImmediate(() => { this.wave = undefined; void Promise.all(w).then(() => ok()); })) }; } this.wave.w.push(this.one(raw).catch(() => { /* then it is calculated when its turn comes, and an error of the database shows there */ })); return this.wave.all;
+  }
+  private wave?: { w: Array<Promise<void>>; all: Promise<void> };
+  private async one(raw: unknown): Promise<void> {
+    const p = parseProof(raw), row = p ? this.s.get(p.body.c) : undefined; if (!p || !row || !(await proofHoldsAsync(p, row.publicKey))) return; if (this.calculated.size >= 10_000) this.calculated.clear(); this.calculated.set(raw as string, row.publicKey);
+  }
+  private calculated = new Map<string, string>();
   private examine(raw: unknown, want: { op: string; h: string }, workspace: string, renewing = false): { row: AgentCredentialRecord; a: AgentRecord } {
     const none = () => new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
-    const p = parseProof(raw); const row = p ? this.s.get(p.body.c) : undefined; if (!p || !row || !proofHolds(p, row.publicKey)) throw none();
+    const p = parseProof(raw); const row = p ? this.s.get(p.body.c) : undefined; const calculated = this.calculated.get(raw as string); this.calculated.delete(raw as string); if (!p || !row || (calculated !== row.publicKey && !proofHolds(p, row.publicKey))) throw none();
     const a = this.d.backend.registry.agents.get(row.agentId); if (!a || a.orgId !== row.orgId || a.status === 'revoked') throw none();
     const no = (code: string, m: string): never => { this.d.audit(row.orgId, 'agent.credential.refused', { agentId: a.id, sessionId: row.sessionId, credentialId: row.id, code, op: p.body.op.slice(0, 120), workspace }); throw new CredentialRefused(code, m, a); };
     let now: number; try { now = this.time(row.orgId); } catch (e) { return no('CLOCK_UNTRUSTED', (e as Error).message); }

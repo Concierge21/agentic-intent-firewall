@@ -52,18 +52,32 @@ export class Db {
   all<T = Record<string, any>>(sql: string, ...p: Array<Param | undefined | boolean>): T[] {
     return this.prep(sql).all(...(p.map(norm) as Param[])) as T[];
   }
+  /* ---------------- one row, read once in a transaction (criterion 13) ----------------
+   * Inside a write transaction (BEGIN IMMEDIATE) nobody else can change the database, so reading the same row a second time gives the same answer. `one` keeps it
+   * until the transaction ends, or this transaction writes to that table, or a part of it is rolled back. Outside a transaction it always reads. Nothing about a
+   * permission, a credential or a revocation is ever remembered from one transaction to the next. */
+  private kept = new Map<string, Map<string, unknown>>();
+  one<T = Record<string, any>>(table: string, sql: string, key: unknown): T | undefined {
+    const v = norm(key as string) as Param; if (this.depth === 0 || typeof v !== 'string') return this.prep(sql).get(v) as T | undefined;
+    let t = this.kept.get(table); if (!t) this.kept.set(table, (t = new Map())); const k = sql + '\0' + v; if (t.has(k)) return t.get(k) as T | undefined;
+    const r = this.prep(sql).get(v) as T | undefined; if (r) Object.freeze(r); t.set(k, r); return r;
+  }
+  /** Which table a statement writes. A deletion can reach other tables, and an unknown form anything: then everything is read again. */
+  private static target(sql: string): string { return /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE)\s+(\w+)/i.exec(sql)?.[1] ?? ''; }
+  private targets = new Map<string, string>();
+  private forget(sql: string): void { if (!this.kept.size) return; let t = this.targets.get(sql); if (t === undefined) this.targets.set(sql, (t = Db.target(sql))); if (t) this.kept.delete(t); else this.kept.clear(); }
   /** Returns the number of rows changed. */
   run(sql: string, ...p: Array<Param | undefined | boolean>): number {
     // On a protected database an autocommit write is ALSO a guarded transaction (freshness check + generation bump).
     if (this.guard && this.depth === 0 && !this.raw.isTransaction) return this.tx(() => this.run(sql, ...p));
-    return Number(this.prep(sql).run(...(p.map(norm) as Param[])).changes);
+    this.forget(sql); return Number(this.prep(sql).run(...(p.map(norm) as Param[])).changes);
   }
-  exec(sql: string): void { this.raw.exec(sql); }
+  exec(sql: string): void { this.kept.clear(); this.raw.exec(sql); }
 
   tx<T>(fn: () => T): T {
     if (this.depth === 0) {
       beginImmediate(this.raw, this.busyMs);
-      this.depth = 1; let committed = false;
+      this.kept.clear(); this.depth = 1; let committed = false;
       try {
         const g = this.guard;
         if (g) g.check();                                     // fail closed BEFORE doing any work on a stale database
@@ -73,14 +87,14 @@ export class Db {
         this.raw.exec('COMMIT'); committed = true; return r;
       }
       catch (e) { try { this.raw.exec('ROLLBACK'); } catch { /* already rolled back */ } this.guard?.abort(); throw e; }
-      finally { this.depth = 0; if (committed) this.guard?.finalize(); }
+      finally { this.depth = 0; this.kept.clear(); if (committed) this.guard?.finalize(); }
     }
     // Savepoints are stack-structured, so the name only needs to be unique per nesting depth; S3 (criterion 13): the three
     // statements per depth are prepared once instead of re-parsed on every nested call.
     const sp = this.spStmts(this.depth);
     sp.save.run(); this.depth++;
     try { const r = fn(); sp.release.run(); return r; }
-    catch (e) { sp.rollback.run(); sp.release.run(); throw e; }
+    catch (e) { this.kept.clear(); sp.rollback.run(); sp.release.run(); throw e; }
     finally { this.depth--; }
   }
   /* ---------------- Session 3 (criterion 13): group commit ----------------
@@ -128,10 +142,10 @@ export class Db {
   recoveryTx<T>(fn: () => T, reason: string, info: Record<string, unknown> = {}): T {
     if (this.depth !== 0) throw new Error('recoveryTx must be the outermost transaction');
     const g = this.guard; if (!g) throw new Error('recoveryTx needs a rollback guard (open the database with openSqliteBackend)');
-    beginImmediate(this.raw, this.busyMs); this.depth = 1; g.beginRecovery();
+    beginImmediate(this.raw, this.busyMs); this.kept.clear(); this.depth = 1; g.beginRecovery();
     try { const r = fn(); g.reanchor(reason, info); this.raw.exec('COMMIT'); return r; }
     catch (e) { try { this.raw.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
-    finally { this.depth = 0; g.endRecovery(); }
+    finally { this.depth = 0; this.kept.clear(); g.endRecovery(); }
   }
   close(): void { if (this.queue.length) this.flushGroup(); this.stmts.clear(); this.spCache = []; this.guard?.flush(); this.guard?.closeAnchor(); try { this.raw.close(); } catch { /* already closed */ } }
 }
