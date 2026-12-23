@@ -44,7 +44,7 @@ export class Firewall extends Real {
   private async asked<T extends Outcome>(key: string, sessionId: string, op: string, h: () => string, f: (proof: string) => Promise<T>): Promise<T> {
     const go = async (again: boolean) => { const x = this.take(key, sessionId, again); return f(x.key.proof(x.c.credentialId, op, h(), this.clock())); };
     try { const o = await go(false); return WORN.has(o.findings[0]?.code) && o.status === 'DENIED' ? await go(true) : o; }
-    catch (e) { if (e instanceof CredentialRefused) return this.refusal(e) as T; if (e instanceof AifError && e.code === 'CLOCK_UNTRUSTED') throw e; if (['UNAUTHENTICATED', 'UNAVAILABLE', 'RESTORE_RECOVERY_REQUIRED'].includes((e as any)?.code)) return f('unusable'); throw e; }
+    catch (e) { if (e instanceof CredentialRefused) return this.refusal(e) as T; if (e instanceof AifError && e.code === 'CLOCK_UNTRUSTED') throw e; return f('unusable'); /* no credential to be had (a database that is locked, closed or read-only): the call goes out all the same, and AIF must refuse it by itself */ }
   }
   override authorize(req: any, from?: string) { return oldKey(req?.apiKey) && from === undefined ? this.asked(req.apiKey, req.sessionId, 'submit', () => PAYLOAD.submit(req), (p) => super.authorize({ ...req, apiKey: p }, from)) : super.authorize(req, from); }
   override executeAs(key: unknown, token: string, args: Record<string, unknown>) {

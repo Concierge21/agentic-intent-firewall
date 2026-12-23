@@ -35,6 +35,8 @@ export interface DirectoryPort {
   agentTaint(s: SessionRecord): AgentTaint;
   /** Ends a session now. */
   endSession(orgId: string, sessionId: string, now: number): void;
+  /** Ends every open session of an agent; answers how many. */
+  endSessionsOf(orgId: string, agentId: string, now: number): number;
   /** Batch 7.3 (read-only): every agent registered in `orgId`, any status. Never another organization's. */
   listAgents(orgId: string): AgentRecord[];
 }

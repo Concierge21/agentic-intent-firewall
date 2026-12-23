@@ -112,6 +112,7 @@ export class Registry {
     const l = [...this.sessions.values()].filter((x) => x.id === s.id || (x.agentId === s.agentId && x.tainted && x.expiresAt >= s.createdAt));
     return { tainted: l.some((x) => x.tainted), injectionSuspected: l.some((x) => x.injectionSuspected), marks: l.reduce((n, x) => n + x.taintSources.length, 0), from: l.filter((x) => x.tainted && x.id !== s.id).map((x) => x.id) };
   }
+  endSessionsOf(orgId: string, agentId: string, now: number): number { let n = 0; for (const s of this.sessions.values()) if (s.orgId === orgId && s.agentId === agentId && s.expiresAt > now) { s.expiresAt = now; n++; } return n; }
   endSession(orgId: string, sessionId: string, now: number): void { const s = this.sessions.get(sessionId); if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session'); s.expiresAt = Math.min(s.expiresAt, now); }
   resumeSession(orgId: string, sessionId: string, mark: string, until: number): void {
     const s = this.sessions.get(sessionId); if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');

@@ -944,10 +944,10 @@ export class Firewall {
   agentCompromised(userId: string, orgId: string, agentId: string, reason: string): { credentialsRevoked: number; sessionsEnded: number } {
     this.guard(userId, orgId, 'agent:suspend'); const a = this.ownedAgent(orgId, agentId);
     return this.backend.tx(() => {
-      const live = this.creds.list(orgId).filter((c) => c.agentId === agentId); const n = this.creds.end({ agentId }, 'compromised'); this.registry.rotateKey(a); if (a.status !== 'revoked') this.suspendInternal(a);
-      const open = [...new Set(live.map((c) => c.sessionId))]; for (const s of open) this.registry.endSession(orgId, s, this.now());
-      this.adminAudit(orgId, 'admin.agent.compromised', { by: userId, agentId, reason: String(reason).slice(0, 500), revoked: n, sessionsEnded: open.length });
-      this.raiseIncident(orgId, 'AGENT_COMPROMISED', 'high', agentId, undefined, this.cid(), `Agent '${a.name}' was reported as compromised by ${userId}. It is suspended and all its credentials are ended. Check what it did before you reinstate it.`); return { credentialsRevoked: n, sessionsEnded: open.length };
+      const n = this.creds.end({ agentId }, 'compromised'); this.registry.rotateKey(a); if (a.status !== 'revoked') this.suspendInternal(a);
+      const open = this.registry.endSessionsOf(orgId, agentId, this.now());
+      this.adminAudit(orgId, 'admin.agent.compromised', { by: userId, agentId, reason: String(reason).slice(0, 500), revoked: n, sessionsEnded: open });
+      this.raiseIncident(orgId, 'AGENT_COMPROMISED', 'high', agentId, undefined, this.cid(), `Agent '${a.name}' was reported as compromised by ${userId}. It is suspended and all its credentials are ended. Check what it did before you reinstate it.`); return { credentialsRevoked: n, sessionsEnded: open };
     });
   }
   /** After the clock of this computer went back: every credential ends, and time counts from now. */
