@@ -21,6 +21,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/agents': () => ({ name: 'matrix', grants: { get_customer: {} } }),
   'POST /v1/agents/:agentId/suspend': () => ({ reason: 'matrix' }),
   'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}), 'POST /v1/approvals/:approvalId/resume': () => ({}), 'POST /v1/admin/users/:userId/second-factor/reset': () => ({}),
+  'POST /v1/sessions/:sessionId/ticket': () => ({}), 'POST /v1/credentials/clock-reset': () => ({}), 'POST /v1/credentials/:credentialId/revoke': () => ({ reason: 'matrix' }), 'POST /v1/agents/:agentId/compromised': () => ({ reason: 'matrix' }),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
   'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
@@ -83,6 +84,8 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/dlp-policy': 'policy:read',
   'PUT /v1/dlp-policy': 'policy:write',
   'POST /v1/audit/checkpoint': 'integration:manage',
+  // short-lived agent credentials
+  'POST /v1/sessions/:sessionId/ticket': 'session:open', 'POST /v1/agents/:agentId/compromised': 'agent:suspend', 'GET /v1/credentials': 'agent:suspend', 'POST /v1/credentials/:credentialId/revoke': 'agent:suspend', 'POST /v1/credentials/clock-reset': 'agent:manage',
   'GET /v1/audit/checkpoints/verify': 'audit:read'
 
 };
@@ -94,7 +97,7 @@ test('every administrator route requires exactly the reviewed engine permission 
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'admin' && !(r.access as any).perm).map((r) => `${r.method} ${r.path}`).sort(),
       ['GET /v1/auth/session', 'GET /v1/auth/tokens', 'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/second-factor/confirm', 'POST /v1/auth/second-factor/remove', 'POST /v1/auth/second-factor/start', 'POST /v1/auth/tokens/:tokenId/revoke']);
     assert.deepEqual(w.api.routes.filter((r) => r.access.kind === 'agent').map((r) => `${r.method} ${r.path}`).sort(),
-      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'GET /v1/agent/requests/:requestId', 'POST /v1/agent/authorize', 'POST /v1/agent/execute', 'POST /v1/agent/lease', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
+      ['GET /v1/agent/approvals/:approvalId', 'GET /v1/agent/executions', 'GET /v1/agent/executions/:executionId', 'GET /v1/agent/requests/:requestId', 'POST /v1/agent/authorize', 'POST /v1/agent/credential', 'POST /v1/agent/credential/renew', 'POST /v1/agent/execute', 'POST /v1/agent/sessions/:sessionId/content', 'POST /v1/agent/submit']);
   } finally { await w.close(); }
 });
 
@@ -105,7 +108,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 51, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
+      assert.equal(adminRoutes.length, 56, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;
@@ -165,9 +168,9 @@ for (const backend of ['memory', 'sqlite'] as const) {
         assert.equal((await w.req(m, p, { token: w.tokens.adminB, body: b })).status, 400, `client-supplied tenant refused: ${m} ${p}`);
       assert.equal(w.fw.registry.orgs.get('orgA')!.suspended, false);
       // agents: an org B agent cannot see or use org A's executions, approvals or sessions; a stolen token is useless with its key
-      const reg = await B.post('/v1/agents', { name: 'B-agent', grants: { get_customer: {} } }); assert.equal(reg.status, 201); const keyB = reg.json.data.apiKey;
+      const reg = await B.post('/v1/agents', { name: 'B-agent', grants: { get_customer: {} } }); assert.equal(reg.status, 201); const keyB = reg.json.data.apiKey; const sB = (await B.post('/v1/sessions', { agentId: reg.json.data.agentId, instruction: 'x', intentContract: { objective: 'look things up' } })).json.data.sessionId; assert.equal((await w.agent(keyB).post('/v1/agent/submit', { sessionId: sB, tool: 'get_customer', args: { id: 1 } })).status, 200);
       assert.equal((await w.agent(keyB).get(`/v1/agent/executions/${exId}`)).status, 404); assert.equal((await w.agent(keyB).get(`/v1/agent/approvals/${apr}`)).status, 404);
-      assert.equal((await w.agent(keyB).post(`/v1/agent/sessions/${sid}/content`, { source: 'x', text: 'y' })).status, 404);
+      assert.equal((await w.agent(keyB).post(`/v1/agent/sessions/${sid}/content`, { source: 'x', text: 'y' })).status, 403);
       const tokA = await w.agent().post('/v1/agent/authorize', { sessionId: sid, tool: 'get_customer', args: { id: 2 } });
       const stolen = await w.agent(keyB).post('/v1/agent/execute', { executionToken: tokA.json.data.executionToken, args: { id: 2 } });
       assert.equal(stolen.status, 403); assert.deepEqual(codesOf(stolen), ['TOKEN_AGENT_MISMATCH']);

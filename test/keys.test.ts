@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Firewall } from '../src/index.ts';
+import { Firewall } from './support/agent-client.ts';
 import { loadSigningKey } from '../src/config.ts';
 import { MIN_SIGNING_KEY_LENGTH, signingKeyProblem } from '../src/keys.ts';
 import { SECRET } from './helpers.ts';

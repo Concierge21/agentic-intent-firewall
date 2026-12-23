@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../src/index.ts';
+import { Firewall } from './support/agent-client.ts';
 import type { ToolSpec } from '../src/index.ts';
 import type { Role } from '../src/types.ts';
 

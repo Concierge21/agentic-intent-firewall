@@ -4,6 +4,7 @@ import path from 'node:path';
 import { acquireLock } from '../host/lock.ts';
 import { RoomNotVerified, roomAlive, verifyRoom } from '../agent-room/verify.ts';
 import type { VerifiedRoom } from '../agent-room/verify.ts';
+import { sha256 } from '../crypto.ts';
 import { modeTooOpen } from '../platform.ts';
 import { AifError } from '../types.ts';
 import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
@@ -38,7 +39,7 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
     if (closing) { c.destroy(); return; }
     conns.add(c); let mine = 0;
     // Whoever reaches this socket runs under AIF's account. Only a room that this engine has examined itself counts as another place.
-    let room: VerifiedRoom | undefined, was = false;
+    let room: VerifiedRoom | undefined, was = false, name = '';
     const place = () => { if (room && !roomAlive(room)) room = undefined; return room ? 'room' as const : was ? 'room-ended' as const : 'same-account' as const; };
     // A client that sends but never reads must not make the owner hold its replies without limit: stop reading until it catches up.
     let stalled: NodeJS.Timeout | undefined;
@@ -56,18 +57,22 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
       void (async () => {
         try {
           const id = f.p?.apiKey, of = f.p?.sessionId; const need = () => { if (typeof id !== 'string' || typeof of !== 'string') throw new AifError('INVALID', `${f.m} needs apiKey and sessionId`); };
-          if (f.m === 'submit' || f.m === 'catalog' || f.m === 'lease' || f.m === 'outbound' || f.m === 'outbound-record') { if (!engine.agentCalledFrom) throw new AifError('AGENT_NOT_ISOLATED', 'this engine cannot check where an agent runs'); engine.agentCalledFrom(id, place()); }
+          // Every operation of an agent, without exception: where it runs decides whether it is heard, and which credential counts
+          let from = ''; if (f.m !== 'places' && f.m !== 'room') { if (!engine.agentCalledFrom) throw new AifError('AGENT_NOT_ISOLATED', 'this engine cannot check where an agent runs'); from = engine.agentCalledFrom(id, place(), name); }
           if (f.m === 'places') send({ i, r: { secret: o.secret ?? [], keys: o.keys ?? [] } });
           else if (f.m === 'room') {
             if (!Number.isSafeInteger(f.p?.pid) || typeof f.p?.workspace !== 'string') throw new AifError('INVALID', 'room needs pid and workspace');
             room = undefined; was = true; try { room = verifyRoom(f.p.pid, f.p.workspace, [...(o.secret ?? []), dir]); } catch (e) { if (!(e instanceof RoomNotVerified)) throw e; engine.agentRoomVerified?.(id, false, e.message); throw new AifError('ROOM_NOT_VERIFIED', `the agent room was examined and refused: ${e.message}`); }
-            engine.agentRoomVerified?.(id, true, ''); send({ i, r: null });
+            name = sha256([f.p.workspace, room.pid, room.started].join('\0')).slice(0, 24); engine.agentRoomVerified?.(id, true, ''); send({ i, r: null });
           }
-          else if (f.m === 'outbound' && engine.agentOutboundPermit) { need(); send({ i, r: engine.agentOutboundPermit(id, of) }); }
-          else if (f.m === 'outbound-record' && engine.agentOutboundRecord) { need(); engine.agentOutboundRecord(id, of, f.p.what); send({ i, r: null }); }
-          else if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
-          else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId) }); }
-          else if (f.m === 'lease' && engine.issueAgentLease) { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'lease needs apiKey and sessionId'); send({ i, r: await engine.issueAgentLease(f.p.apiKey, f.p.sessionId) }); }
+          else if (f.m === 'outbound' && engine.agentOutboundPermit) { need(); send({ i, r: await engine.agentOutboundPermit(id, of, from) }); }
+          else if (f.m === 'outbound-record' && engine.agentOutboundRecord) { need(); await engine.agentOutboundRecord(id, of, f.p.what, from); send({ i, r: null }); }
+          else if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p), from) });
+          else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId, from) }); }
+          else if ((f.m === 'enroll' && engine.enrollAgent) || (f.m === 'renew' && engine.renewAgent)) {
+            if ([id, f.p?.publicKey, f.p?.possession].some((x) => typeof x !== 'string') || (of !== undefined && typeof of !== 'string')) throw new AifError('INVALID', `${f.m} needs apiKey, publicKey and possession`); const k = { publicKey: f.p.publicKey, possession: f.p.possession };
+            send({ i, r: f.m === 'enroll' ? await engine.enrollAgent!(id, { ...k, sessionId: of }, from) : await engine.renewAgent!(id, k, from) });
+          }
           else throw new AifError('INVALID', 'unknown operation');
         } catch (e) { send({ i, e: e instanceof AifError ? { code: e.code, message: e.message } : { code: 'INTERNAL', message: 'internal error' } }); }   // no internal detail crosses the socket
         finally { inflight--; mine--; if (!inflight) idle?.(); }

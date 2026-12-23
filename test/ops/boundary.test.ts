@@ -1,4 +1,5 @@
 // Platform v1: INTELLIGENCE IS NOT AUTHORITY, applied to AIF's own agents. Each test attacks the boundary of an internal agent.
+import { PAYLOAD } from '../../src/agent-proof.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
@@ -34,14 +35,14 @@ test('every agent is refused every tool it was not granted, and nothing happens'
 
 test('identity: a stolen key without the agent\'s signing key, another agent\'s signature, a tampered request and an ended run are all refused', async () => {
   const w = opsWorld(); try {
-    const { cred } = w.as('maintenance'); const env = { tool: 'observe_changes', args: {}, requestId: 'ops-identity-01' };
-    const code = async (m: any) => (await w.b.call({ apiKey: cred.apiKey, sessionId: cred.sessionId, env, ...m })).findings[0]?.code;
+    const { cred, c } = w.as('maintenance'); await c.call('observe_changes'); const agent = (c as any).holder; const env = { tool: 'observe_changes', args: {}, requestId: 'ops-identity-01' };
+    const code = async (m: any) => { const e = m.env ?? env; return (await w.b.call({ apiKey: await agent.proof('submit', PAYLOAD.submit({ apiKey: '', sessionId: cred.sessionId, tool: e.tool, args: e.args, requestId: e.requestId })), sessionId: cred.sessionId, env, ...m })).findings[0]?.code; };
     assert.equal(await code({ sig: signEnvelope(env, newIdentity().privatePem) }), 'OPS_SIGNATURE_INVALID');
     assert.equal(await code({ sig: signEnvelope(env, w.as('research').cred.privatePem) }), 'OPS_SIGNATURE_INVALID');
     assert.equal(await code({ env: { ...env, tool: 'propose_change' }, sig: signEnvelope(env, cred.privatePem) }), 'OPS_SIGNATURE_INVALID');
     assert.equal(await code({ sig: signEnvelope(env, cred.privatePem) }), undefined);
     w.b.endRun('maintenance'); const e2 = { ...env, requestId: 'ops-identity-02' };
-    assert.equal(await code({ env: e2, sig: signEnvelope(e2, cred.privatePem) }), 'OPS_UNAUTHENTICATED');
+    assert.equal(await code({ env: e2, sig: signEnvelope(e2, cred.privatePem) }), 'SESSION_EXPIRED');
   } finally { w.close(); }
 });
 

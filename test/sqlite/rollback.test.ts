@@ -211,7 +211,7 @@ test('CLI: requires an anchor directory outside the database directory; backup -
   const rs = run(['restore', '--from', bak]); assert.equal(rs.status, 0, rs.stderr);
   const out = JSON.parse(rs.stdout); assert.equal(out.freshnessBefore, 'ROLLBACK'); assert.equal(out.freshnessAfter, 'FRESH'); assert.equal(out.lockdown.orgs, 2);
   assert.equal(run(['verify']).status, 0);
-  const after = fwOn(openAt(w.path, w.anchorDir), w);
+  w.clock.t = Date.now(); const after = fwOn(openAt(w.path, w.anchorDir), w);                          // the CLI above used the real clock
   // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
   assert.equal(codes(await after.fw.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'get_customer', args: { id: 2 } }))[0], 'UNAUTHENTICATED');
   const key2 = after.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId);

@@ -3,7 +3,8 @@ import type { ProtectedRequest } from '../gateway.ts';
 import { AifError } from '../types.ts';
 import type { Outcome, ToolSpec } from '../types.ts';
 import { MAX_REPLY_FRAME, MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
-import type { AgentEngine, AgentLease } from './protocol.ts';
+import type { AgentEngine, OutboundPermit } from './protocol.ts';
+import type { CredentialSource, IssuedCredential } from '../agent-proof.ts';
 
 /** Raised inside the client only. `sent` is the whole point: false = the engine cannot have seen it, true = it may have acted. */
 class Lost extends Error { sent: boolean; code: string; constructor(code: string, sent: boolean) { super(code); this.code = code; this.sent = sent; } }
@@ -13,7 +14,7 @@ class Lost extends Error { sent: boolean; code: string; constructor(code: string
  * the connection is lost after a request was handed over, the outcome is reported as UNKNOWN: a caller that repeats
  * the request with the SAME requestId gets the stored outcome or a refusal from the journal, never a second execution.
  */
-export class EngineClient implements AgentEngine {
+export class EngineClient implements AgentEngine, CredentialSource {
   private path: string; private timeoutMs: number; private conn?: Promise<net.Socket>;
   private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room?: unknown;
   /** timeoutMs must be longer than the engine's own adapter timeout, or slow successes are reported as UNKNOWN. */
@@ -51,13 +52,14 @@ export class EngineClient implements AgentEngine {
       return { decision: 'BLOCK', status: 'FAILED_CLOSED', correlationId: 'not-assigned', risk: 'HIGH', reasons: [detail], findings: [{ code, severity: 'high', detail }], explanation: detail, ...(sent ? { executionState: 'UNKNOWN' as const } : {}) };
     }
   }
+  enrollAgent(ticket: string, p: { sessionId?: string; publicKey: string; possession: string }): Promise<IssuedCredential> { return this.call('enroll', { apiKey: ticket, ...p }); }
+  renewAgent(proof: string, p: { publicKey: string; possession: string }): Promise<IssuedCredential> { return this.call('renew', { apiKey: proof, ...p }); }
   agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { return this.call('catalog', { apiKey, sessionId }); }
   /** For the launcher of an agent room: files and folders of AIF the agent must not see, and which of them hold keys. */
   places(): Promise<{ secret: string[]; keys: string[] }> { return this.call('places', undefined); }
   /** For the launcher of an agent room: the engine examines the process and, if it is isolated, accepts this connection for its agent. */
-  async enterRoom(pid: number, workspace: string, apiKey?: string): Promise<void> { const p = { pid, workspace, apiKey }; await this.call('room', p); this.room = p; }
-  outboundPermit(apiKey: string, sessionId: string): Promise<{ terms: string[]; patterns?: string[] }> { return this.call('outbound', { apiKey, sessionId }); }
-  outboundRecord(apiKey: string, sessionId: string, what: unknown): Promise<void> { return this.call('outbound-record', { apiKey, sessionId, what }); }
-  issueAgentLease(apiKey: string, sessionId: string): Promise<AgentLease> { return this.call('lease', { apiKey, sessionId }); }
+  async enterRoom(pid: number, workspace: string, ticket?: string): Promise<void> { const p = { pid, workspace, apiKey: ticket }; await this.call('room', p); this.room = p; }
+  agentOutboundPermit(apiKey: string, sessionId: string): Promise<OutboundPermit> { return this.call('outbound', { apiKey, sessionId }); }
+  agentOutboundRecord(apiKey: string, sessionId: string, what: unknown): Promise<void> { return this.call('outbound-record', { apiKey, sessionId, what }); }
   async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
 }

@@ -6,7 +6,8 @@
  * Prints "LISTENING <port>" on stdout. SIGTERM -> graceful shutdown (drain, then exit 0).
  */
 import fs from 'node:fs';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { ANYWHERE } from '../helpers.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';

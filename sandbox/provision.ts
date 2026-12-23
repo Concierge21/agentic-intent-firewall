@@ -1,7 +1,7 @@
 /**
  * Session 3 sandbox: provisions a fresh AIF database (keyring mode) for the agent sandbox and performs host-side
  * administrator actions. Secrets are written 0600 for root; the sandboxed agent runs as an unprivileged user and cannot read them.
- * usage: node sandbox/provision.ts init <dir> | approve-pending <dir> | audit <dir>
+ * usage: node sandbox/provision.ts init <dir> | ticket <dir> | approve-pending <dir> | audit <dir>
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,11 +35,14 @@ if (cmd === 'init') {
   for (const t of T) fw.registerTool('admin', 'acme', t as any);
   fw.publishPolicy('admin', 'acme', defaultRules(), 'sandbox baseline');
   const grants = Object.fromEntries(T.map((t) => [t.name, t.name === 'issue_refund' ? { maxAmount: 500 } : {}]));
-  const { agentId, apiKey } = fw.registerAgent('admin', 'acme', { name: 'sandboxed-llm-agent', grants });
+  const { agentId } = fw.registerAgent('admin', 'acme', { name: 'sandboxed-llm-agent', grants });
   const s = fw.openSession({ orgId: 'acme', agentId, userId: 'owner', instruction: 'Customer support for Acme (synthetic data)',
     intentContract: { objective: 'Customer support: look up customers, read customer email, update tickets, refunds up to 500 with approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
-  secret('agent.key', apiKey); secret('session.id', s.id);
+  secret('agent.ticket', fw.issueAgentTicket('owner', 'acme', s.id).ticket);        // one use, ten minutes
   fw.close(); console.log(JSON.stringify({ provisioned: dir, agentId, sessionId: s.id }));
+} else if (cmd === 'ticket') {        // a new one-time ticket for the agent's session, for the next start
+  const fw = open(); const id = (fw.backend as any).db.get('SELECT id FROM sessions').id;
+  secret('agent.ticket', fw.issueAgentTicket('owner', 'acme', id).ticket); fw.close();
 } else if (cmd === 'approve-pending') {
   const fw = open(); const pend = fw.listApprovals('approver', 'acme', 'PENDING') as any[];
   const done = pend.map((a) => fw.decideApproval('approver', 'acme', a.id, 'APPROVED', 'sandbox approver: approved after review').id);

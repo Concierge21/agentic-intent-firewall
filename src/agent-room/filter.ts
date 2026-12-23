@@ -72,7 +72,7 @@ export function createFilter(o: FilterOptions): { server: http.Server; ca: strin
       });
       up.end(body);
     } catch (e) {
-      const x = e instanceof OutboundRefused ? e : e instanceof AifError && ['FORBIDDEN', 'UNAUTHENTICATED', 'NOT_FOUND', 'AGENT_NOT_ISOLATED'].includes(e.code) ? new OutboundRefused('NOT_PERMITTED', e.message) : undefined; if (!told) await o.record({ ...l, refused: x?.code ?? 'ERROR' }).catch(() => {});
+      const x = e instanceof OutboundRefused ? e : e instanceof AifError && /^(FORBIDDEN|UNAUTHENTICATED|NOT_FOUND|ORG_SUSPENDED|(AGENT|SESSION|PRINCIPAL|CREDENTIAL)_\w+)$/.test(e.code) ? new OutboundRefused('NOT_PERMITTED', e.message) : undefined; if (!told) await o.record({ ...l, refused: x?.code ?? 'ERROR' }).catch(() => {});
       answer(r, x ? 403 : 502, x?.code ?? 'FAILED_CLOSED', x?.message ?? 'AIF did not send the request'); q.resume();
     }
   })());

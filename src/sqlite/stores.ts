@@ -8,7 +8,7 @@ import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
-import type { CounterPort, DlpPolicyPort, IntentPort } from '../ports.ts';
+import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort } from '../ports.ts';
 import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
@@ -533,4 +533,37 @@ export class SqliteDlpPolicies implements DlpPolicyPort {
     if (expectedVersion === 0) return this.db.run('INSERT INTO org_dlp_policies (org_id,version,policy,updated_by,updated_at) VALUES (?,1,?,?,?) ON CONFLICT(org_id) DO NOTHING', orgId, J(policy), by, at) === 1;
     return this.db.run('UPDATE org_dlp_policies SET version=?, policy=?, updated_by=?, updated_at=? WHERE org_id=? AND version=?', expectedVersion + 1, J(policy), by, at, orgId, expectedVersion) === 1;
   }
+}
+
+/* ------------------------------------------------------------------ short-lived agent credentials (migration 11) */
+const opt = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
+const credentialOf = (r: Row): AgentCredentialRecord => ({ id: r.id, family: r.family, gen: Number(r.gen), orgId: r.org_id, agentId: r.agent_id, sessionId: r.session_id, userId: r.user_id, workspace: r.workspace, publicKey: r.public_key, tools: P(r.tools), context: r.context, epoch: Number(r.epoch), issuedAt: Number(r.issued_at), expiresAt: Number(r.expires_at), supersededAt: opt(r.superseded_at), nextId: r.next_id ?? undefined, revokedAt: opt(r.revoked_at), revokedFor: r.revoked_for ?? undefined });
+export class SqliteCredentials implements CredentialPort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  /** Fixed column names and one "?" each. An empty condition would mean "all organizations": refused. */
+  private where(w: CredentialWhere, family = true): { sql: string; args: string[] } {
+    const c: Array<[string, string | undefined]> = [['org_id', w.orgId], ['agent_id', w.agentId], ['session_id', w.sessionId], ...(family ? [['family', w.family] as [string, string | undefined]] : [])]; const on = c.filter(([, v]) => v !== undefined);
+    if (!on.length) throw new Error('credential condition is empty'); return { sql: on.map(([k]) => `${k}=?`).join(' AND '), args: on.map(([, v]) => v!) };
+  }
+  putTicket(t: AgentTicket): void { this.db.run('INSERT INTO agent_tickets (id,org_id,agent_id,session_id,secret_hash,epoch,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)', t.id, t.orgId, t.agentId, t.sessionId, t.secretHash, t.epoch, t.createdBy, t.createdAt, t.expiresAt); }
+  ticket(id: string): AgentTicket | undefined {
+    const r = this.db.get<Row>('SELECT * FROM agent_tickets WHERE id=?', id);
+    return r && { id: r.id, orgId: r.org_id, agentId: r.agent_id, sessionId: r.session_id, secretHash: r.secret_hash, epoch: Number(r.epoch), createdBy: r.created_by, createdAt: Number(r.created_at), expiresAt: Number(r.expires_at), usedAt: opt(r.used_at), droppedAt: opt(r.dropped_at), credentialId: r.credential_id ?? undefined };
+  }
+  useTicket(id: string, now: number): boolean { return this.db.run('UPDATE agent_tickets SET used_at=? WHERE id=? AND used_at IS NULL AND dropped_at IS NULL AND expires_at>?', now, id, now) === 1; }
+  ticketGave(id: string, credentialId: string): void { this.db.run('UPDATE agent_tickets SET credential_id=? WHERE id=?', credentialId, id); }
+  dropTickets(w: CredentialWhere, now: number): void { const c = this.where(w, false); this.db.run(`UPDATE agent_tickets SET dropped_at=? WHERE used_at IS NULL AND dropped_at IS NULL AND ${c.sql}`, now, ...c.args); }
+  put(c: AgentCredentialRecord): void {
+    this.db.run('INSERT INTO agent_credentials (id,family,gen,org_id,agent_id,session_id,user_id,workspace,public_key,tools,context,epoch,issued_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', c.id, c.family, c.gen, c.orgId, c.agentId, c.sessionId, c.userId, c.workspace, c.publicKey, J(c.tools), c.context, c.epoch, c.issuedAt, c.expiresAt);
+  }
+  get(id: string): AgentCredentialRecord | undefined { const r = this.db.get<Row>('SELECT * FROM agent_credentials WHERE id=?', id); return r && credentialOf(r); }
+  supersede(id: string, nextId: string, now: number): boolean { return this.db.run('UPDATE agent_credentials SET superseded_at=?, next_id=? WHERE id=? AND superseded_at IS NULL AND revoked_at IS NULL', now, nextId, id) === 1; }
+  revoke(w: CredentialWhere, reason: string, now: number): number { const c = this.where(w); return this.db.run(`UPDATE agent_credentials SET revoked_at=?, revoked_for=? WHERE revoked_at IS NULL AND ${c.sql}`, now, reason.slice(0, 100), ...c.args); }
+  live(w: CredentialWhere, now: number): AgentCredentialRecord[] { const c = this.where(w); return this.db.all<Row>(`SELECT * FROM agent_credentials WHERE revoked_at IS NULL AND superseded_at IS NULL AND expires_at>? AND ${c.sql} ORDER BY issued_at, id`, now, ...c.args).map(credentialOf); }
+  useProof(credentialId: string, nonce: string, now: number): boolean { return this.db.run('INSERT INTO agent_proofs (credential_id,nonce,used_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', credentialId, nonce, now) === 1; }
+  seen(orgId: string): number { return Number(this.db.get<Row>('SELECT seen FROM agent_clock WHERE org_id=?', orgId)?.seen ?? 0); }
+  sawTime(orgId: string, now: number): void { this.db.run('INSERT INTO agent_clock (org_id,seen) VALUES (?,?) ON CONFLICT(org_id) DO UPDATE SET seen=excluded.seen WHERE excluded.seen>seen', orgId, now); }
+  setTime(orgId: string, now: number): void { this.db.run('INSERT INTO agent_clock (org_id,seen) VALUES (?,?) ON CONFLICT(org_id) DO UPDATE SET seen=excluded.seen', orgId, now); }
+  prune(now: number): void { this.db.run('DELETE FROM agent_proofs WHERE used_at<?', now - 300_000); this.db.run('DELETE FROM agent_credentials WHERE expires_at<?', now - DAY); this.db.run('DELETE FROM agent_tickets WHERE created_at<?', now - 7 * DAY); }
 }

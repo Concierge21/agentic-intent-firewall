@@ -114,7 +114,7 @@ test('rate limits: per source address, per credential, failed-authentication thr
     let n = 0, r; do { r = await c.req('GET', '/v1/auth/session', { token: a }); n++; } while (r.status === 200 && n < 50);
     assert.equal(r.status, 429); assert.ok(n <= 6, `per credential (got ${n})`);
     assert.equal((await c.req('GET', '/v1/auth/session', { token: b })).status, 200, 'another credential from the same source is unaffected');
-    let m = 0; do { r = await c.agent().get('/v1/agent/approvals/apr_0000000000000000'); m++; } while (r.status === 404 && m < 50);
+    let m = 0; do { r = await c.agent().get('/v1/agent/approvals/apr_0000000000000000'); m++; } while (r.status !== 429 && m < 50);
     assert.equal(r.status, 429, 'agents are limited per agent too');
   } finally { await c.close(); }
   const f = await apiWorld({ backend: 'memory', api: { rate: { perIpPerMinute: 1e6, perCredentialPerMinute: 1e6, loginPerIpPerMinute: 4, authFailuresPerIpPerMinute: 5 } } });

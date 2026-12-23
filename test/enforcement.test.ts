@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SimulatedAdapter, UnconfiguredAdapter, Firewall } from '../src/index.ts';
+import { SimulatedAdapter, UnconfiguredAdapter } from '../src/index.ts';
+import { Firewall } from './support/agent-client.ts';
 import { isSafeUrl } from '../src/dlp.ts';
 import { world, fakeSecret, SECRET } from './helpers.ts';
 

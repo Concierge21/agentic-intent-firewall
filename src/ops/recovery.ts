@@ -3,6 +3,7 @@
  * directory produced a database that opens, passes every integrity check, REFUSES the credentials that were valid when it was
  * taken, and enforces again after an operator re-issues a key. There is no function here that writes to the live database.
  */
+import { agentIn } from '../owner/protocol.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,7 +63,7 @@ export async function testRestore(dir: string, id: string, key: string, now: num
     try {
       const orgs = b.db.all<{ id: string }>('SELECT id FROM orgs').map((o) => o.id);
       step('every organization is behind the kill switch', orgs.every((o) => fw.registry.orgs.get(o)?.suspended === true));
-      step('no credential from before the backup is valid', Number(b.db.get<any>("SELECT COUNT(*) AS n FROM agents WHERE key_hash NOT LIKE 'restore-revoked:%'")!.n) === 0);
+      step('no credential from before the backup is valid', Number(b.db.get<any>("SELECT COUNT(*) AS n FROM agents WHERE key_hash NOT LIKE 'restore-revoked:%'")!.n) + Number(b.db.get<any>('SELECT COUNT(*) AS n FROM agent_credentials WHERE revoked_at IS NULL')!.n) + Number(b.db.get<any>('SELECT COUNT(*) AS n FROM agent_tickets WHERE used_at IS NULL AND dropped_at IS NULL')!.n) === 0);
       step('history up to the backup is complete', m.auditHeads.every((h) => { const e = b.db.get<any>('SELECT hash FROM audit WHERE org_id=? AND seq=?', h.orgId, h.entries - 1); return h.entries === 0 || e?.hash === h.head; }) && orgs.every((o) => b.audit.verify(o).ok));
       uncertainKept = Number(b.db.get<any>("SELECT COUNT(*) AS n FROM executions WHERE state='UNKNOWN'")!.n);
       step('uncertain executions stay UNKNOWN and are not retried', uncertainKept >= m.uncertainExecutions);
@@ -71,7 +72,8 @@ export async function testRestore(dir: string, id: string, key: string, now: num
       fw.registerTool('_probe_admin', '_restore_probe', { name: 'probe_read', kind: 'read', adapter: 'rp', params: {}, outputTrust: 'TRUSTED_SYSTEM' });
       fw.publishPolicy('_probe_admin', '_restore_probe', [], 'probe');
       const a = fw.registerAgent('_probe_admin', '_restore_probe', { name: 'probe', grants: { probe_read: {} } }); const s = fw.openSession({ orgId: '_restore_probe', agentId: a.agentId, userId: '_probe_admin', instruction: 'probe' });
-      const yes = await fw.submit({ apiKey: a.apiKey, sessionId: s.id, tool: 'probe_read', args: {} }); const no = await fw.submit({ apiKey: a.apiKey, sessionId: s.id, tool: 'probe_other', args: {} });
+      const probe = agentIn(fw, { ticket: fw.issueAgentTicket('_probe_admin', '_restore_probe', s.id).ticket, now: () => now });
+      const yes = await probe.submit({ apiKey: '', sessionId: s.id, tool: 'probe_read', args: {} }); const no = await probe.submit({ apiKey: '', sessionId: s.id, tool: 'probe_other', args: {} });
       step('the restored engine enforces (one allowed, one refused)', yes.status === 'EXECUTED' && no.status === 'DENIED' && sim.calls.length === 1);
     } finally { fw.close(); }
   } catch (e) { step(`restore error: ${(e as Error).name}`, false); }

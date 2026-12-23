@@ -5,7 +5,8 @@
  * Some calls hang past the adapter timeout (outcome UNKNOWN). The parent may kill this process at any moment (kill -9).
  */
 import fs from 'node:fs';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 
 const cfg = JSON.parse(process.argv[2]);

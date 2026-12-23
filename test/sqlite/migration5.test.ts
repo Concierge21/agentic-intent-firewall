@@ -10,7 +10,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Firewall, SimulatedAdapter, createMemoryBackend } from '../../src/index.ts';
+import { SimulatedAdapter, createMemoryBackend } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { Db, MIGRATIONS, backupDatabase, migrate, openSqliteBackend, postRestoreLockdown, readLineage, verifyDatabase } from '../../src/sqlite/index.ts';
 import type { SqliteBackend } from '../../src/sqlite/index.ts';
 import type { AuthPort } from '../../src/ports.ts';
@@ -41,7 +42,7 @@ const fwOnFixture = (backend: any) => {
   const fw = new Firewall({ signingKey: facts.key, now: () => facts.clock + 1000, backend }); const pay = new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.amount }) });
   fw.registerAdapter(pay); for (const n of ['crm', 'mail', 'net']) fw.registerAdapter(new SimulatedAdapter(n)); return { fw, pay };
 };
-const refund = (fw: Firewall, amount: number, idem: string, approvalId?: string) => fw.submit({ apiKey: facts.apiKey, sessionId: facts.sessionId, tool: 'issue_refund', args: { customer_id: 7, amount }, idempotencyKey: idem, approvalId } as any);
+const refund = (fw: Firewall, amount: number, idem: string, approvalId?: string, sessionId = facts.sessionId) => fw.submit({ apiKey: facts.apiKey, sessionId, tool: 'issue_refund', args: { customer_id: 7, amount }, idempotencyKey: idem, approvalId } as any);
 // a real Argon2id PHC string (of an unrelated password) and things that must NEVER be storable as a password hash
 const PHC = '$argon2id$v=19$m=19456,t=2,p=1$mn7Ps+4k5MUza8geDwzpCQ$b0Wen0WHENhy9p9XEp/nxcf17sec05RgdRWslhvwafI';
 const NOT_ARGON2ID = ['correct horse battery staple', 'x'.repeat(80), '$2b$12$' + 'a'.repeat(53), '$argon2i$v=19$m=19456,t=2,p=1$mn7Ps+4k5MUza8geDwzpCQ$b0Wen0WHENhy9p9XEp/nxcf17sec05RgdRWslhvwafI',
@@ -57,7 +58,7 @@ test('the fixture really is a Batch 2.1-closed database (migrations 1-4, anchore
 
 test('fresh install: five migrations; admin_credentials accepts ONLY argon2id v=19 PHC strings, is org-scoped, immutable in identity, permanently disabled, never deleted; writes are guarded', () => {
   const p = tmpDb(); const b = openSqliteBackend({ path: p, key: SECRET, anchorDir: anchorDirTmp() });
-  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10]);
+  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
   assert.equal(b.db.get<any>('SELECT checksum FROM schema_migrations WHERE id=5')!.checksum, checksum(MIGRATIONS[4]));
   b.registry.createOrg('orgA', 'A'); b.registry.createOrg('orgB', 'B'); b.registry.addUser('orgA', 'adminA', 'ORG_ADMIN'); b.registry.addUser('orgB', 'adminB', 'ORG_ADMIN');
   const ins = (user: string, org: string, hash: string) => b.db.run('INSERT INTO admin_credentials (user_id, org_id, password_hash, created_at, updated_at) VALUES (?,?,?,?,?)', user, org, hash, 100, 100);
@@ -92,8 +93,8 @@ test('upgrading a REAL Batch 2.1-closed database (schema 1-4): every existing ro
   const after = dump(p, Object.keys(before.rows));
   assert.deepEqual(after.rows, before.rows, 'no existing record changed (admin_tokens included)');
   assert.deepEqual(after.migrations.slice(0, 4), before.migrations, 'migrations 1-4 untouched (same checksums, same applied_at)');
-  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10]);
-  assert.equal(gen(p), g0 + 5, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9 and index 10)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 5); assert.equal(a.pending_tx, null);
+  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+  assert.equal(gen(p), g0 + 6, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10 and credentials 11)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 6); assert.equal(a.pending_tx, null);
   assert.ok(b.auth!.activeToken('tok_fixture_active', facts.clock + 1000), 'a token stored by the previous release is still usable');
   assert.equal(b.auth!.activeToken('tok_fixture_revoked', facts.clock + 1000), undefined, 'a token revoked by the previous release stays revoked');
   const { fw, pay } = fwOnFixture(b);
@@ -102,9 +103,11 @@ test('upgrading a REAL Batch 2.1-closed database (schema 1-4): every existing ro
   assert.equal(fw.audit.verify('orgA').ok, true); assert.equal(fw.policies.verify('orgA'), true);
   assert.equal(fw.containment.spentToday(facts.agentId, facts.clock + 1000), 800);
   assert.equal(fw.approvals.get('orgA', facts.consumedApprovalId)!.status, 'CONSUMED');
-  const reuse = await refund(fw, 750, 'k-reuse', facts.consumedApprovalId); assert.ok(codes(reuse).includes('APPROVAL_REUSED'), JSON.stringify(codes(reuse)));
-  assert.equal(codes(await refund(fw, 20, 'k-20'))[0], 'DUPLICATE_OPERATION');
-  assert.ok(codes(await refund(fw, 30, 'k-new')).includes('UNRESOLVED_EXECUTION'));
+  assert.equal(codes(await refund(fw, 20, 'k-20'))[0], 'PRINCIPAL_INVALID', 'a session from then names a person who is not a user: it gets no credential');
+  const s2 = fw.openSession({ orgId: 'orgA', agentId: facts.agentId, userId: 'adminA', instruction: 'x', intentContract: { objective: 'after the upgrade', allowedKinds: ['read', 'write', 'financial'] } }).id;
+  const reuse = await refund(fw, 750, 'k-reuse', facts.consumedApprovalId, s2); assert.ok(codes(reuse).includes('APPROVAL_REUSED'), JSON.stringify(codes(reuse)));
+  assert.equal(codes(await refund(fw, 20, 'k-20', undefined, s2))[0], 'DUPLICATE_OPERATION');
+  assert.ok(codes(await refund(fw, 30, 'k-new', undefined, s2)).includes('UNRESOLVED_EXECUTION'));
   assert.equal(fw.registry.sessions.get(facts.taintedSessionId)!.tainted, true);
   assert.equal(pay.calls.length, 0, 'nothing was paid twice'); fw.close();
   const again = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); const g1 = gen(p);
@@ -116,10 +119,10 @@ test('SIX processes upgrading the same Batch 2.1-closed database at the same ins
     const { p, dir } = loadFixture(); const before = dump(p);
     const { stampede } = await import('./stampede.ts');
     const rs = await stampede(6, { mode: 'backend', path: p, key: SECRET, anchorDir: dir });
-    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6,7,9,10]'), `round ${round}: ${JSON.stringify(rs)}`);
+    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6,7,9,10,11]'), `round ${round}: ${JSON.stringify(rs)}`);
     const after = dump(p, Object.keys(before.rows)); assert.deepEqual(after.rows, before.rows);
     assert.equal(after.migrations.filter((m: any) => Number(m.id) === 5).length, 1);
-    const a = anchorRow(dir); assert.equal(Number(a.gen), gen(p)); assert.equal(Number(a.gen), facts.generation + 5, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9 and index 10) across six processes'); assert.equal(a.pending_tx, null);
+    const a = anchorRow(dir); assert.equal(Number(a.gen), gen(p)); assert.equal(Number(a.gen), facts.generation + 6, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10 and credentials 11) across six processes'); assert.equal(a.pending_tx, null);
     assert.equal(verifyDatabase(p, SECRET, { anchorDir: dir }).ok, true);
   }
 });
@@ -138,14 +141,14 @@ test('a backup taken BEFORE the upgrade (schema 1-4): verifies only with allowSt
   const { p, dir } = loadFixture(); const v4 = p + '.pre-upgrade.bak'; fs.copyFileSync(p, v4);
   const live = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); live.close();
   const strict = verifyDatabase(v4, SECRET, { anchorDir: dir }); assert.equal(strict.ok, false);
-  assert.deepEqual(strict.schema.pending, [5, 6, 7, 9, 10]); assert.equal(strict.freshness.status, 'ROLLBACK');
+  assert.deepEqual(strict.schema.pending, [5, 6, 7, 9, 10, 11]); assert.equal(strict.freshness.status, 'ROLLBACK');
   assert.equal(verifyDatabase(v4, SECRET, { anchorDir: dir, allowStale: true }).ok, true);
   const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
   const rs = spawnSync(process.execPath, ['--no-warnings', cli, 'restore', '--from', v4], { env: { ...process.env, AIF_DB_PATH: p, AIF_SIGNING_KEY: SECRET, AIF_ANCHOR_DIR: dir }, encoding: 'utf8' });
   assert.equal(rs.status, 0, rs.stderr + rs.stdout); const o = JSON.parse(rs.stdout);
   assert.equal(o.freshnessBefore, 'ROLLBACK'); assert.equal(o.freshnessAfter, 'FRESH'); assert.equal(o.lockdown.adminTokensRevoked, 1, 'the one active token');
   const b = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir });
-  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10]);
+  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
   assert.equal(b.auth!.activeToken('tok_fixture_active', facts.clock + 1000), undefined, 'restore lockdown revoked it');
   assert.equal(b.auth!.getToken('orgA', 'tok_fixture_active')!.revokedBy, 'system:restore-lockdown');
   assert.equal(b.auth!.getToken('orgA', 'tok_fixture_revoked')!.revokedBy, 'adminA', 'an earlier revocation is kept as it was');

@@ -9,7 +9,7 @@ import { AuditLog } from './audit.ts';
 import { MemorySpendIdem } from './containment.ts';
 import { ExecutionLedger } from './executions.ts';
 import { PolicyStore } from './policy.ts';
-import type { Backend, IncidentPort } from './ports.ts';
+import type { AgentCredentialRecord, AgentTicket, Backend, CredentialPort, CredentialWhere, IncidentPort } from './ports.ts';
 import { Registry } from './registry.ts';
 import type { Incident } from './types.ts';
 
@@ -52,11 +52,27 @@ export class MemoryDlpPolicies {
   }
 }
 
+export class MemoryCredentials implements CredentialPort {
+  private t = new Map<string, AgentTicket>(); private c = new Map<string, AgentCredentialRecord>(); private n = new Map<string, number>(); private clock = new Map<string, number>();
+  private hit = (w: CredentialWhere, x: { orgId: string; agentId: string; sessionId: string; family?: string }) => (w.family ?? x.family) === x.family && (w.sessionId ?? x.sessionId) === x.sessionId && (w.agentId ?? x.agentId) === x.agentId && (w.orgId ?? x.orgId) === x.orgId;
+  putTicket(t: AgentTicket) { this.t.set(t.id, structuredClone(t)); } ticket(id: string) { const t = this.t.get(id); return t && structuredClone(t); }
+  useTicket(id: string, now: number) { const t = this.t.get(id); if (!t || t.usedAt !== undefined || t.droppedAt !== undefined || t.expiresAt <= now) return false; t.usedAt = now; return true; }
+  ticketGave(id: string, credentialId: string) { this.t.get(id)!.credentialId = credentialId; }
+  dropTickets(w: CredentialWhere, now: number) { for (const t of this.t.values()) if (t.usedAt === undefined && t.droppedAt === undefined && this.hit(w, t)) t.droppedAt = now; }
+  put(c: AgentCredentialRecord) { this.c.set(c.id, structuredClone(c)); } get(id: string) { const c = this.c.get(id); return c && structuredClone(c); }
+  supersede(id: string, nextId: string, now: number) { const c = this.c.get(id); if (!c || c.supersededAt !== undefined || c.revokedAt !== undefined) return false; c.supersededAt = now; c.nextId = nextId; return true; }
+  revoke(w: CredentialWhere, reason: string, now: number) { let n = 0; for (const c of this.c.values()) if (c.revokedAt === undefined && this.hit(w, c)) { c.revokedAt = now; c.revokedFor = reason; n++; } return n; }
+  live(w: CredentialWhere, now: number) { return [...this.c.values()].filter((c) => c.revokedAt === undefined && c.supersededAt === undefined && c.expiresAt > now && this.hit(w, c)).map((c) => structuredClone(c)); }
+  useProof(id: string, nonce: string, now: number) { const k = id + ' ' + nonce; if (this.n.has(k)) return false; this.n.set(k, now); return true; }
+  seen(orgId: string) { return this.clock.get(orgId) ?? 0; } sawTime(orgId: string, now: number) { this.clock.set(orgId, Math.max(now, this.seen(orgId))); } setTime(orgId: string, now: number) { this.clock.set(orgId, now); }
+  prune(now: number) { for (const [k, at] of this.n) if (at < now - 300_000) this.n.delete(k); for (const [k, c] of this.c) if (c.expiresAt < now - 86_400_000) this.c.delete(k); for (const [k, t] of this.t) if (t.createdAt < now - 7 * 86_400_000) this.t.delete(k); }
+}
+
 export function createMemoryBackend(key: Buffer | string, keyring?: Keyring): Backend {
   const registry = new Registry();
   return {
     kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key, keyring), audit: new AuditLog(key, keyring),
-    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
+    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), credentials: new MemoryCredentials(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
   };
 }
 

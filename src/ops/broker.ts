@@ -25,8 +25,9 @@ import { impactedTests, networkIsolation, runTests, typecheck, withPatchedClone 
 import { VERIFIER_SUITE, challenge } from './challenge.ts';
 import { rank } from './opportunities.ts';
 import type { SecEvent } from './detect.ts';
+import type { IssuedCredential } from '../agent-proof.ts';
 
-export interface Credentials { role: OpsRole; agentId: string; apiKey: string; sessionId: string; privatePem: string }
+export interface Credentials { role: OpsRole; agentId: string; ticket: string; sessionId: string; privatePem: string }
 export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: { from: string; code: string; severity: string }) => void }
 const CODE = /^[A-Z][A-Z0-9_]{2,60}$/;
 const need = (ok: unknown, why: string) => { if (!ok) throw new AdapterRejected(why); };           // thrown before any effect
@@ -38,11 +39,11 @@ export class OpsBroker {
     this.o = o; const now = o.now ?? Date.now;
     fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
     this.journal = new OpsJournal(path.join(o.dir, 'journal.db'), o.key);
-    this.fw = new Firewall({ signingKey: o.key, now, backend: openSqliteBackend({ path: path.join(o.dir, 'control-plane.db'), key: o.key, anchorDir: path.join(o.dir, 'anchors') }), adapterTimeoutMs: 15 * 60_000, sessionTtlMs: 3_600_000, agentKeyTtlMs: 3_600_000 });
+    this.fw = new Firewall({ signingKey: o.key, now, backend: openSqliteBackend({ path: path.join(o.dir, 'control-plane.db'), key: o.key, anchorDir: path.join(o.dir, 'anchors') }), adapterTimeoutMs: 15 * 60_000, sessionTtlMs: 3_600_000 });
     this.fw.registerAdapter({ name: 'ops', mode: 'live', network: { processes: true }, validateResult: (r) => r !== null && typeof r === 'object', execute: (tool, args, ctx) => this.handle(tool, args as any, ctx) });
     this.bootstrap();
   }
-  private now() { return (this.o.now ?? Date.now)(); }
+  now(): number { return (this.o.now ?? Date.now)(); }
   private bootstrap(): void {
     const r = this.fw.registry; const idf = path.join(this.o.dir, 'identities.json');
     if (!r.orgs.get(OPS_ORG)) {
@@ -61,20 +62,25 @@ export class OpsBroker {
   }
   agentIdOf(role: OpsRole): string { return this.agents.get(role)!; }
 
-  /** One bounded run: a fresh key (the previous one dies), a new session, and a contract the agent cannot choose. */
+  /** One bounded run: everything of the previous one dies, a new session, a one-time ticket, and a contract the agent cannot choose. */
   startRun(role: OpsRole): Credentials {
-    const agentId = this.agents.get(role)!; const apiKey = this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, agentId);
+    const agentId = this.agents.get(role)!; this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, agentId);
     const s = this.fw.openSession({ orgId: OPS_ORG, agentId, userId: HUMANS.owner, instruction: `internal ${role} run`, scopeTools: grantsOf(role), intentContract: contractFor(role, this.now() + 3_600_000) });
     this.runs.set(s.id, {}); this.journal.append(this.now(), 'broker', 'run.started', { role, sessionId: s.id });
-    return { role, agentId, apiKey, sessionId: s.id, privatePem: JSON.parse(fs.readFileSync(path.join(this.o.dir, 'identities.json'), 'utf8'))[role].privatePem };
+    return { role, agentId, ticket: this.fw.issueAgentTicket(HUMANS.owner, OPS_ORG, s.id).ticket, sessionId: s.id, privatePem: JSON.parse(fs.readFileSync(path.join(this.o.dir, 'identities.json'), 'utf8'))[role].privatePem };
   }
-  /** The run's key stops working now, not at its expiry, and its sessions end: what one run has read does not follow the agent into the next. */
+  /** The run's credentials stop working now, not at their expiry, and its sessions end: what one run has read does not follow the agent into the next. */
   endRun(role: OpsRole): void {
     const id = this.agents.get(role)!; this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, id);
     for (const s of this.runs.keys()) if (this.fw.registry.sessions.get(s)?.agentId === id) { this.fw.endSession(HUMANS.owner, OPS_ORG, s); this.runs.delete(s); }
   }
 
   private pendingSig = new Map<string, { sig: string; session: string }>();
+  /** The two steps that need no signed request: the engine itself checks the ticket or the proof. Only the five internal agents exist here. */
+  credential(m: { credential: 'enroll' | 'renew'; from: string; p: { publicKey: string; possession: string } }): IssuedCredential {
+    const p = { publicKey: String(m.p?.publicKey), possession: String(m.p?.possession) }; return m.credential === 'enroll' ? this.fw.enrollAgent(m.from, p, 'operations') : this.fw.renewAgent(m.from, p, 'operations');
+  }
+  /** `apiKey`: the proof for exactly this call */
   async call(m: { apiKey: string; sessionId: string; env: Envelope; sig: string; approvalId?: string }): Promise<Outcome> {
     const refuse = (code: string): Outcome => { this.journal.append(this.now(), 'broker', 'request.refused', { code, tool: String(m?.env?.tool ?? '').slice(0, 60) }); return { decision: 'BLOCK', status: 'DENIED', correlationId: 'ops', risk: 'HIGH', explanation: code, reasons: [code], findings: [{ code, severity: 'high', detail: code }] }; };
     const id = this.fw.agentIdentity(m?.apiKey); const role = id ? this.roles.get(id.agentId) : undefined;
@@ -83,7 +89,7 @@ export class OpsBroker {
     if (this.pendingSig.has(m.env.requestId)) return refuse('OPS_REQUEST_IN_FLIGHT');
     this.pendingSig.set(m.env.requestId, { sig: m.sig, session: m.sessionId });
     try {
-      const o = await this.fw.submit({ apiKey: m.apiKey, sessionId: m.sessionId, tool: m.env.tool, args: m.env.args, requestId: m.env.requestId, approvalId: m.approvalId });
+      const o = await this.fw.submit({ apiKey: m.apiKey, sessionId: m.sessionId, tool: m.env.tool, args: m.env.args, requestId: m.env.requestId, approvalId: m.approvalId }, 'operations');
       if (o.status !== 'EXECUTED') this.journal.append(this.now(), `agent:${role}`, 'request.not_executed', { tool: String(m.env.tool).slice(0, 60), status: o.status, codes: o.findings.map((f) => f.code), approvalId: o.approvalId }, m.sig);
       return o;
     } finally { this.pendingSig.delete(m.env.requestId); }
@@ -180,7 +186,7 @@ export class OpsBroker {
   /** Newline-delimited JSON over a Unix socket, for agents in their own processes. */
   listen(sock: string): Promise<void> {
     this.server = net.createServer((c) => { let buf = ''; c.setEncoding('utf8'); c.on('error', () => c.destroy());
-      c.on('data', (d) => { buf += d; if (buf.length > 256 * 1024) return void c.destroy(); let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); let m: any; try { m = JSON.parse(line); } catch { return void c.destroy(); } void this.call(m).then((o) => c.write(JSON.stringify({ n: m.n, o }) + '\n'), () => c.write(JSON.stringify({ n: m?.n, o: { status: 'DENIED', findings: [{ code: 'OPS_ERROR' }], reasons: [] } }) + '\n')); } }); });
+      c.on('data', (d) => { buf += d; if (buf.length > 256 * 1024) return void c.destroy(); let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); let m: any; try { m = JSON.parse(line); } catch { return void c.destroy(); } if (m?.credential) { let r: unknown; try { r = { c: this.credential(m) }; } catch (e) { r = { e: e instanceof AifError ? { code: e.code, message: e.message } : { code: 'INTERNAL', message: 'internal error' } }; } c.write(JSON.stringify({ n: m.n, o: r }) + '\n'); continue; } void this.call(m).then((o) => c.write(JSON.stringify({ n: m.n, o }) + '\n'), () => c.write(JSON.stringify({ n: m?.n, o: { status: 'DENIED', findings: [{ code: 'OPS_ERROR' }], reasons: [] } }) + '\n')); } }); });
     return new Promise((r) => this.server!.listen(sock, () => { fs.chmodSync(sock, 0o600); r(); }));
   }
   close(): void { this.server?.close(); this.fw.close(); this.journal.close(); }

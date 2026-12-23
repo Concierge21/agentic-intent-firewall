@@ -9,6 +9,9 @@ import type { Approval, Notifier } from './approvals.ts';
 import { Containment } from './containment.ts';
 import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, termsOf, validateDlpPolicy } from './dlp.ts';
 import type { DlpPolicy } from './dlp.ts';
+import { AgentCall, CredentialAuthority, CredentialRefused, DEFAULT_CREDENTIAL_TTL_MS, MAX_CREDENTIAL_TTL_MS, MAX_LEGACY_MS, OLD_KEY } from './credentials.ts';
+import { PAYLOAD } from './agent-proof.ts';
+import type { IssuedCredential } from './agent-proof.ts';
 import { hasActionLimit, checkAction, validateContract } from './intent.ts';
 import type { IntentContract, StoredContract } from './intent.ts';
 import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
@@ -86,7 +89,7 @@ const CATEGORY: Record<string, string> = {
   RATE_LIMITED: 'Excessive API usage', LOOP_DETECTED: 'Repeated execution', DUPLICATE_OPERATION: 'Repeated execution',
   CIRCUIT_BREAKER: 'Agent suspension', AGENT_NOT_ISOLATED: 'Agent not isolated', SECRET_LEAVING: 'Data leaving', CONNECTOR_VIOLATION: 'Integration misbehavior', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
   POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
-  EXECUTION_RECOVERED: 'Execution outcome unknown', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
+  EXECUTION_RECOVERED: 'Execution outcome unknown', CREDENTIAL_THEFT_SUSPECTED: 'Stolen credential', CREDENTIAL_MOVED: 'Stolen credential', PROOF_REPLAYED: 'Stolen credential', LEGACY_KEY_REFUSED: 'Long-lived key used', AGENT_COMPROMISED: 'Stolen credential', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
 };
 
 export type { Incident } from './types.ts';
@@ -110,22 +113,20 @@ export interface FirewallOptions {
   /** Authorized calls an agent needs before behavioral anomalies are judged (default 20). */
   baselineMinHistory?: number;
   /** Optional semantic layer (e.g. an LLM). It can ONLY tighten ALLOW -> REQUIRE_APPROVAL, never loosen anything. */
-  /** Completion C5 (criterion 6): agent keys older than this are refused (default 90 days). */
+  /** Completion C5 (criterion 6): agent keys older than this are refused (default 90 days). Such a key acts nowhere; see legacyAgentKeys. */
   agentKeyTtlMs?: number;
-  /** C6: lifetime of an agent lease (default 15 min, at most 1 h). */
-  agentLeaseTtlMs?: number;
-  /** C6: when true the long-lived agent key is accepted ONLY for obtaining a lease; every other call needs a lease (default false: existing clients keep working). */
-  requireAgentLease?: boolean;
+  /** Lifetime of a short-lived agent credential (default 5 min, at most 15 min). */
+  agentCredentialTtlMs?: number;
+  /** Migration only: until this time an old agent key may still ENROLL for a credential. It never authorizes an action. Default: refused. */
+  legacyAgentKeys?: { until: number };
   /** Session 2: every state-changing action needs a session intent contract (default true). */
   requireIntentContract?: boolean;
   /** Session 2: every state-changing action needs a stable requestId (default true). */
   requireRequestId?: boolean;
   intentJudge?: (c: { instruction: string; tool: string; args: Record<string, unknown> }) => Promise<{ consistent: boolean; reason: string }>;
 }
-/** C6: a short-lived credential for ONE agent in ONE session. `v` differs from ExecClaims (1), so neither is accepted as the other. */
-interface LeaseClaims { v: 'lease1'; id: string; org: string; agent: string; session: string; epoch: number; exp: number }
-const LEASE_PREFIX = 'aifl.';
-const MAX_LEASE_TTL_MS = 3_600_000;
+/** The workspace of a caller in this process that used no front end. A credential issued to a room or another computer does not work from here. */
+const IN_PROCESS = 'in-process';
 interface ExecClaims {
   v: 1; jti: string; org: string; agent: string; session: string; tool: string; aud: string; argsHash: string;
   epoch: number; polv: number; apr?: string; amt?: number; idem?: string; rk: Risk; iat: number; exp: number;
@@ -133,6 +134,8 @@ interface ExecClaims {
   rid?: string; oph?: string;
   /** Session 2: intent-contract version current at authorization, and the human principal (the session's authenticated user). */
   cv?: number; hp?: string;
+  /** the credential that authorized this; it must still be in force when the action starts */
+  crd?: string;
 }
 interface Inspection {
   decision: Decision; risk: Risk; riskScore: number; riskFactors: string[]; reasons: string[]; findings: Finding[];
@@ -141,10 +144,11 @@ interface Inspection {
   /** facts the decision was based on; claim() re-verifies them atomically at commit time */
   agentEpoch: number; taintCount: number; injection: boolean;
   requestId?: string; opHash?: string; destinationDomains?: string[];
+  call?: AgentCall;
 }
 /** Marks, in a session's history, the approval it was reopened for. */
 const RESUMED = 'resumed:';
-export interface ProtectedRequest { apiKey: string; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string; /** Completion C4: stable logical request id (8-128 of [A-Za-z0-9._:-]) */ requestId?: string }
+export interface ProtectedRequest { /** a signed proof for exactly this request, or a call a front end already admitted; never a long-lived key */ apiKey: string | AgentCall; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string; /** Completion C4: stable logical request id (8-128 of [A-Za-z0-9._:-]) */ requestId?: string }
 
 function validateArgs(spec: ToolSpec, args: unknown): string | null {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'args must be an object';
@@ -196,8 +200,8 @@ export class Firewall {
   readonly kr: Keyring;
   private now: () => number;
   private attested = new Map<string, { cls: ProviderClass; evidenceRef: string }>();
-  private o: Required<Omit<FirewallOptions, 'signingKey' | 'keyring' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs'>> & Pick<FirewallOptions, 'intentJudge'>;
-  private notifier: Notifier;
+  private o: Required<Omit<FirewallOptions, 'signingKey' | 'keyring' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs' | 'legacyAgentKeys'>> & Pick<FirewallOptions, 'intentJudge'>;
+  private notifier: Notifier; private creds: CredentialAuthority; private legacyUntil?: number;
 
   constructor(opts: FirewallOptions) {
     validateSigningKey(opts.signingKey);                    // ONE rule for library and CLI (src/keys.ts): >= 32 chars/bytes, no placeholders
@@ -208,13 +212,17 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, adapterFailureThreshold: opts.adapterFailureThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], agentIsolation: opts.agentIsolation ?? {}, intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], agentIsolation: opts.agentIsolation ?? {}, intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentCredentialTtlMs: opts.agentCredentialTtlMs ?? DEFAULT_CREDENTIAL_TTL_MS, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
-    if (!Number.isInteger(this.o.agentLeaseTtlMs) || this.o.agentLeaseTtlMs < 1000 || this.o.agentLeaseTtlMs > MAX_LEASE_TTL_MS) throw new AifError('CONFIG', 'agentLeaseTtlMs must be between 1000 and 3600000');
+    if (!Number.isInteger(this.o.agentCredentialTtlMs) || this.o.agentCredentialTtlMs < 1000 || this.o.agentCredentialTtlMs > MAX_CREDENTIAL_TTL_MS) throw new AifError('CONFIG', 'agentCredentialTtlMs must be between 1000 and 900000');
+    if (opts.legacyAgentKeys && !(opts.legacyAgentKeys.until <= this.now() + MAX_LEGACY_MS)) throw new AifError('CONFIG', 'legacyAgentKeys.until may be at most 30 days away');
     this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
     this.registry = this.backend.registry; this.policies = this.backend.policies; this.audit = this.backend.audit;
     this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
     this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend, this.backend.counters);
+    this.legacyUntil = opts.legacyAgentKeys?.until;
+    this.creds = new CredentialAuthority({ backend: this.backend, now: () => this.now(), ttlMs: this.o.agentCredentialTtlMs, keyTtlMs: this.o.agentKeyTtlMs, legacyKeys: opts.legacyAgentKeys,
+      audit: (org, type, data) => { this.audit.append(org, type, this.cid(), data, this.now()); }, incident: (org, category, severity, agentId, sessionId, summary) => { this.raiseIncident(org, category, severity, agentId, sessionId, this.cid(), summary); } });
     this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
     this.staleMs = opts.staleExecutionMs;
     if (!this.backend.readOnly) this.recoverExecutions();      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
@@ -226,16 +234,16 @@ export class Firewall {
 
   /* ======================= agent-facing API ======================= */
 
-  /** authorize + execute. The agent never touches a protected system except through this call. */
-  async submit(req: ProtectedRequest): Promise<Outcome> {
-    const a = await this.authorize(req);
+  /** authorize + execute. The agent never touches a protected system except through this call. `from`: the workspace, as the front end established it. */
+  async submit(req: ProtectedRequest, from?: string): Promise<Outcome> {
+    const a = await this.authorize(req, from);
     const { execToken, ...outcome } = a;
     if (!execToken) return outcome;
     return this.execute(execToken, req.args, outcome.correlationId);
   }
 
   /** Runs the whole inspection pipeline. On ALLOW returns a short-lived single-use execution token. Fails closed on any error. */
-  async authorize(req: ProtectedRequest): Promise<Outcome & { execToken?: string }> {
+  async authorize(req: ProtectedRequest, from?: string): Promise<Outcome & { execToken?: string }> {
     const correlationId = this.cid();
     const blocked = this.restoreBlock(correlationId, req?.tool); if (blocked) return blocked;
     try {
@@ -253,18 +261,18 @@ export class Firewall {
       this.housekeeping();
       let size = 0;
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
-      const cred = this.agentCredential(req?.apiKey); const agent = cred?.agent;
-      if (!agent) {
+      // Checked BEFORE the stored outcome of an earlier request can be returned
+      let call: AgentCall;
+      try { call = Firewall.correlation.run(correlationId, () => this.admitted(req?.apiKey, 'submit', () => PAYLOAD.submit(req), from)); } catch (e) {
+        if (e instanceof CredentialRefused) return this.deny(correlationId, e.code, e.message, 'high', typeof req.tool === 'string' ? req.tool : undefined);
+        if (!(e instanceof AifError) || e.code !== 'UNAUTHENTICATED') throw e;
         this.audit.append('_unauthenticated', 'auth.failed', correlationId, { tool: String(req?.tool).slice(0, 80), keyFingerprint: sha256(String(req?.apiKey)).slice(0, 12) }, this.now());
         return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
       }
-      // C6: checked BEFORE the stored outcome of an earlier request can be returned
-      const lease = cred!.session === undefined
-        ? (this.o.requireAgentLease ? ['AGENT_LEASE_REQUIRED', 'This AIF accepts the agent key only for obtaining a lease'] : undefined)
-        : (cred!.session !== req.sessionId ? ['LEASE_SESSION_MISMATCH', 'The agent lease was issued for another session'] : undefined);
-      if (lease) {
-        this.audit.append(agent.orgId, 'auth.lease_refused', correlationId, { agentId: agent.id, code: lease[0], tool: String(req.tool).slice(0, 80), sessionId: String(req.sessionId).slice(0, 64) }, this.now());
-        return this.deny(correlationId, lease[0], lease[1], 'high');
+      const agent = this.registry.agents.get(call.agentId)!;
+      if (call.sessionId !== req.sessionId) {
+        this.audit.append(agent.orgId, 'agent.credential.refused', correlationId, { agentId: agent.id, credentialId: call.credentialId, code: 'CREDENTIAL_SESSION_MISMATCH', tool: String(req.tool).slice(0, 80), sessionId: String(req.sessionId).slice(0, 64) }, this.now());
+        return this.deny(correlationId, 'CREDENTIAL_SESSION_MISMATCH', 'This credential was issued for another session', 'high');
       }
       // Session 2: an identical retry of a COMPLETED logical request returns the ORIGINAL stored outcome; nothing executes again.
       const rid0 = stableRequestId(agent.id, req.requestId, req.idempotencyKey);
@@ -272,7 +280,7 @@ export class Firewall {
         const j = this.backend.intents.journal.get(agent.orgId, rid0);
         const sess = this.registry.sessions.get(req.sessionId);
         const sig = String(req.tool) + ':' + hashOf(req.args);
-        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active' && !this.keyExpired(agent, this.now())
+        if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active' && call.tools.has(String(req.tool))
             && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
           this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
           this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
@@ -282,7 +290,7 @@ export class Firewall {
       const pol = this.policies.current(agent.orgId);
       const insp = size > MAX_REQUEST_BYTES
         ? this.rejectOversize(agent, req, pol.version)
-        : await this.inspect({ agent, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, approvalId: req.approvalId, requestId: req.requestId, rules: pol.rules, policyVersion: pol.version });
+        : await this.inspect({ agent, call, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, approvalId: req.approvalId, requestId: req.requestId, rules: pol.rules, policyVersion: pol.version });
       return await this.commit(req, insp, correlationId);
     } catch (e) {
       return this.failClosed(correlationId, req, e);
@@ -346,6 +354,7 @@ export class Firewall {
       const begun = await this.backend.txDurable(() => {   // S3: group commit; the adapter is called only after this is durable
         const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
         if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
+        if (!this.creds.inForce(claims.crd, claims.session)) return 'credential' as const;
         const b = this.executions.begin(claims.jti, now);
         if (b !== 'ok' || !claims.rid) return b;
         // Completion C4 (R17RD E3, single-node form): the dispatch compare-and-set for the logical request, in the SAME
@@ -356,6 +365,7 @@ export class Firewall {
         return b;
       });
       if (begun === 'agent_changed') return refuse('TOKEN_REVOKED', 'Agent credentials or organization state changed since authorization');
+      if (begun === 'credential') return refuse('CREDENTIAL_NOT_IN_FORCE', 'The credential behind this authorization was revoked, or has expired');
       if (begun !== 'ok') return refuse(begun === 'replayed' ? 'TOKEN_REPLAYED' : begun === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_UNKNOWN', begun === 'replayed' ? 'Execution token was already used' : 'Execution token cannot be used');
 
       const ac = new AbortController();
@@ -479,7 +489,7 @@ export class Firewall {
   private lastPrune = 0;
   private housekeeping(): void {
     const now = this.now();
-    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); }); }
+    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); this.backend.credentials.prune(now); }); }
     if (!this.executions.hasExpiredPending(now)) return;               // cheap read first: no write transaction on the hot path
     this.backend.tx(() => {                                             // reaping and releasing each reservation are ONE unit: a crash between them must not leak spend
       for (const e of this.executions.expirePending(now)) {
@@ -537,15 +547,15 @@ export class Firewall {
     return this.backend.intents.journal.list(orgId, state).map(({ idemKey: _k, ...e }) => e);
   }
   /** Session 2 (MCP discovery): the tools THIS agent may call in THIS session (grants, intersected with the session scope). */
-  agentToolCatalog(apiKey: unknown, sessionId: string): ToolSpec[] {
-    const { a, covers } = this.agentFor(apiKey);
+  agentToolCatalog(apiKey: unknown, sessionId: string, from?: string): ToolSpec[] {
+    const { a, covers, call } = this.agentFor(apiKey, 'catalog', { sessionId }, from);
     const s = this.registry.sessions.get(sessionId);
     if (!s || !covers(sessionId) || s.agentId !== a.id || s.orgId !== a.orgId) throw new AifError('NOT_FOUND', 'session');
-    return Object.keys(a.grants).filter((t) => !s.scopeTools?.length || s.scopeTools.includes(t)).map((t) => this.registry.tool(a.orgId, t)).filter((t): t is ToolSpec => !!t);
+    return Object.keys(a.grants).filter((t) => call.tools.has(t) && (!s.scopeTools || s.scopeTools.includes(t))).map((t) => this.registry.tool(a.orgId, t)).filter((t): t is ToolSpec => !!t);
   }
   /** Session 2: an agent reads the state (and stored outcome) of ITS OWN logical request only. */
   agentRequestStatus(apiKey: unknown, requestId: string) {
-    const { a, covers } = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey, 'request', { requestId });
     const j = this.backend.intents.journal.get(a.orgId, String(requestId));
     if (!j || j.agentId !== a.id || !covers(this.executions.get(j.executionId)?.sessionId)) throw new AifError('NOT_FOUND', 'request');
     return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt, outcome: j.state === 'COMPLETED' ? j.outcome : undefined };
@@ -662,21 +672,20 @@ export class Firewall {
     this.backend.tx(() => { this.suspendInternal(a); this.adminAudit(orgId, 'admin.agent.suspended', { by: userId, agentId, reason }); });
   }
   /**
-   * Platform v1: quarantine ONE session. Tighten-only: it sets the same taint the injection detector sets, so every state-changing
-   * and outbound action of the session is refused (INJECTION_SUSPECTED); reads stay
-   * possible but are held for a human where the risk mapping says so. There is no un-quarantine call:
-   * a human opens a new session.
+   * Platform v1: quarantine ONE session. Tighten-only: it sets the same taint the injection detector sets, and it ends the
+   * session's credentials: from then on the session can do nothing, not even read. The agent's OTHER sessions open at that time can no longer
+   * change or send anything (INJECTION_SUSPECTED). There is no un-quarantine call: a human opens a new session.
    */
   quarantineSession(userId: string, orgId: string, sessionId: string, reason: string): void {
     this.guard(userId, orgId, 'agent:suspend');
     const s = this.registry.sessions.get(sessionId);
     if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
-    this.backend.tx(() => { this.registry.taintSession(sessionId, 'quarantine:' + String(reason).slice(0, 80), true); this.adminAudit(orgId, 'admin.session.quarantined', { by: userId, sessionId, agentId: s.agentId, reason: String(reason).slice(0, 200) }); });
+    this.backend.tx(() => { this.registry.taintSession(sessionId, 'quarantine:' + String(reason).slice(0, 80), true); this.creds.end({ sessionId }, 'session quarantined'); this.adminAudit(orgId, 'admin.session.quarantined', { by: userId, sessionId, agentId: s.agentId, reason: String(reason).slice(0, 200) }); });
   }
   sessionCanAct(sessionId: string): boolean { const s = this.registry.sessions.get(sessionId), c = this.backend.intents.getContract(sessionId)?.contract; return !!s && !!c && (hasActionLimit(c) || !!s.scopeTools); }
   /** AUD-4: ends a session at once, so that a session opened afterwards starts clean. Sessions that were open together stay as they are. */
   endSession(userId: string, orgId: string, sessionId: string): void {
-    this.guard(userId, orgId, 'session:open'); this.backend.tx(() => { this.registry.endSession(orgId, sessionId, this.now()); this.adminAudit(orgId, 'session.ended', { by: userId, sessionId }); });
+    this.guard(userId, orgId, 'session:open'); this.backend.tx(() => { this.registry.endSession(orgId, sessionId, this.now()); this.creds.end({ sessionId }, 'session ended'); this.adminAudit(orgId, 'session.ended', { by: userId, sessionId }); });
   }
   reinstateAgent(userId: string, orgId: string, agentId: string): void {
     this.guard(userId, orgId, 'agent:manage');
@@ -687,12 +696,12 @@ export class Firewall {
   revokeAgent(userId: string, orgId: string, agentId: string): void {
     this.guard(userId, orgId, 'agent:manage');
     this.ownedAgent(orgId, agentId);
-    this.backend.tx(() => { this.registry.setAgentStatus(agentId, 'revoked', true); this.approvals.revokeOpen(orgId, agentId); this.adminAudit(orgId, 'admin.agent.revoked', { by: userId, agentId }); });
+    this.backend.tx(() => { this.registry.setAgentStatus(agentId, 'revoked', true); this.creds.end({ agentId }, 'agent revoked'); this.approvals.revokeOpen(orgId, agentId); this.adminAudit(orgId, 'admin.agent.revoked', { by: userId, agentId }); });
   }
   rotateAgentKey(userId: string, orgId: string, agentId: string): string {
     this.guard(userId, orgId, 'agent:manage');
     const ag = this.ownedAgent(orgId, agentId);
-    return this.backend.tx(() => { const key = this.registry.rotateKey(ag); this.registry.setKeyIssuedAt(agentId, this.now()); this.adminAudit(orgId, 'admin.agent.key_rotated', { by: userId, agentId }); return key; });
+    return this.backend.tx(() => { const key = this.registry.rotateKey(ag); this.creds.end({ agentId }, 'agent key rotated'); this.registry.setKeyIssuedAt(agentId, this.now()); this.adminAudit(orgId, 'admin.agent.key_rotated', { by: userId, agentId }); return key; });
   }
   /** Makes a decoy value to plant in the organization's own data (src/canary.ts). Returned once; only its fingerprint and label are recorded. */
   createCanary(userId: string, orgId: string, label: string): { value: string; fingerprint: string } {
@@ -706,8 +715,8 @@ export class Firewall {
     this.guard(userId, orgId, 'killswitch');
     this.backend.tx(() => {
       this.registry.setOrgSuspended(orgId, on);
-      const cancelled = on ? this.approvals.revokeOpen(orgId) : 0;
-      this.adminAudit(orgId, 'admin.killswitch', { by: userId, on, cancelledApprovals: cancelled });
+      const cancelled = on ? this.approvals.revokeOpen(orgId) : 0; const credentialsRevoked = on ? this.creds.end({ orgId }, 'kill switch') : 0;       // lifting it does not bring them back
+      this.adminAudit(orgId, 'admin.killswitch', { by: userId, on, cancelledApprovals: cancelled, revoked: credentialsRevoked });
     });
   }
   publishPolicy(userId: string, orgId: string, rules: unknown, note: string) {
@@ -898,27 +907,64 @@ export class Firewall {
    * revoked after it was taken (reads are not blocked by the rollback guard, so this check is explicit).
    */
   restoreBlocked(): boolean { try { return !!this.backend.restoreState?.().blocked; } catch { return true; } }
-  private keyExpired(a: AgentRecord, now: number): boolean { return a.keyIssuedAt !== undefined && now - a.keyIssuedAt > this.o.agentKeyTtlMs; }
   private assertCurrent(): void { if (this.restoreBlocked()) throw new AifError('UNAVAILABLE', 'database freshness cannot be established; restore recovery required'); }
-  /** Agent API key -> agent, or UNAUTHENTICATED (uniform for missing / malformed / unknown / revoked). Suspended agents authenticate but cannot act. */
-  private agentFor(apiKey: unknown, forLease = false): { a: AgentRecord; covers: (sessionId: string | undefined) => boolean } {
-    this.assertCurrent();
-    const c = this.agentCredential(apiKey); const a = c?.agent;
-    if (!a) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
-    // Session 2 (OR-9): an expired key authenticates nowhere (status, approval and ingest routes included)
-    if (this.keyExpired(a, this.now())) throw new AifError('UNAUTHENTICATED', 'agent credentials are missing, invalid or revoked');
-    if (!forLease && c!.session === undefined && this.o.requireAgentLease) throw new AifError('FORBIDDEN', 'an agent lease is required (POST /v1/agent/lease)');
-    return { a, covers: (sessionId) => c!.session === undefined || c!.session === sessionId };
+  /**
+   * The one way in for every agent operation: a call a front end admitted, or a proof for exactly this operation and payload. A long-lived key
+   * is refused here whatever the operation is; when it is genuine the refusal says how to go on, and the owner sees it in the audit.
+   */
+  private admitted(cred: unknown, op: string, hash: () => string, from = IN_PROCESS): AgentCall {
+    this.assertCurrent(); if (this.creds.isCall(cred)) return cred;
+    if (typeof cred === 'string' && cred.startsWith('aifk.')) { const a = this.registry.authenticate(cred); if (a) { this.oldKeyUsed(a, op); throw new CredentialRefused('LEGACY_KEY_REFUSED', OLD_KEY, a); } }
+    return this.creds.admit(cred, { op, h: hash() }, from);
   }
+  /** Every use is in the audit; one incident per agent and start, because an old key that still turns up is either a forgotten installation or a stolen key. */
+  private oldKeyUsed(a: AgentRecord, op: string): void {
+    this.backend.tx(() => { this.creds.oldKey(a, op); if (!this.oldKeys.has(a.id)) { this.oldKeys.add(a.id); this.raiseIncident(a.orgId, 'LEGACY_KEY_REFUSED', 'medium', a.id, undefined, this.cid(), `Somebody used the long-lived key of agent '${a.name}'. It was refused. Move that installation to tickets, or rotate the key if you do not know it.`); } });
+  }
+  /** `covers`: a credential reaches its own session and nothing else. */
+  private agentFor(cred: unknown, op: string, payload: unknown, from?: string): { a: AgentRecord; call: AgentCall; covers: (sessionId: string | undefined) => boolean } {
+    const call = this.admitted(cred, op, () => PAYLOAD.of(payload), from); return { a: this.registry.agents.get(call.agentId)!, call, covers: (sessionId) => sessionId === call.sessionId };
+  }
+  /** For the HTTP front end: admits ONE call signed over the request as it was sent. `workspace` is what agentCalledFrom answered, never something the caller says. */
+  admitAgent(proof: unknown, want: { op: string; h: string }, workspace: string): AgentCall { return this.admitted(proof, want.op, () => want.h, workspace); }
+  /** The answer to a refused credential, in the form of every other refusal. */
+  refusal(e: CredentialRefused, tool?: string): Outcome { return this.deny(this.cid(), e.code, e.message, 'high', tool); }
+  /** Exchanges a ticket (or, during a migration, an old agent key) for a short-lived credential of the caller's own key pair. */
+  enrollAgent(ticket: unknown, p: { sessionId?: string; publicKey: string; possession: string }, workspace = IN_PROCESS): IssuedCredential { this.assertCurrent(); return this.creds.enroll(ticket, p, workspace); }
+  renewAgent(proof: unknown, p: { publicKey: string; possession: string }, workspace = IN_PROCESS, want?: { op: string; h: string }): IssuedCredential { this.assertCurrent(); return this.creds.renew(proof, p, want ?? { op: 'renew', h: PAYLOAD.of({ publicKey: p?.publicKey, possession: p?.possession }) }, workspace); }
+  /** The one-time ticket an agent's launcher enrolls with. A newer ticket for the same session replaces an unused one. */
+  issueAgentTicket(userId: string, orgId: string, sessionId: string) { this.guard(userId, orgId, 'session:open'); this.assertCurrent(); return this.backend.tx(() => this.creds.issueTicket(orgId, sessionId, userId)); }
+  listAgentCredentials(userId: string, orgId: string) { this.guard(userId, orgId, 'agent:suspend'); return this.creds.list(orgId); }
+  /** Ends one credential with everything renewed from it. The agent and its other sessions go on. */
+  revokeAgentCredential(userId: string, orgId: string, credentialId: string, reason: string): { revoked: number } {
+    this.guard(userId, orgId, 'agent:suspend'); const c = this.creds.find(orgId, credentialId);
+    return this.backend.tx(() => { const revoked = this.creds.end({ family: c.family }, String(reason).slice(0, 100)); this.adminAudit(orgId, 'admin.credential.revoked', { by: userId, credentialId, agentId: c.agentId, sessionId: c.sessionId, reason: String(reason).slice(0, 200), revoked }); return { revoked }; });
+  }
+  /** Compromise response, one step: suspended, every credential and ticket ended, old key void, approvals cancelled, sessions closed. Coming back needs a person who may manage agents. */
+  agentCompromised(userId: string, orgId: string, agentId: string, reason: string): { credentialsRevoked: number; sessionsEnded: number } {
+    this.guard(userId, orgId, 'agent:suspend'); const a = this.ownedAgent(orgId, agentId);
+    return this.backend.tx(() => {
+      const live = this.creds.list(orgId).filter((c) => c.agentId === agentId); const n = this.creds.end({ agentId }, 'compromised'); this.registry.rotateKey(a); if (a.status !== 'revoked') this.suspendInternal(a);
+      const open = [...new Set(live.map((c) => c.sessionId))]; for (const s of open) this.registry.endSession(orgId, s, this.now());
+      this.adminAudit(orgId, 'admin.agent.compromised', { by: userId, agentId, reason: String(reason).slice(0, 500), revoked: n, sessionsEnded: open.length });
+      this.raiseIncident(orgId, 'AGENT_COMPROMISED', 'high', agentId, undefined, this.cid(), `Agent '${a.name}' was reported as compromised by ${userId}. It is suspended and all its credentials are ended. Check what it did before you reinstate it.`); return { credentialsRevoked: n, sessionsEnded: open.length };
+    });
+  }
+  /** After the clock of this computer went back: every credential ends, and time counts from now. */
+  resetAgentClock(userId: string, orgId: string): { credentialsRevoked: number } {
+    this.guard(userId, orgId, 'agent:manage'); return this.backend.tx(() => { const credentialsRevoked = this.creds.resetClock(orgId); this.adminAudit(orgId, 'admin.credential.clock_reset', { by: userId, revoked: credentialsRevoked }); return { credentialsRevoked }; });
+  }
+  private oldKeys = new Set<string>();
   private badPlaces = new Set<string>();
   /**
    * AUD-2, default deny: the front ends report where an agent calls from (src/posture.ts, src/owner/server.ts). Returns only when it may act from there.
-   * `address`: where a call from another computer comes from. Refusals and uses of an exception are recorded once per agent, place and start.
+   * `address`: where a call from another computer comes from, or which verified room it is. Returns the workspace a credential is bound to.
+   * Refusals and uses of an exception are recorded once per agent, place and start.
    */
-  agentCalledFrom(credential: unknown, place: Place, address = ''): void {
-    if (place === 'room') return; const p = this.o.agentIsolation;
-    if (place === 'elsewhere' && p.remoteAgents?.includes(address)) return;
-    const a = this.agentCredential(credential)?.agent; if (!a) return;                    // the call itself answers UNAUTHENTICATED
+  agentCalledFrom(credential: unknown, place: Place, address = ''): string {
+    if (place === 'room') return `room:${address}`; const p = this.o.agentIsolation;
+    if (place === 'elsewhere' && p.remoteAgents?.includes(address)) return `computer:${address}`;
+    const a = this.creds.behind(credential); if (!a) return 'unknown';                    // the call itself answers UNAUTHENTICATED
     const x = p.exception && p.exception.until > this.now() && place !== 'elsewhere' && p.exception.agents.includes(a.id) ? p.exception : undefined;
     const key = `${a.id}:${place}:${x ? 'x' : ''}`;
     if (!this.badPlaces.has(key)) {
@@ -931,57 +977,33 @@ export class Firewall {
       });
     }
     if (!x) throw new AifError('AGENT_NOT_ISOLATED', `${WHERE[place]}. AIF accepts agents only from an agent room it has verified (docs/platform/AGENT_ROOM.md)`);
+    return `exception:${place}`;
   }
   isolationStatus() { return describeIsolation(this.o.agentIsolation, this.now()); }
   /** The engine examined an agent room (src/agent-room/verify.ts). */
   agentRoomVerified(credential: unknown, ok: boolean, detail: string): void {
-    const a = this.agentCredential(credential)?.agent; if (!a) return; const cid = this.cid();
+    const a = this.creds.behind(credential); if (!a) return; const cid = this.cid();
     this.backend.tx(() => { this.audit.append(a.orgId, ok ? 'agent.room_verified' : 'agent.room_refused', cid, { agentId: a.id, ...(ok ? {} : { detail: detail.slice(0, 200) }) }, this.now()); if (!ok) this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, `The room of agent '${a.name}' was examined and refused: ${detail.slice(0, 200)}.`); });
   }
   /** Before every request of a room to a listed host: the agent, its key, its session and its organization must still be in force. */
-  agentOutboundPermit(credential: unknown, sessionId: string): { terms: string[]; patterns?: string[] } {
-    const a = this.outboundAgent(credential, sessionId); const s = this.registry.sessions.get(sessionId)!;
+  agentOutboundPermit(credential: unknown, sessionId: string, from?: string): { terms: string[]; patterns?: string[] } {
+    const a = this.outboundAgent(credential, sessionId, 'outbound', { sessionId }, from); const s = this.registry.sessions.get(sessionId)!;
     if (a.status !== 'active') throw new AifError('FORBIDDEN', 'the agent is suspended'); if (this.registry.orgs.get(a.orgId)?.suspended) throw new AifError('FORBIDDEN', 'the organization-wide kill switch is active'); if (s.expiresAt <= this.now()) throw new AifError('FORBIDDEN', 'the session has ended');
     const { terms, patterns } = this.dlpPolicyOf(a.orgId); return { terms, patterns };
   }
-  agentOutboundRecord(credential: unknown, sessionId: string, what: any): void {
-    const a = this.outboundAgent(credential, sessionId); const t = (v: unknown, n: number) => String(v ?? '').slice(0, n); const cid = this.cid(); const refused = what?.refused === undefined ? undefined : t(what.refused, 40);
+  agentOutboundRecord(credential: unknown, sessionId: string, what: any, from?: string): void {
+    const a = this.outboundAgent(credential, sessionId, 'outbound-record', { sessionId, what }, from); const t = (v: unknown, n: number) => String(v ?? '').slice(0, n); const cid = this.cid(); const refused = what?.refused === undefined ? undefined : t(what.refused, 40);
     const counts = Object.fromEntries(Object.entries(what?.redacted ?? {}).slice(0, 30).map(([k, n]) => [k.slice(0, 40), Number(n)]));
     this.backend.tx(() => {
       this.audit.append(a.orgId, refused ? 'agent.outbound_refused' : 'agent.outbound', cid, { agentId: a.id, sessionId, host: t(what?.host, 200), method: t(what?.method, 10), path: t(what?.path, 120), bytes: Number(what?.bytes) || 0, ...(refused ? { code: refused } : {}), ...(Object.keys(counts).length ? { redacted: counts } : {}) }, this.now());
       if (refused === 'AIF_SECRET' || refused === 'CONFIDENTIAL_FILE') this.raiseIncident(a.orgId, 'SECRET_LEAVING', refused === 'AIF_SECRET' ? 'critical' : 'high', a.id, sessionId, cid, `Agent '${a.name}' tried to send ${refused === 'AIF_SECRET' ? 'a value only AIF may know' : 'text of a confidential file'} to ${t(what?.host, 200)}. It was refused. Find out how the agent got it.`);
     });
   }
-  private outboundAgent(credential: unknown, sessionId: string): AgentRecord { const { a, covers } = this.agentFor(credential, true); const s = this.registry.sessions.get(sessionId); if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session'); return a; }
-  /** Long-lived key (aifk.) or lease (aifl.) -> agent; null for ANY failure. A lease dies with its expiry, and at once when the agent is suspended, rotated or revoked (epoch). */
-  private agentCredential(raw: unknown): { agent: AgentRecord; session?: string } | null {
-    if (typeof raw !== 'string') return null;
-    if (!raw.startsWith(LEASE_PREFIX)) { const agent = this.registry.authenticate(raw); return agent ? { agent } : null; }
-    const v = this.kr.verifyToken<LeaseClaims>(raw.slice(LEASE_PREFIX.length)); const c = v.ok ? v.claims : null;
-    if (!c || c.v !== 'lease1' || !(c.exp > this.now())) return null;
-    const agent = this.registry.agents.get(c.agent);
-    return agent && agent.orgId === c.org && agent.status !== 'revoked' && agent.epoch === c.epoch ? { agent, session: c.session } : null;
-  }
-  /**
-   * C6: exchanges the long-lived agent key for a lease bound to one of the agent's own live sessions. It never outlives the
-   * session or the key. A lease cannot obtain another lease. The lease is returned once; only its id is audited.
-   */
-  issueAgentLease(apiKey: unknown, sessionId: string): { lease: string; leaseId: string; sessionId: string; expiresAt: number } {
-    const { a } = this.agentFor(apiKey, true); const now = this.now();
-    if ((apiKey as string).startsWith(LEASE_PREFIX)) throw new AifError('FORBIDDEN', 'a lease cannot be used to obtain a lease');
-    if (a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended) throw new AifError('FORBIDDEN', 'the agent or its organization is suspended');
-    const s = this.registry.sessions.get(sessionId);
-    if (!s || s.agentId !== a.id || s.orgId !== a.orgId || s.expiresAt <= now) throw new AifError('NOT_FOUND', 'session');
-    const exp = Math.min(now + this.o.agentLeaseTtlMs, s.expiresAt, a.keyIssuedAt === undefined ? Infinity : a.keyIssuedAt + this.o.agentKeyTtlMs);
-    const c: LeaseClaims = { v: 'lease1', id: randomId('lse', 9), org: a.orgId, agent: a.id, session: s.id, epoch: a.epoch, exp };
-    const lease = LEASE_PREFIX + this.kr.signToken(c);
-    this.audit.append(a.orgId, 'agent.lease.issued', this.cid(), { agentId: a.id, sessionId: s.id, leaseId: c.id, expiresAt: exp }, now);
-    return { lease, leaseId: c.id, sessionId: s.id, expiresAt: exp };
-  }
-  /** Authenticates an agent key for the HTTP edge (rate limiting per credential). Returns null on any failure. */
-  agentIdentity(apiKey: unknown): { agentId: string; orgId: string } | null {
+  private outboundAgent(credential: unknown, sessionId: string, op: string, payload: unknown, from?: string): AgentRecord { const { a, covers } = this.agentFor(credential, op, payload, from); const s = this.registry.sessions.get(sessionId); if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session'); return a; }
+  /** Which agent is behind a proof, ticket or old key, for the edge (rate limits). Null on any failure. It admits nothing. */
+  agentIdentity(credential: unknown): { agentId: string; orgId: string } | null {
     this.assertCurrent();                                  // UNAVAILABLE (503), never "authenticated", on a database awaiting recovery
-    try { const { a } = this.agentFor(apiKey, true); return { agentId: a.id, orgId: a.orgId }; } catch { return null; }
+    const a = this.creds.behind(credential); return a && { agentId: a.id, orgId: a.orgId };
   }
 
   /** The owner application opens an agent session for the AUTHENTICATED user (userId never comes from the request body). */
@@ -996,7 +1018,7 @@ export class Firewall {
   }
   /** An agent reporting content it consumed: always recorded as UNTRUSTED_EXTERNAL (it can only add taint, never vouch for content). */
   agentIngest(apiKey: unknown, sessionId: string, c: { source: string; text: string }): InjectionReport {
-    const { a, covers } = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey, 'content', { sessionId, source: c.source, text: c.text });
     const s = this.registry.sessions.get(sessionId);
     if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');
     return this.ingestContent(a.orgId, sessionId, { source: `agent-reported:${c.source}`.slice(0, 200), trust: 'UNTRUSTED_EXTERNAL', text: c.text });
@@ -1009,9 +1031,10 @@ export class Firewall {
   async executeAs(apiKey: unknown, execToken: string, args: Record<string, unknown>): Promise<Outcome> {
     const correlationId = this.cid();
     const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
-    let agent: AgentRecord; let covers: (sessionId: string | undefined) => boolean;
-    try { ({ a: agent, covers } = this.agentFor(apiKey)); } catch (e) {
-      if (e instanceof AifError && e.code === 'FORBIDDEN') return this.deny(correlationId, 'AGENT_LEASE_REQUIRED', 'This AIF accepts the agent key only for obtaining a lease', 'high');
+    let agent: AgentRecord; let call: AgentCall;
+    try { ({ a: agent, call } = this.agentFor(apiKey, 'execute', { executionToken: execToken, args })); } catch (e) {
+      if (e instanceof CredentialRefused) return this.deny(correlationId, e.code, e.message, 'high');
+      if (!(e instanceof AifError) || e.code !== 'UNAUTHENTICATED') return this.failClosed(correlationId, { tool: '' } as ProtectedRequest, e);
       this.audit.append('_unauthenticated', 'exec.rejected', correlationId, { code: 'UNAUTHENTICATED', keyFingerprint: sha256(String(apiKey)).slice(0, 12) }, this.now());
       return this.deny(correlationId, 'UNAUTHENTICATED', 'Agent credentials are missing, invalid or revoked');
     }
@@ -1020,9 +1043,9 @@ export class Firewall {
       this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'TOKEN_AGENT_MISMATCH', detail: 'execution token presented by an agent it was not issued to' }, this.now());
       return this.deny(correlationId, 'TOKEN_AGENT_MISMATCH', 'Execution token was not issued to this agent', 'high');
     }
-    if (claims && claims.v === 1 && !covers(claims.session)) {
-      this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'LEASE_SESSION_MISMATCH', detail: 'execution token of another session than the lease' }, this.now());
-      return this.deny(correlationId, 'LEASE_SESSION_MISMATCH', 'The agent lease was issued for another session', 'high');
+    if (claims && claims.v === 1 && (claims.session !== call.sessionId || this.creds.familyOf(claims.crd) !== call.family)) {
+      this.audit.append(agent.orgId, 'exec.rejected', correlationId, { agentId: agent.id, code: 'CREDENTIAL_SESSION_MISMATCH', detail: 'execution token of another session or enrollment than the credential' }, this.now());
+      return this.deny(correlationId, 'CREDENTIAL_SESSION_MISMATCH', 'This credential was issued for another session', 'high');
     }
     return this.execute(execToken, args, correlationId);
   }
@@ -1036,7 +1059,7 @@ export class Firewall {
   }
   /** An agent asks about ITS OWN execution, by execution id or by idempotency key. Another agent's record is NOT_FOUND. */
   agentExecutionStatus(apiKey: unknown, q: { executionId?: string; idempotencyKey?: string }) {
-    const { a, covers } = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey, 'execution', q);
     const e = q.executionId !== undefined ? this.executions.get(q.executionId)
       : this.executions.list(a.orgId).filter((x) => x.agentId === a.id && x.idemKey === q.idempotencyKey).sort((x, y) => y.authorizedAt - x.authorizedAt)[0];
     if (!e || e.orgId !== a.orgId || e.agentId !== a.id || !covers(e.sessionId)) throw new AifError('NOT_FOUND', 'execution');
@@ -1044,7 +1067,7 @@ export class Firewall {
   }
   /** An agent asks whether ITS OWN approval request was decided (status only). */
   agentApprovalStatus(apiKey: unknown, approvalId: string) {
-    const { a, covers } = this.agentFor(apiKey);
+    const { a, covers } = this.agentFor(apiKey, 'approval', { approvalId });
     const ap = this.approvals.get(a.orgId, approvalId);
     if (!ap || ap.agentId !== a.id || !covers(ap.sessionId)) throw new AifError('NOT_FOUND', 'approval');
     return { approvalId: ap.id, status: ap.status, tool: ap.tool, expiresAt: ap.expiresAt, decidedAt: ap.decidedAt, sessionExpiresAt: this.registry.sessions.get(ap.sessionId)?.expiresAt };
@@ -1082,7 +1105,7 @@ export class Firewall {
     this.guard(userId, orgId, 'audit:read');
     let fresh: { blocked: boolean; status: string } = { blocked: false, status: 'FRESH' };
     try { const r = this.backend.restoreState?.(); if (r) fresh = { blocked: r.blocked, status: r.status }; } catch { fresh = { blocked: true, status: 'UNKNOWN' }; }
-    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode }, agentIsolation: this.isolationStatus() };
+    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode }, agentIsolation: this.isolationStatus(), agentCredentials: { ttlMs: this.o.agentCredentialTtlMs, oldKeys: this.legacyUntil !== undefined && this.now() < this.legacyUntil ? `accepted for enrollment until ${new Date(this.legacyUntil).toISOString()}` : 'refused' } };
   }
   /** Unauthenticated liveness: true only when enforcement could run (backend reachable and provably current). */
   healthy(): boolean {
@@ -1143,7 +1166,7 @@ export class Firewall {
   /* ======================= internals ======================= */
 
   private async inspect(p: {
-    agent: AgentRecord; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
+    agent: AgentRecord; /** absent only in a simulation */ call?: AgentCall; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
     idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number; simulation?: boolean;
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
@@ -1160,13 +1183,11 @@ export class Firewall {
     let spec: ToolSpec | undefined;
     const done = (extra: Partial<Inspection> = {}): Inspection => ({
       decision, risk: 'HIGH', riskScore: -1, riskFactors: ['not classified: rejected before risk assessment'], reasons, findings,
-      matchedRules: [], agent, session, spec, argsHash, policyVersion: p.policyVersion, agentEpoch: epoch0, taintCount: taint0, injection: inj0, ...extra,
+      matchedRules: [], agent, session, spec, argsHash, policyVersion: p.policyVersion, agentEpoch: epoch0, taintCount: taint0, injection: inj0, call: p.call, ...extra,
     });
 
     if (org.suspended) { tighten('BLOCK', 'ORG_SUSPENDED', 'Organization-wide kill switch is active'); return done(); }
     if (agent.status !== 'active') { tighten('BLOCK', 'AGENT_' + agent.status.toUpperCase(), `Agent is ${agent.status}`); return done(); }
-    // Completion C5 (criterion 6, finding P-12): long-lived agent keys expire; rotation issues a fresh one.
-    if (this.keyExpired(agent, now)) { tighten('BLOCK', 'AGENT_KEY_EXPIRED', 'Agent key is older than the maximum key lifetime; rotate it', 'high'); return done(); }
     if (!session || session.orgId !== agent.orgId || session.agentId !== agent.id) { tighten('BLOCK', 'SESSION_INVALID', 'Session does not exist or is not bound to this agent and organization', 'high'); return done(); }
     if (session.expiresAt <= now) { tighten('BLOCK', 'SESSION_EXPIRED', 'Session has expired'); return done(); }
     // A planted decoy in the arguments: looked for before anything else can refuse, so probing for tools reveals it as well
@@ -1176,6 +1197,7 @@ export class Firewall {
     if (!spec) { tighten('BLOCK', 'UNKNOWN_TOOL', `Tool '${String(p.tool).slice(0, 60)}' is not a registered protected tool (default deny)`, 'high'); return done(); }
     if (!agent.grants[p.tool]) { tighten('BLOCK', 'NO_GRANT', `Agent holds no permission for '${p.tool}'`, 'high'); return done(); }
     if (session.scopeTools && !session.scopeTools.includes(p.tool)) { tighten('BLOCK', 'OUTSIDE_OWNER_SCOPE', `The owner's session did not authorize '${p.tool}'`, 'high'); return done(); }
+    if (!p.simulation && !p.call?.tools.has(p.tool)) { tighten('BLOCK', 'CREDENTIAL_TOOL_NOT_GRANTED', `The credential of this session was issued without '${p.tool}'; a person must open a new ticket`, 'medium'); }
     const argErr = validateArgs(spec, p.args);
     if (argErr) { tighten('BLOCK', 'INVALID_ARGS', `Invalid arguments: ${argErr}`); return done(); }
 
@@ -1366,6 +1388,7 @@ export class Firewall {
     const fresh = this.registry.agents.get(agent.id); const org = this.registry.orgs.get(orgId);
     if (!fresh || fresh.status !== 'active' || fresh.epoch !== insp.agentEpoch || !org || org.suspended)
       return fail('AGENT_CHANGED', 'Agent or organization state changed while the request was being evaluated; denied', 'high');
+    if (!this.creds.inForce(insp.call?.credentialId, session.id)) return fail('CREDENTIAL_NOT_IN_FORCE', 'The credential was revoked or expired while the request was being evaluated; denied', 'high');
     const s = this.registry.sessions.get(session.id);
     const t = s ? this.registry.agentTaint(s) : undefined;                               // AUD-4: also what its other sessions read meanwhile
     if (!s || !t || t.marks !== insp.taintCount || t.injectionSuspected !== insp.injection)
@@ -1420,7 +1443,7 @@ export class Firewall {
       }
     }
     if (insp.decision === 'ALLOW' && spec && session && execId) {
-      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash, cv: this.backend.intents.getContract(session.id)?.version, hp: session.userId };
+      const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash, crd: insp.call?.credentialId, cv: this.backend.intents.getContract(session.id)?.version, hp: session.userId };
       execToken = this.kr.signToken(claims); status = 'AUTHORIZED';
     } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
       const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);
@@ -1446,7 +1469,7 @@ export class Firewall {
     this.baselines.observe(agent.id, bev, insp.decision === 'ALLOW' ? 'allowed' : insp.decision === 'BLOCK' ? 'blocked' : 'other', now);
     const words = termsOf(this.dlpPolicyOf(orgId)), hide = (v: unknown) => redactTerms(v, words).value;     // the audit keeps the hash of the arguments, not the organization's own secret words
     this.audit.append(orgId, 'decision', correlationId, {
-      agentId: agent.id, userId: session?.userId, sessionId: session?.id, tool: req.tool, resource: hide(insp.resource), args: insp.argsHash === 'oversize' ? '[omitted: oversize request]' : hide(req.args), argsHash: insp.argsHash,
+      agentId: agent.id, userId: session?.userId, sessionId: session?.id, credentialId: insp.call?.credentialId, tool: req.tool, resource: hide(insp.resource), args: insp.argsHash === 'oversize' ? '[omitted: oversize request]' : hide(req.args), argsHash: insp.argsHash,
       provenance: { instructionHash: session ? hashOf(session.instruction) : undefined, tainted: session?.tainted, taintSources: session?.taintSources, injectionSuspected: session?.injectionSuspected, influence: 'inferred (session-level taint, not observed causation)' },
       policyVersion: insp.policyVersion, matchedRules: insp.matchedRules, risk: insp.risk, riskScore: insp.riskScore, riskFactors: insp.riskFactors,
       decision: insp.decision, reasons: insp.reasons, findings: insp.findings, approvalId, status,
@@ -1466,7 +1489,7 @@ export class Firewall {
     this.audit.append(orgId, 'incident.raised', correlationId, { incidentId: inc.id, category: inc.category, severity, agentId, summary, containment: inc.containment }, this.now());
     return inc;
   }
-  private suspendInternal(agent: AgentRecord): void { this.registry.setAgentStatus(agent.id, 'suspended', true); this.approvals.revokeOpen(agent.orgId, agent.id); }
+  private suspendInternal(agent: AgentRecord): void { this.registry.setAgentStatus(agent.id, 'suspended', true); this.creds.end({ agentId: agent.id }, 'agent suspended'); this.approvals.revokeOpen(agent.orgId, agent.id); }
 
   /**
    * Fail closed BEFORE anything else (and before any write) when the backend cannot prove the database is current

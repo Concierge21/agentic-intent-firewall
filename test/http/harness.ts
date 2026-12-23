@@ -5,6 +5,9 @@
  */
 import fs from 'node:fs';
 import http from 'node:http';
+import { HeldKey } from '../../src/agent-proof.ts';
+import { sha256 } from '../../src/crypto.ts';
+import type { Held } from '../support/agent-client.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { SimulatedAdapter } from '../../src/index.ts';
@@ -25,7 +28,7 @@ export interface ApiWorldOpts {
   bare?: boolean;
 }
 /** Actions that widen authority need the caller's own password (finding SU-1). The harness supplies it for a signed-in test user, unless the test sends it or asks for `unconfirmed`. */
-export const CONFIRMED = /^POST \/v1\/(admin\/users(\/[^/]+\/(password|second-factor\/reset))?|auth\/second-factor\/(start|remove)|tools|agents|agents\/[^/]+\/(reinstate|rotate-key)|approvals\/[^/]+\/resume|policies|executions\/[^/]+\/resolve)$|^PUT \/v1\/(dlp-policy|killswitch)$/;
+export const CONFIRMED = /^POST \/v1\/(admin\/users(\/[^/]+\/(password|second-factor\/reset))?|auth\/second-factor\/(start|remove)|tools|agents|agents\/[^/]+\/(reinstate|rotate-key)|approvals\/[^/]+\/resume|sessions\/[^/]+\/ticket|credentials\/clock-reset|policies|executions\/[^/]+\/resolve)$|^PUT \/v1\/(dlp-policy|killswitch)$/;
 export const confirmed = (method: string, p: string, user: string | undefined, body: unknown): unknown =>
   user && PW[user] && CONFIRMED.test(`${method} ${p}`) && (body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body) && !('confirmPassword' in body))) ? { ...(body as object), confirmPassword: PW[user] } : body;
 
@@ -78,8 +81,37 @@ export async function apiWorld(o: ApiWorldOpts = {}) {
 export type AW = Awaited<ReturnType<typeof apiWorld>>;
 
 export interface Res { status: number; json: any; text: string; headers: http.IncomingHttpHeaders }
+/* An agent named by its long-lived key enrolls over HTTP and signs every request, as a real agent does (test/support/agent-client.ts). `asIs` sends the value itself. */
+const agents = new Map<string, Promise<Held>>(); const AGENT = /^\/v1\/agent\/(?!credential)/;
+const WORN = new Set(['CREDENTIAL_EXPIRED', 'CREDENTIAL_REVOKED', 'CREDENTIAL_SUPERSEDED', 'CREDENTIAL_CONTEXT_CHANGED', 'UNAUTHENTICATED', 'PROOF_STALE' /* the clock of the test jumped */]);
+const codeOf = (r: Res): string => r.json?.error?.code ?? r.json?.data?.findings?.[0]?.code ?? '';
+export async function enrollOverHttp(base: string, secret: string, sessionId?: string, send: typeof plain = plain): Promise<{ r: Res; h?: Held }> {
+  const key = new HeldKey(); const r = await send(base, 'POST', '/v1/agent/credential', { token: secret, body: { publicKey: key.publicKey, possession: key.possession(sha256(secret)), ...(sessionId ? { sessionId } : {}) } });
+  return { r, ...(r.status === 201 ? { h: { key, c: r.json.data } } : {}) };
+}
+/** The test moved AIF's clock: a real agent's clock moves with it. */
+export const jump = async (ms: number) => { for (const a of agents.values()) { const h = await a; h.skew = (h.skew ?? 0) + ms; } };
+export const signed = (h: Held, method: string, p: string, text: string, skew = 0) => h.key.proof(h.c.credentialId, `${method} ${p}`, sha256(text), Date.now() + skew + (h.skew ?? 0));
+type Opt = { token?: string; body?: unknown; headers?: Record<string, string>; rawBody?: string; signal?: AbortSignal; asIs?: boolean };
+export async function call(base: string, method: string, p: string, o: Opt = {}): Promise<Res> {
+  const key = o.token; if (o.asIs || !key?.startsWith('aifk.') || !AGENT.test(p)) return plain(base, method, p, o);
+  const known = [...agents.keys()].filter((k) => k.startsWith(key + '|')).map((k) => k.split('|')[1]); const sent = o.body as { sessionId?: unknown; executionToken?: unknown } | undefined; let inToken: string | undefined; try { inToken = JSON.parse(Buffer.from(String(sent?.executionToken).split('.')[1], 'base64url').toString()).session; } catch { /* not one of AIF's */ }
+  const named = /sessions\/(ses_[0-9a-f]+)/.exec(p)?.[1] ?? inToken ?? (typeof sent?.sessionId === 'string' ? sent.sessionId : undefined);
+  const text = o.rawBody ?? (o.body !== undefined ? JSON.stringify(o.body) : ''); let last: Res | undefined;
+  for (const s of named ? [named] : known) {
+    const k = `${key}|${s}`;
+    for (const again of [false, true]) {
+      let was = agents.get(k);
+      if (!was || again) { if (again) await was?.catch(() => {}); if (agents.get(k) === was) { const e = enrollOverHttp(base, key, s).then(({ r, h }) => { if (!h) throw r; h.skew = h.c.issuedAt - Date.now(); return h; }); e.catch(() => { if (agents.get(k) === e) agents.delete(k); }); agents.set(k, e); } was = agents.get(k) ?? Promise.reject({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } }); was.catch(() => {}); }
+      let h: Held; try { h = await was; } catch (r) { if (!(r as Res).status) throw r; const x = r as Res; last = codeOf(x) === 'UNAUTHENTICATED' || x.status === 429 || x.status === 503 ? x : { ...x, json: { ...x.json, data: { status: 'DENIED', decision: 'BLOCK', findings: [{ code: codeOf(x) }] } } }; break; }
+      const r = await plain(base, method, p, { ...o, token: signed(h, method, p, text) }); last = r; if (!WORN.has(codeOf(r))) break;
+    }
+    if (last && last.status < 300) return last;
+  }
+  return last ?? plain(base, method, p, o);
+}
 /** Plain node:http client (no fetch: full control over headers and bodies, keep-alive off). */
-export function call(base: string, method: string, p: string, o: { token?: string; body?: unknown; headers?: Record<string, string>; rawBody?: string; signal?: AbortSignal } = {}): Promise<Res> {
+export function plain(base: string, method: string, p: string, o: { token?: string; body?: unknown; headers?: Record<string, string>; rawBody?: string; signal?: AbortSignal } = {}): Promise<Res> {
   const u = new URL(base);
   const body = o.rawBody !== undefined ? o.rawBody : o.body !== undefined ? JSON.stringify(o.body) : undefined;
   const headers: Record<string, string> = { connection: 'close', ...(body !== undefined ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) } : {}), ...(o.token ? { authorization: `Bearer ${o.token}` } : {}), ...o.headers };

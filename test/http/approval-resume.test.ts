@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PW, apiWorld } from './harness.ts';
+import { PW, apiWorld, enrollOverHttp } from './harness.ts';
 import type { AW } from './harness.ts';
 
 const HOUR = 3_600_000, MIN = 60_000; let n = 0;
@@ -22,8 +22,9 @@ const each = (name: string, f: (w: AW) => Promise<void>) => { for (const backend
 
 each('the approved operation runs exactly once after the session ended, and only after a person reopened it', async (w) => {
   const a = await approved(w); const late = await a.use(); assert.equal(late.status, 'DENIED'); assert.ok(codes(late).includes('SESSION_EXPIRED')); assert.equal(w.pay.calls.length, 0);
-  const st = await w.agent().get(`/v1/agent/approvals/${a.id}`); assert.equal(st.json.data.status, 'APPROVED'); assert.ok(st.json.data.sessionExpiresAt <= w.clock.t, 'the agent side can see that a resume is needed');
+  assert.equal((await w.agent().get(`/v1/agent/approvals/${a.id}`)).status, 403, 'the credential ended with the session'); assert.equal(w.fw.approvals.get('orgA', a.id)!.status, 'APPROVED');
   const r = await resume(w, a.id); assert.equal(r.status, 200, r.text); assert.equal(r.json.data.sessionId, a.sid); assert.equal(r.json.data.expiresAt, w.fw.approvals.get('orgA', a.id)!.expiresAt, 'never longer than the approval');
+  assert.equal((w.fw.agentApprovalStatus(w.apiKey, a.id) as any).status, 'APPROVED', 'after the reopening the agent can ask again');
   assert.equal((await resume(w, a.id)).status, 200, 'repeating it changes nothing'); const e = w.fw.audit.query('orgA', { type: 'session.resumed' }); assert.equal(e.length, 1); assert.equal(e[0].data.by, 'adminA'); assert.equal(e[0].data.approvalId, a.id);
   const two = await Promise.all([a.use(), a.use()]); assert.deepEqual(two.map((x) => x.status === 'EXECUTED').sort(), [false, true]); assert.equal(w.pay.calls.length, 1);
   assert.notEqual((await a.use({ amount: 499 })).status, 'EXECUTED'); assert.equal(w.pay.calls.length, 1); await refused(w, a.id, /already used/);
@@ -77,9 +78,9 @@ each('needs the password and the right to open sessions; another organization se
   w.fw.registry.resumeSession('orgA', a.sid, 'note', 1); assert.ok(w.fw.registry.sessions.get(a.sid)!.expiresAt > 1, 'never shortened');
 });
 
-test('resume: with leases required, the agent gets a new lease for the reopened session, and it ends with the approval', async () => {
+test('resume: the agent needs a new ticket for the reopened session, and its credential ends with the approval', async () => {
   const w = await apiWorld({ backend: 'sqlite' }); try {
-    await w.login('adminA'); const a = await approved(w); const lease = () => w.agent().post('/v1/agent/lease', { sessionId: a.sid }); assert.equal((await lease()).status, 404);
-    assert.equal((await resume(w, a.id)).status, 200); const l = await lease(); assert.equal(l.status, 201, l.text); assert.ok(l.json.data.expiresAt <= w.fw.approvals.get('orgA', a.id)!.expiresAt);
+    await w.login('adminA'); const a = await approved(w); const ticket = async () => { await w.login('adminA'); return w.as('adminA').post(`/v1/sessions/${a.sid}/ticket`); }; assert.equal((await ticket()).status, 409);
+    assert.equal((await resume(w, a.id)).status, 200); const t0 = await resume(w, a.id); assert.match(t0.json.data.ticket, /^aife\./, 'it comes with the reopening'); const t = await ticket(); assert.equal(t.status, 201, t.text); assert.equal((await enrollOverHttp(w.base, t0.json.data.ticket)).r.status, 401, 'the newest ticket is the only one'); const { r: l } = await enrollOverHttp(w.base, t.json.data.ticket); assert.equal(l.status, 201, l.text); assert.ok(l.json.data.expiresAt <= w.fw.approvals.get('orgA', a.id)!.expiresAt);
   } finally { await w.close(); }
 });

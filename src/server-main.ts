@@ -29,6 +29,7 @@ import { serveEngine } from './owner/server.ts';
 import { startConnectors } from './connectors/host.ts';
 import { loadConnectors } from './connectors/config.ts';
 import { describeIsolation, isolationFromEnv } from './isolation.ts';
+import { legacyKeysFromEnv } from './credentials.ts';
 import type { IsolationPolicy } from './isolation.ts';
 
 const env = process.env;
@@ -48,14 +49,17 @@ try {
   // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
-let isolation: IsolationPolicy;
+let isolation: IsolationPolicy, legacy: { until: number } | undefined;
 try {
+  legacy = legacyKeysFromEnv(env);
   const origins = env.AIF_CONNECTORS_FILE && env.AIF_DEVELOPMENT_EXCEPTION_FILE ? loadConnectors(path.resolve(env.AIF_CONNECTORS_FILE)).flatMap((c) => (c.origin ? [c.origin] : [])) : [];
   isolation = isolationFromEnv(env, { httpHost: env.AIF_HTTP_HOST ?? '127.0.0.1', origins });
 } catch (e) { console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2); }
-const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1', agentIsolation: isolation });
+const fw = new Firewall({ signingKey: key, keyring, backend, legacyAgentKeys: legacy, agentCredentialTtlMs: env.AIF_AGENT_CREDENTIAL_TTL_MS ? Number(env.AIF_AGENT_CREDENTIAL_TTL_MS) : undefined, agentIsolation: isolation });
 { // Said at every start: how agents are kept apart, and every way in which it is weaker than the default
   const d = describeIsolation(isolation, Date.now()); const say = (o: object) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...o }) + '\n'); say({ agentIsolation: d });
+  if (legacy) say({ warn: `LEGACY_AGENT_KEYS: until ${new Date(legacy.until).toISOString()} an old long-lived agent key can still obtain a short-lived credential. Every use is recorded. Move the agents to tickets and remove AIF_LEGACY_AGENT_KEYS_UNTIL` });
+  if (env.AIF_REQUIRE_AGENT_LEASE !== undefined) say({ note: 'AIF_REQUIRE_AGENT_LEASE has no effect any more: short-lived credentials are always required' });
   if (d.exception) say({ warn: `ISOLATION_WEAKENED: development exception until ${d.exception.until}: agents ${d.exception.agents.join(', ')} act without isolation. AIF does not protect against them` });
   if (!d.roomsPossible) say({ warn: 'NO_AGENT_ROOM: this system has no agent room that AIF can verify. Agents on this computer are refused; you can use AIF to watch and administer' });
 }

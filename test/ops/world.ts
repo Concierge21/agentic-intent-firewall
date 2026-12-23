@@ -1,5 +1,6 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { Firewall, SimulatedAdapter, defaultRules } from '../../src/index.ts';
+import { SimulatedAdapter, defaultRules } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { OpsBroker } from '../../src/ops/broker.ts';
 import { localClient } from '../../src/ops/client.ts';

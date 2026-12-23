@@ -40,7 +40,7 @@ test('P28, P29, P31: incidents need real evidence, codes are the only text passe
   } finally { w.close(); }
 });
 test('P42: two calls cannot share one request id while the first is running (one could borrow the other\'s signature record)', async () => {
-  const w = opsWorld(); try { const { cred } = w.as('backup'); const { signEnvelope } = await import('../../src/ops/journal.ts'); const env = { tool: 'create_recovery_point', args: {}, requestId: 'ops-same-request-1' }; const m = { apiKey: cred.apiKey, sessionId: cred.sessionId, env, sig: signEnvelope(env, cred.privatePem) };
-    const [a, b] = await Promise.all([w.b.call(m), w.b.call(m)]); assert.deepEqual([a.status, b.findings[0]?.code], ['EXECUTED', 'OPS_REQUEST_IN_FLIGHT']); assert.equal(w.b.journal.list('recovery.point').length, 1);
+  const w = opsWorld(); try { const { cred, c } = w.as('backup'); await c.call('observe_recovery'); const { PAYLOAD } = await import('../../src/agent-proof.ts'); const { signEnvelope } = await import('../../src/ops/journal.ts'); const env = { tool: 'create_recovery_point', args: {}, requestId: 'ops-same-request-1' }; const m = async () => ({ apiKey: await (c as any).holder.proof('submit', PAYLOAD.submit({ apiKey: '', sessionId: cred.sessionId, ...env })), sessionId: cred.sessionId, env, sig: signEnvelope(env, cred.privatePem) }); const [m1, m2] = [await m(), await m()];
+    const [a, b] = await Promise.all([w.b.call(m1), w.b.call(m2)]); assert.deepEqual([a.status, b.findings[0]?.code], ['EXECUTED', 'OPS_REQUEST_IN_FLIGHT']); assert.equal(w.b.journal.list('recovery.point').length, 1);
   } finally { w.close(); }
 });

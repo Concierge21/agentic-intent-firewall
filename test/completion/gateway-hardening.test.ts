@@ -2,6 +2,7 @@
  * Completion session 1: regression tests for the Stage 1 findings closed in the engine (P-n = Stage 1 probe id) and for
  * the R17RD execution-identity design (single-node form). Each test states the attack and the expected refusal.
  */
+import { agentIn } from '../../src/owner/protocol.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign, verifySigned } from '../../src/crypto.ts';
@@ -86,14 +87,15 @@ test('P-19: a clean email to a domain outside the organization allowlist is BLOC
   assert.ok(codes(mixed).includes('DESTINATION_NOT_ALLOWED'));
 });
 
-test('P-12: an agent key older than the maximum lifetime is refused; rotation restores service', async () => {
+test('P-12: an agent key older than the maximum lifetime is refused; a ticket restores service', async () => {
   const w = world(); const s = w.session();
   w.clock.t = T0 + 91 * 86_400_000;
   const s2 = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'x' });
   const r = await w.call(s2.id, 'get_customer', { id: 1 });
   assert.ok(codes(r).includes('AGENT_KEY_EXPIRED'));
   const key = w.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId);
-  const r2 = await w.fw.submit({ apiKey: key, sessionId: s2.id, tool: 'get_customer', args: { id: 1 } });
+  assert.ok(codes(await w.fw.submit({ apiKey: key, sessionId: s2.id, tool: 'get_customer', args: { id: 1 } })).includes('LEGACY_KEY_REFUSED'), 'the migration period of this fixture is over by now');
+  const r2 = await agentIn(w.fw, { ticket: w.fw.issueAgentTicket(w.A.owner, 'orgA', s2.id).ticket, now: () => w.clock.t }).submit({ apiKey: '', sessionId: s2.id, tool: 'get_customer', args: { id: 1 } });
   assert.equal(r2.status, 'EXECUTED'); void s;
 });
 

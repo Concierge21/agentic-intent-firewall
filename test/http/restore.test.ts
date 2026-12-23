@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';
-import { Firewall } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { SECRET, exceptionFile } from '../helpers.ts';
 import { PW, WEAK, apiWorld, call, codesOf } from './harness.ts';
 import { startServer, stopAll } from './mp.ts';
@@ -66,11 +66,11 @@ test('restore with the CLI (restore --from): every admin token issued before OR 
     assert.equal(disabled.status, 200, 'LIMITATION (documented): a user disabled after the backup is enabled again until an operator disables them');
     const fresh = await call(servers[0].base, 'POST', '/v1/auth/login', { body: { orgId: 'orgA', userId: 'adminA', password: PW.adminA } }); assert.equal(fresh.status, 200);
     const t = fresh.json.data.token;
-    // ...and with a key re-issued by an administrator the kill switch the lockdown turned on still refuses everything
+    // ...a key re-issued by an administrator opens nothing by itself, and while the kill switch of the lockdown is on nobody gets a ticket
     const reissued = await call(servers[0].base, 'POST', `/v1/agents/${w.agentId}/rotate-key`, { token: t, body: { confirmPassword: PW.adminA } });
     assert.equal(reissued.status, 200, JSON.stringify(reissued.json));
     const sub2 = await call(servers[1].base, 'POST', '/v1/agent/submit', { token: reissued.json.data.apiKey, body: { sessionId: s.sid, tool: 'get_customer', args: { id: 1 } } });
-    assert.deepEqual(codesOf(sub2), ['ORG_SUSPENDED'], 'the restore lockdown turned the kill switch on');
+    assert.deepEqual(codesOf(sub2), ['LEGACY_KEY_REFUSED']); const tk = await call(servers[1].base, 'POST', `/v1/sessions/${s.sid}/ticket`, { token: t, body: { confirmPassword: PW.adminA } }); assert.equal(tk.status, 409, tk.text); assert.match(tk.json.error.message, /kill switch/, 'the restore lockdown turned the kill switch on');
     assert.ok((await call(servers[1].base, 'GET', '/v1/audit?type=admin.restore.lockdown', { token: t })).json.data.entries.length === 1);
     await stopAll(servers, 'SIGTERM'); servers = await Promise.all([main(w.dbPath, w.anchorDir), main(w.dbPath, w.anchorDir)]);
     await assertAllRejected(servers, s.all);

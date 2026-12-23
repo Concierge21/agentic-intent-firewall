@@ -7,6 +7,8 @@ export interface AuditEntry {
   data: Record<string, unknown>; prevHash: string; hash: string; sig: string;
 }
 const SENSITIVE_KEY = /pass(word)?|secret|token|api[_-]?key|authorization|credential|private[_-]?key|cvv|ssn/i;
+/** The name of a short-lived credential. It opens nothing, and without it the record could not say who acted. */
+const PUBLIC_ID = /^crd_[0-9a-f]{24}$/;
 
 /** Protect sensitive values before they ever reach the log. */
 export function redact(v: unknown, depth = 0): unknown {
@@ -15,7 +17,7 @@ export function redact(v: unknown, depth = 0): unknown {
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => redact(x, depth + 1));
   if (v && typeof v === 'object') {
     const o: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v)) o[k] = SENSITIVE_KEY.test(k) ? '[REDACTED]' : redact(val, depth + 1);
+    for (const [k, val] of Object.entries(v)) o[k] = SENSITIVE_KEY.test(k) && !(k === 'credentialId' && typeof val === 'string' && PUBLIC_ID.test(val)) ? '[REDACTED]' : redact(val, depth + 1);
     return o;
   }
   return v;

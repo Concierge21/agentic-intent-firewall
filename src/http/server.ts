@@ -1,10 +1,10 @@
 /**
  * AIF HTTP API (Batch 3). node:http only; no framework, no runtime dependency.
  *
- * Trust boundary: this layer AUTHENTICATES (admin bearer tokens via AdminAuth, agent API keys via the engine) and VALIDATES
+ * Trust boundary: this layer AUTHENTICATES (admin bearer tokens via AdminAuth, agents' signed proofs via the engine) and VALIDATES
  * input. Every authorization decision is the engine's: admin routes declare an engine permission and are checked with
  * Firewall.authorizeAdmin before the body is read, and the handler then calls a guarded Firewall method that checks again;
- * agent routes call the engine's agent-facing methods, which authenticate the key themselves. The organization ALWAYS comes
+ * agent routes call the engine's agent-facing methods, which accept only a call the engine admitted. The organization ALWAYS comes
  * from the credential, never from the URL, query or body. A route without an explicit access declaration cannot be created.
  *
  * Execution safety: a handler never aborts an execution because the client went away; the ledger records the truth and the
@@ -15,6 +15,9 @@ import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { randomId } from '../crypto.ts';
 import { Firewall } from '../gateway.ts';
+import { PAYLOAD } from '../agent-proof.ts';
+import { CredentialRefused } from '../credentials.ts';
+import type { AgentCall } from '../credentials.ts';
 import { AifError } from '../types.ts';
 import type { ExecState, Outcome, Permission, Role, ToolSpec } from '../types.ts';
 import type { AdminAuth, AdminIdentity } from '../auth/admin-auth.ts';
@@ -22,11 +25,11 @@ import { TokenBuckets } from './ratelimit.ts';
 import { RE, S, ValidationError, check, checkQuery, parseJson } from './validate.ts';
 import type { Schema } from './validate.ts';
 
-export type Access = { kind: 'public' } | { kind: 'agent' } | { kind: 'admin'; perm: Permission | null };
+export type Access = { kind: 'public' } | { kind: 'agent'; /** enrollment and renewal: the engine itself checks the bearer value */ by?: 'ticket' | 'renewal' } | { kind: 'admin'; perm: Permission | null };
 export interface Ctx {
   req: http.IncomingMessage; ip: string; correlationId: string;
   params: Record<string, string>; query: Record<string, any>; body: any;
-  admin?: AdminIdentity; confirmed?: () => void; agentKey?: string; agent?: { agentId: string; orgId: string };
+  admin?: AdminIdentity; confirmed?: () => void; /** what the agent sent */ agentToken?: string; /** where it runs, as AIF saw it */ workspace?: string; signed?: { op: string; h: string }; /** the admitted call */ agentKey?: AgentCall; agent?: { agentId: string; orgId: string };
 }
 export type Reply = { status: number; data?: unknown; headers?: Record<string, string> } | { status: number; raw: string; contentType: string };
 export interface RouteDef {
@@ -65,7 +68,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'interest-cohort=()',
 };
 const STATUS_OF: Record<string, number> = {
-  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SECOND_FACTOR_NOT_SET_UP: 403, AGENT_NOT_ISOLATED: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
+  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, CLOCK_UNTRUSTED: 503, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SECOND_FACTOR_NOT_SET_UP: 403, AGENT_NOT_ISOLATED: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
   INVALID: 400, INVALID_POLICY: 400, INVALID_STATE: 409, CONFLICT: 409, APPROVAL_MISMATCH: 409, THROTTLED: 429, BUSY: 503, UNAVAILABLE: 503,
 };
 const CONFLICT_CODES = new Set(['TOKEN_REPLAYED', 'DUPLICATE_OPERATION', 'IDEMPOTENCY_KEY_REUSE', 'IN_FLIGHT_DUPLICATE', 'UNRESOLVED_EXECUTION', 'APPROVAL_REUSED']);
@@ -126,6 +129,8 @@ function checkGrants(g: Record<string, unknown>): Record<string, { maxAmount?: n
   }
   return out;
 }
+const PUBLIC_KEY: Schema = { t: 'string', min: 43, max: 43, re: /^[A-Za-z0-9_-]{43}$/ }, SIGNATURE: Schema = { t: 'string', min: 86, max: 86, re: /^[A-Za-z0-9_-]{86}$/ };
+const newKeySchema: Schema = { t: 'object', required: ['publicKey', 'possession'], props: { publicKey: PUBLIC_KEY, possession: SIGNATURE, sessionId: id(RE.session) } };
 const EXEC_STATES: readonly ExecState[] = ['PENDING', 'EXECUTING', 'SUCCEEDED', 'FAILED', 'UNKNOWN'];
 const PAGE_LIMIT: Schema = { t: 'int', min: 1, max: 500 };            // Batch 7.3 monitoring pages (src/monitor.ts PAGE_MAX)
 
@@ -193,6 +198,13 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/agents/:agentId/scorecard', access: A('audit:read'), params: { agentId: RE.agent }, handler: (c) => ok(fw.scorecard(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/sessions', access: A('session:open'), body: { t: 'object', required: ['agentId', 'instruction'], props: { agentId: id(RE.agent), instruction: S.text(4000, 1), scopeTools: { t: 'array', max: 100, items: id(RE.tool) }, intentContract: { t: 'json-object' } } },
       handler: (c) => { const s = fw.openSessionAs(me(c).userId, me(c).orgId, c.body); return ok({ sessionId: s.id, agentId: s.agentId, userId: s.userId, scopeTools: s.scopeTools, expiresAt: s.expiresAt, ...(fw.sessionCanAct(s.id) ? {} : { warning: 'READ_ONLY: no intent contract with allowedTools or allowedKinds, and no scopeTools. State-changing actions will be refused' }) }, 201); } },
+    // The agent's launcher enrolls with it, once and within ten minutes; a new ticket replaces an unused one. Confirmed like a new key: a stolen
+    // administrator session must not become an agent
+    { method: 'POST', path: '/v1/sessions/:sessionId/ticket', access: A('session:open'), stepUp: true, params: { sessionId: RE.session }, body: ONLY_CONFIRM, handler: (c) => ok({ ...fw.issueAgentTicket(me(c).userId, me(c).orgId, c.params.sessionId), note: 'shown once; hand it to the launcher of the agent' }, 201) },
+    { method: 'POST', path: '/v1/agents/:agentId/compromised', access: A('agent:suspend'), params: { agentId: RE.agent }, body: { t: 'object', required: ['reason'], props: { reason: S.text(500, 1) } }, handler: (c) => ok(fw.agentCompromised(me(c).userId, me(c).orgId, c.params.agentId, c.body.reason)) },
+    { method: 'GET', path: '/v1/credentials', access: A('agent:suspend'), handler: (c) => ok({ credentials: fw.listAgentCredentials(me(c).userId, me(c).orgId) }) },
+    { method: 'POST', path: '/v1/credentials/:credentialId/revoke', access: A('agent:suspend'), params: { credentialId: /^crd_[0-9a-f]{24}$/ }, body: { t: 'object', required: ['reason'], props: { reason: S.text(200, 1) } }, handler: (c) => ok(fw.revokeAgentCredential(me(c).userId, me(c).orgId, c.params.credentialId, c.body.reason)) },
+    { method: 'POST', path: '/v1/credentials/clock-reset', access: A('agent:manage'), stepUp: true, body: ONLY_CONFIRM, handler: (c) => ok(fw.resetAgentClock(me(c).userId, me(c).orgId)) },
     { method: 'POST', path: '/v1/sessions/:sessionId/end', access: A('session:open'), params: { sessionId: RE.session }, handler: (c) => { fw.endSession(me(c).userId, me(c).orgId, c.params.sessionId); return ok({ ended: true }); } },
     { method: 'POST', path: '/v1/sessions/:sessionId/content', access: A('session:open'), params: { sessionId: RE.session },
       body: { t: 'object', required: ['source', 'trust', 'text'], props: { source: S.text(200, 1), trust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] }, text: S.text(10_000) } },
@@ -243,7 +255,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     // C11: the session ended before the approval was used; reopens it for that one operation (needs the caller's password)
     { method: 'POST', path: '/v1/approvals/:approvalId/resume', access: A('session:open'), stepUp: true, params: { approvalId: RE.approval }, body: ONLY_CONFIRM,
       // the await leaves the server's transaction: the engine opens its own, so that the record of a refusal is kept
-      handler: async (c) => { await undefined; return ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed)); } },
+      handler: async (c) => { await undefined; const r = fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed); return ok({ ...r, ...fw.issueAgentTicket(me(c).userId, me(c).orgId, r.sessionId), expiresAt: r.expiresAt, note: 'the agent signs in again with this ticket, once and within ten minutes' }); } },
     { method: 'POST', path: '/v1/approvals/:approvalId/revoke', access: A('approval:decide'), params: { approvalId: RE.approval },
       handler: (c) => {
         fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId);            // B4-F5: another tenant's or a non-existent id is 404 (NOT_FOUND), like every other route
@@ -286,8 +298,9 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       handler: (c) => ok(fw.monitorAudit(me(c).userId, me(c).orgId, c.query)) },
 
     /* ---- agent-facing (agent API key; the engine authenticates it again) ---- */
-    // C6: the long-lived key buys a lease for one session; the agent process then only needs the lease
-    { method: 'POST', path: '/v1/agent/lease', access: { kind: 'agent' }, body: { t: 'object', required: ['sessionId'], props: { sessionId: id(RE.session) } }, handler: (c) => ok(fw.issueAgentLease(c.agentKey, c.body.sessionId), 201) },
+    // Bearer: a one-time ticket here, and on every other route a proof signed for exactly that request (docs/platform/CREDENTIALS.md)
+    { method: 'POST', path: '/v1/agent/credential', access: { kind: 'agent', by: 'ticket' }, body: newKeySchema, handler: (c) => ok(fw.enrollAgent(c.agentToken, c.body, c.workspace), 201) },
+    { method: 'POST', path: '/v1/agent/credential/renew', access: { kind: 'agent', by: 'renewal' }, body: { ...newKeySchema, props: { publicKey: PUBLIC_KEY, possession: SIGNATURE } } as Schema, handler: (c) => ok(fw.renewAgent(c.agentToken, c.body, c.workspace, c.signed), 201) },
     { method: 'POST', path: '/v1/agent/authorize', access: { kind: 'agent' }, body: agentReqSchema,
       handler: async (c) => outcome(await fw.authorize({ apiKey: c.agentKey!, ...c.body })) },
     { method: 'POST', path: '/v1/agent/execute', access: { kind: 'agent' }, body: { t: 'object', required: ['executionToken', 'args'], props: { executionToken: { t: 'string', min: 1, max: 4096 }, args: { t: 'json-object' } } },
@@ -390,7 +403,7 @@ export function createApi(o: ApiOptions) {
       if (e instanceof HttpError) { st = e.status; code = e.code; msg = e.message; hdr = e.headers; }
       else if (e instanceof ValidationError) { st = 400; code = 'INVALID_REQUEST'; msg = e.message; field = e.field; }
       else if (e instanceof AifError) {
-        st = STATUS_OF[e.code] ?? 500; code = st === 500 ? 'INTERNAL' : e.code; msg = st === 500 ? 'internal error' : e.message;
+        st = STATUS_OF[e.code] ?? (e instanceof CredentialRefused ? 403 : 500); code = st === 500 ? 'INTERNAL' : e.code; msg = st === 500 ? 'internal error' : e.message;
         if (e.code === 'THROTTLED' && (e as any).retryAfterMs) hdr = { 'retry-after': String(Math.ceil((e as any).retryAfterMs / 1000)) };
       } else if ((e as Error)?.name === 'RestoreRecoveryRequired' || /rollback|RESTORE|freshness/i.test(String((e as Error)?.message))) { st = 503; code = 'UNAVAILABLE'; msg = 'service unavailable (database cannot be proven current)'; }
       else if (/database is locked|SQLITE_BUSY|database is not open|readonly/i.test(String((e as Error)?.message))) { st = 503; code = 'UNAVAILABLE'; msg = 'service temporarily unavailable'; }
@@ -437,9 +450,9 @@ export function createApi(o: ApiOptions) {
           ctx.admin = tok && tok.startsWith('aift.') ? auth.authenticate(tok) ?? undefined : undefined;
           if (!ctx.admin) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
         } else {
-          const a = tok && (tok.startsWith('aifk.') || tok.startsWith('aifl.')) ? fw.agentIdentity(tok) : null;
+          const a = tok && /^aif[cek]\./.test(tok) ? fw.agentIdentity(tok) : null;
           if (!a) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
-          ctx.agent = a; ctx.agentKey = tok; fw.agentCalledFrom(tok, placeOf(req.socket, ip), ip);
+          ctx.agent = a; ctx.agentToken = tok; ctx.workspace = fw.agentCalledFrom(tok, placeOf(req.socket, ip), ip);
         }
         const cw = credBuckets.take(ctx.admin ? 't:' + ctx.admin.tokenId : 'a:' + ctx.agent!.agentId, now);
         if (cw) throw new HttpError(429, 'RATE_LIMITED', 'too many requests for this credential', { 'retry-after': String(Math.ceil(cw / 1000)) });
@@ -454,17 +467,26 @@ export function createApi(o: ApiOptions) {
       // ---- 3. input validation: path, query, headers, body
       for (const [k, v] of Object.entries(m.params)) { const re = def.params?.[k]; if (!re || v.length > 80 || !re.test(v)) throw new ValidationError(`path.${k}`, 'invalid identifier'); ctx.params[k] = v; }
       ctx.query = checkQuery(url.searchParams, def.query ?? {});
-      const hasBody = req.headers['content-length'] !== undefined ? req.headers['content-length'] !== '0' : req.headers['transfer-encoding'] !== undefined;
+      let sent = ''; const hasBody = req.headers['content-length'] !== undefined ? req.headers['content-length'] !== '0' : req.headers['transfer-encoding'] !== undefined;
       if (def.body === ONLY_CONFIRM && !hasBody) ctx.body = {};
       else if (def.body) {
         const ct = String(req.headers['content-type'] ?? '');
         if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(ct)) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'content-type must be application/json');
-        const text = await readBody(req);
+        const text = sent = await readBody(req);
         // a route whose only field is the confirmation accepts an empty body: the answer is then STEP_UP_REQUIRED, not a parse error
         ctx.body = check(def.body, text.trim() === '' && def.body === ONLY_CONFIRM ? {} : parseJson(text));
       } else if (hasBody) {
-        const text = await readBody(req);
+        const text = sent = await readBody(req);
         if (text.trim() !== '' && text.trim() !== '{}') throw new ValidationError('body', 'this route takes no body');
+      }
+      // An agent's call counts once, for this request exactly as it was sent
+      if (def.access.kind === 'agent') {
+        ctx.signed = { op: `${req.method} ${rawUrl}`, h: PAYLOAD.body(sent) };
+        if (!def.access.by) try { ctx.agentKey = Firewall.withCorrelation(correlationId, () => fw.admitAgent(ctx.agentToken, ctx.signed!, ctx.workspace!)); }
+        catch (e) {
+          if (!(e instanceof CredentialRefused) || def.body === undefined || def.path.endsWith('/content')) throw e;
+          const o = Firewall.withCorrelation(correlationId, () => fw.refusal(e, ctx.body?.tool)); status = outcomeStatus(o); send(res, status, JSON.stringify({ ok: false, data: o, correlationId }), 'application/json; charset=utf-8'); return;
+        }
       }
       // ---- 4. confirmation of an authority-widening action, then the engine
       const needs = def.stepUp !== undefined && (def.stepUp === true || def.stepUp(ctx));

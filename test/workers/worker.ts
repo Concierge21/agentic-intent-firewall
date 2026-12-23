@@ -4,7 +4,8 @@
  * Special scenarios print their own marker lines and then wait to be SIGKILLed by the parent.
  */
 import fs from 'node:fs';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { Db, migrate, openSqliteBackend } from '../../src/sqlite/index.ts';
 
 const cfg = JSON.parse(process.argv[2]);

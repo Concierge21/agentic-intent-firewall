@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { randomBytes } from 'node:crypto'; import { DatabaseSync } from 'node:sqlite'; import { fileURLToPath } from 'node:url';
-import { Firewall, SimulatedAdapter, defaultRules } from '../../src/index.ts'; import { openSqliteBackend } from '../../src/sqlite/index.ts'; import { Keyring } from '../../src/keyring.ts';
+import { SimulatedAdapter, defaultRules } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts'; import { openSqliteBackend } from '../../src/sqlite/index.ts'; import { Keyring } from '../../src/keyring.ts';
 const CYCLE = fileURLToPath(new URL('../../src/ops/cycle.ts', import.meta.url));
 
 test('agents on a keyring install: no false alarm, a verified recovery point, and a real alteration is still found', async () => {

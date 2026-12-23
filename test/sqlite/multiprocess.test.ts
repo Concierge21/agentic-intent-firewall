@@ -84,7 +84,8 @@ test('audit chain under concurrent writers: six processes append in parallel, th
   const rs = await race(Array.from({ length: 6 }, (_, i) => ({ ...base(w, s.id), scenario: 'reads', n: 20, base: 100 * i })));
   assert.ok(rs.every((r) => r.ok === 20));
   const chain = w.fw.audit.query('orgA');
-  assert.equal(chain.length, before + 6 * 20 * 2);                                                       // one decision + one execution entry per read, none lost
+  // the six processes play one agent: it signs in once (one use of the old key, one credential issued)
+  assert.equal(chain.length, before + 6 * 20 * 2 + 2);                                                     // one decision + one execution entry per read, none lost
   assert.deepEqual(chain.map((e) => e.seq), chain.map((_, i) => i)); assert.equal(w.fw.verifyAudit(w.A.auditor, 'orgA').ok, true);
   assert.equal(verifyDatabase(w.path, SECRET).ok, true); w.fw.close();
 });
@@ -98,8 +99,8 @@ test('revocation and the kill switch take effect in OTHER processes immediately'
   assert.equal((await run(t1)).codes[0], 'TOKEN_REVOKED');                                                // an old token stays dead after reinstatement
   const t2 = await auth(); w.fw.setKillSwitch(w.A.admin, 'orgA', true);
   assert.equal((await run(t2)).codes[0], 'ORG_SUSPENDED'); w.fw.setKillSwitch(w.A.admin, 'orgA', false);
-  assert.equal((await run(t2)).status, 'EXECUTED');                                                       // and once lifted, the same still-valid token works, once
-  assert.equal((await run(t2)).codes[0], 'TOKEN_REPLAYED'); w.fw.close();
+  assert.equal((await run(t2)).codes[0], 'CREDENTIAL_NOT_IN_FORCE');                                      // and once lifted, what was authorized before it does not come back
+  const t3 = await auth(); assert.equal((await run(t3)).status, 'EXECUTED'); assert.equal((await run(t3)).codes[0], 'TOKEN_REPLAYED'); w.fw.close();
 });
 
 test('taint recorded in one process is enforced in another', async () => {

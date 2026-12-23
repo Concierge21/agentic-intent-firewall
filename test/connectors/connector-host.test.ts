@@ -1,4 +1,5 @@
 // Connector host (audit findings AUD-1 and AUD-8; audit cases B4 and B5): a connector runs without credential, files or network.
+import { enrollOverHttp, plain, signed } from '../http/harness.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -141,8 +142,10 @@ test('AUD-8: the shipped server carries out allowed actions through its connecto
   const crm = conf(p.port, { name: 'crm', tools: { get_customer: { requests: { send: { method: 'GET', path: '/v1/customers/{id}' } } } } });
   fs.writeFileSync(f, JSON.stringify({ connectors: [{ ...crm, credential: { file: path.join(st, 'nowhere') } }] }), { mode: 0o600 }); const bad = boot(); assert.equal(await bad.port, 0, bad.log()); assert.match(bad.log(), /refusing to start/);
   fs.writeFileSync(f, JSON.stringify({ connectors: [crm, ...(LINUX ? [conf(p.port, { name: 'stubborn', type: 'module', module: evil, tools: { probe: { requests: {} } } })] : [])] })); const b = boot(); const port = await b.port; assert.ok(port, b.log());
-  const r = await fetch(`http://127.0.0.1:${port}/v1/agent/submit`, { method: 'POST', headers: { authorization: `Bearer ${fs.readFileSync(path.join(st, 'agent.key'), 'utf8')}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: fs.readFileSync(path.join(st, 'session.id'), 'utf8'), requestId: 'shipped-1', tool: 'get_customer', args: { id: 7 } }) });
-  const j = JSON.stringify(await r.json()); assert.match(j, /EXECUTED/); assert.match(j, /Ada/); assert.equal(p.hits[0].auth, `Bearer ${token}`); assert.ok(!b.log().includes(token));
+  const base = `http://127.0.0.1:${port}`; const { h } = await enrollOverHttp(base, fs.readFileSync(path.join(st, 'agent.ticket'), 'utf8')); const body = { sessionId: h!.c.sessionId, requestId: 'shipped-1', tool: 'get_customer', args: { id: 7 } };
+  const old = await plain(base, 'POST', '/v1/agent/submit', { token: fs.readFileSync(path.join(st, 'agent.ticket'), 'utf8'), body }); assert.equal(old.status, 401, 'a ticket is no credential'); assert.equal(p.hits.length, 0);
+  const r = await plain(base, 'POST', '/v1/agent/submit', { token: signed(h!, 'POST', '/v1/agent/submit', JSON.stringify(body)), body });
+  const j = r.text; assert.match(j, /EXECUTED/); assert.match(j, /Ada/); assert.equal(p.hits[0].auth, `Bearer ${token}`); assert.ok(!b.log().includes(token));
   const rooms = () => (LINUX ? fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).filter((x) => { try { return fs.readFileSync(`/proc/${x}/cmdline`, 'utf8').includes('aif-room\0') && fs.readFileSync(`/proc/${x}/status`, 'utf8').includes(`PPid:\t${b.k.pid}\n`); } catch { return false; } }) : []);
   const mine = rooms(); if (LINUX) assert.equal(mine.length, 2); const gone = new Promise((ok) => b.k.once('exit', ok)); b.k.kill('SIGKILL'); await gone; await new Promise((ok) => setTimeout(ok, 500));
   for (const x of mine) assert.ok(!fs.existsSync(`/proc/${x}`) || /State:\tZ/.test(fs.readFileSync(`/proc/${x}/status`, 'utf8')), 'the connector ends with AIF, even after a hard stop');

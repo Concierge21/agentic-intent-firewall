@@ -9,7 +9,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ANYWHERE, SECRET, world } from '../helpers.ts';
 import { mpWorld } from '../sqlite/mp.ts';
 import { serveEngine } from '../../src/owner/server.ts';
-import { EngineClient } from '../../src/owner/client.ts';
+import { SocketAgent as EngineClient } from '../support/socket-agent.ts';
 import { defaultRules } from '../../src/index.ts';
 
 /** The test program is the agent here. Rooms and the default refusal: test/agent-room. */
@@ -52,7 +52,7 @@ test('owner: refuses a directory others can enter, and a second owner; a dead ow
 });
 test('owner: over the limit nothing is started and the caller is told so; an internal error leaks nothing', async () => {
   let open!: () => void; const gate = new Promise<void>((r) => (open = r)); let started = 0;
-  const own = await serveEngine({ submit: async (q) => { started++; if (q.tool === 'boom') throw new Error('secret path /etc/aif'); await gate; return { status: 'EXECUTED' } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock'), maxInflight: 2 });
+  const own = await serveEngine({ submit: async (q) => { started++; if (q.tool === 'boom') throw new Error('secret path /etc/aif'); await gate; return { status: 'EXECUTED' } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => '' }, { socketPath: path.join(dir(), 'e.sock'), maxInflight: 2 });
   const c = new EngineClient(own.socketPath); const q = (tool: string) => c.submit({ apiKey: 'k', sessionId: 's', tool, args: {} });
   const boom = await q('boom'); assert.equal(boom.status, 'FAILED_CLOSED'); assert.ok(!JSON.stringify(boom).includes('/etc/aif'));
   const a = q('t'), b = q('t'); await until(() => started === 3); const x = await q('t'); assert.equal(x.findings[0].code, 'ENGINE_BUSY'); assert.equal(x.executionState, undefined); assert.equal(started, 3);
@@ -60,7 +60,7 @@ test('owner: over the limit nothing is started and the caller is told so; an int
 });
 test('client: an unreachable engine fails closed as "nothing executed"; a timeout after sending is UNKNOWN', async () => {
   const c = new EngineClient(path.join(dir(), 'none.sock')); const r = await c.submit({ apiKey: 'k', sessionId: 's', tool: 't', args: {} }); assert.equal(r.status, 'FAILED_CLOSED'); assert.equal(r.executionState, undefined); assert.match(r.explanation, /nothing was executed/);
-  const own = await serveEngine({ submit: () => new Promise(() => {}), agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock') }); const slow = new EngineClient(own.socketPath, { timeoutMs: 80 });
+  const own = await serveEngine({ submit: () => new Promise(() => {}), agentToolCatalog: () => [], agentCalledFrom: () => '' }, { socketPath: path.join(dir(), 'e.sock') }); const slow = new EngineClient(own.socketPath, { timeoutMs: 80 });
   const u = await slow.submit({ apiKey: 'k', sessionId: 's', tool: 't', args: {} }); assert.equal(u.status, 'FAILED_CLOSED'); assert.equal(u.executionState, 'UNKNOWN'); assert.match(u.explanation, /may or may not have happened/); await slow.close(); await own.close({ drainMs: 20 });
 });
 test('owner: many clients, one idempotency key and one daily limit: one payment, and the limit holds', async () => {
@@ -77,7 +77,7 @@ test('owner killed (SIGKILL) while a payment is in flight: the client hears UNKN
   try {
     const q = { apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: appr, requestId: 'rq-owner-kill', idempotencyKey: 'kill' };
     const held = await c.submit(q); assert.equal(held.status, 'PENDING_APPROVAL'); p.kill('SIGKILL'); await new Promise((r) => p.on('exit', r));
-    const { Firewall } = await import('../../src/index.ts'); const { openSqliteBackend } = await import('../../src/sqlite/index.ts'); const adm = new Firewall({ signingKey: SECRET, backend: openSqliteBackend({ path: w.path, key: SECRET }) }); adm.decideApproval(w.A.approver, 'orgA', held.approvalId!, 'APPROVED', 'ok'); adm.close();
+    const { Firewall } = await import('../support/agent-client.ts'); const { openSqliteBackend } = await import('../../src/sqlite/index.ts'); const adm = new Firewall({ signingKey: SECRET, backend: openSqliteBackend({ path: w.path, key: SECRET }) }); adm.decideApproval(w.A.approver, 'orgA', held.approvalId!, 'APPROVED', 'ok'); adm.close();
     p = await boot(); const flying = c.submit({ ...q, approvalId: held.approvalId }); await until(() => paid() === 1); p.kill('SIGKILL');
     const r = await flying; assert.equal(r.status, 'FAILED_CLOSED'); assert.equal(r.executionState, 'UNKNOWN');
     p = await boot(); for (const x of [{ ...q, approvalId: held.approvalId }, q]) { const again = await c.submit(x); assert.notEqual(again.status, 'EXECUTED'); } assert.equal(paid(), 1, 'paid once, never again');
@@ -85,7 +85,7 @@ test('owner killed (SIGKILL) while a payment is in flight: the client hears UNKN
   } finally { p.kill('SIGKILL'); await c.close(); }
 });
 test('MCP gateway through the owner: works with no signing key and no database in its environment', async () => {
-  const w = unisolated(); w.fw.publishPolicy(w.A.admin, 'orgA', defaultRules(), 'again'); const e = await served({}, w); const env = { PATH: process.env.PATH ?? '', AIF_ENGINE_SOCKET: e.own.socketPath, AIF_AGENT_KEY: w.apiKey, AIF_SESSION_ID: e.s.id };
+  const w = unisolated(); w.fw.publishPolicy(w.A.admin, 'orgA', defaultRules(), 'again'); const e = await served({}, w); const env = { PATH: process.env.PATH ?? '', AIF_ENGINE_SOCKET: e.own.socketPath, AIF_AGENT_TICKET: w.fw.issueAgentTicket('ownerA', 'orgA', e.s.id).ticket };
   const cl = new Client({ name: 't', version: '1' }); try {
     await cl.connect(new StdioClientTransport({ command: process.execPath, args: ['--no-warnings', path.resolve(import.meta.dirname, '../../src/mcp/server-main.ts')], env }));
     assert.ok((await cl.listTools()).tools.length > 3); const r: any = await cl.callTool({ name: 'issue_refund', arguments: { customer_id: 7, amount: 5 } }); assert.ok(!r.isError, JSON.stringify(r)); assert.equal(w.pay.calls.length, 1);
@@ -96,7 +96,7 @@ test('MCP gateway through the owner: works with no signing key and no database i
 
 test('owner: a client that sends but never reads cannot fill the memory of the process that holds the keys, and is dropped', async () => {
   const big = 'x'.repeat(200_000); let started = 0;
-  const own = await serveEngine({ submit: async () => { started++; return { status: 'EXECUTED', result: big } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock'), stallMs: 600 });
+  const own = await serveEngine({ submit: async () => { started++; return { status: 'EXECUTED', result: big } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => '' }, { socketPath: path.join(dir(), 'e.sock'), stallMs: 600 });
   const bad = net.connect(own.socketPath); bad.on('error', () => {}); bad.pause(); const line = JSON.stringify({ i: 1, m: 'submit', p: { apiKey: 'k', sessionId: 's', tool: 't', args: {} } }) + '\n';
   for (let i = 0; i < 40; i++) { bad.write(line.repeat(50)); await new Promise((r) => setTimeout(r, 5)); }
   assert.ok(started > 0 && started <= 200, `${started} of 2000 requests were taken on`);

@@ -32,7 +32,7 @@ test('while recovery has not completed no process can pay (even in recovery mode
   const post = await rbRace(Array.from({ length: N }, (_, i) => ({ ...workerBase(w, s.id), path: w.path, scenario: 'pay', approvalId: apr, idemKey: `k-post-${i}` })));
   // Session 3 (DEC-S3-12): the lockdown also invalidates every agent key; the pre-restore key is refused, an administrator re-issues one
   assert.ok(post.every((r) => r.opened && r.code === 'UNAUTHENTICATED' && r.payCalls === 0), JSON.stringify(post));
-  const adm = fwOn(openAt(w.path, w.anchorDir), w); const key2 = adm.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId); adm.fw.close();
+  w.clock.t = Date.now(); const adm = fwOn(openAt(w.path, w.anchorDir), w); const key2 = adm.fw.rotateAgentKey(w.A.admin, 'orgA', w.agentId); adm.fw.close();
   const post2 = await rbRace(Array.from({ length: N }, (_, i) => ({ ...workerBase(w, s.id), apiKey: key2, path: w.path, scenario: 'pay', approvalId: apr, idemKey: `k-post2-${i}` })));
   assert.ok(post2.every((r) => r.opened && r.code === 'ORG_SUSPENDED' && r.payCalls === 0), JSON.stringify(post2));   // opens normally, but the lockdown kill switch holds
 });

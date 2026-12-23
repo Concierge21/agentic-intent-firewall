@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Firewall } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { sign, verifySigned } from '../../src/crypto.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { DatabaseSync } from 'node:sqlite';
@@ -84,8 +84,8 @@ test('OR-9: an expired agent key is refused on every agent path (status, approva
   const w = world(); const s = w.session();
   w.clock.t = T0 + 91 * 86_400_000;
   assert.throws(() => w.fw.agentExecutionStatus(w.apiKey, { idempotencyKey: 'x' }), { code: 'UNAUTHENTICATED' });
-  assert.throws(() => w.fw.agentIngest(w.apiKey, s.id, { source: 'x', text: 'y' }), { code: 'UNAUTHENTICATED' });
-  assert.equal(w.fw.agentIdentity(w.apiKey), null);
+  assert.throws(() => w.fw.agentIngest(w.apiKey, s.id, { source: 'x', text: 'y' }), { code: /^(AGENT_KEY_EXPIRED|LEGACY_KEY_REFUSED)$/ });
+  assert.equal(w.fw.agentIdentity('aifk.none.none'), null);
 });
 
 test('P-22: IAM/infrastructure/money/delete names cannot be registered below their floor', () => {

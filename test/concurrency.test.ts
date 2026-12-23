@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ExecutionLedger, TRANSITIONS, Firewall } from '../src/index.ts';
+import { ExecutionLedger, TRANSITIONS } from '../src/index.ts';
+import { Firewall } from './support/agent-client.ts';
 import { SECRET, world } from './helpers.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

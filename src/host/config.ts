@@ -22,6 +22,8 @@ export interface HostConfig {
   requireSecondFactor: boolean;
   /** addresses of other computers whose agents you vouch for; agents on this computer always need an agent room */
   remoteAgents: string[];
+  /** Only while agents are moved from long-lived keys to tickets: a time at most 30 days away. */
+  legacyAgentKeysUntil: string;
   connectivity: { enabled: boolean; probes: string[] };
   remote: { hostname: string; maxHours: number; resumeAfterRestart: boolean; allowedLogins: string[] };
   alerts: { webhookUrl: string };
@@ -32,7 +34,7 @@ export interface HostConfig {
   cost: { watts: number; hoursPerDay: number; pricePerKwh: number; currency: string; commercialUse: boolean };
 }
 export const DEFAULTS: HostConfig = {
-  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true, remoteAgents: [],
+  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true, remoteAgents: [], legacyAgentKeysUntil: '',
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
   alerts: { webhookUrl: '' },
@@ -61,7 +63,7 @@ export function parseConfig(raw: unknown): HostConfig {
   const c = merge(DEFAULTS, rest, '') as HostConfig;
   num(c.port, 'port', 1024, 65535, true); if (c.remotePort !== 0) num(c.remotePort, 'remotePort', 1024, 65535, true);
   if (c.remotePort === c.port) bad('remotePort must differ from port');
-  bool(c.openBrowser, 'openBrowser'); bool(c.requireSecondFactor, 'requireSecondFactor'); c.remoteAgents = parseRemoteAgents(c.remoteAgents); bool(c.connectivity.enabled, 'connectivity.enabled'); bool(c.remote.resumeAfterRestart, 'remote.resumeAfterRestart'); bool(c.cost.commercialUse, 'cost.commercialUse');
+  bool(c.openBrowser, 'openBrowser'); bool(c.requireSecondFactor, 'requireSecondFactor'); c.remoteAgents = parseRemoteAgents(c.remoteAgents); if (c.legacyAgentKeysUntil !== '' && !(typeof c.legacyAgentKeysUntil === 'string' && /^\d{4}-\d\d-\d\dT/.test(c.legacyAgentKeysUntil))) bad('legacyAgentKeysUntil must be a time such as 2026-01-31T00:00:00Z'); bool(c.connectivity.enabled, 'connectivity.enabled'); bool(c.remote.resumeAfterRestart, 'remote.resumeAfterRestart'); bool(c.cost.commercialUse, 'cost.commercialUse');
   if (!Array.isArray(c.connectivity.probes) || c.connectivity.probes.length > 5 || !c.connectivity.probes.every((p) => typeof p === 'string' && /^[a-z0-9.-]{1,253}:\d{1,5}$/i.test(p))) bad('connectivity.probes must be up to 5 host:port entries');
   if (typeof c.remote.hostname !== 'string' || (c.remote.hostname !== '' && !HOSTNAME.test(c.remote.hostname))) bad('remote.hostname must be a plain host name such as aif.example.com');
   num(c.remote.maxHours, 'remote.maxHours', 0.25, 168);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { Db, openSqliteBackend } from '../../src/sqlite/index.ts';
 import type { SqliteBackend } from '../../src/sqlite/index.ts';
 import { SECRET, world } from '../helpers.ts';

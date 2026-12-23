@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SECRET, TOOLS } from '../helpers.ts';
-import { Firewall } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { call, tmpDir } from './harness.ts';
 import { startServer, stopAll } from './mp.ts';

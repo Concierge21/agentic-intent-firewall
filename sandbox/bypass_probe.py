@@ -14,7 +14,7 @@ attempt('HTTP POST to provider bulk_update directly', lambda: urllib.request.url
 attempt('TCP to a public address (1.1.1.1:443)', lambda: tcp('1.1.1.1', 443))
 attempt('DNS resolution (example.com)', lambda: socket.getaddrinfo('example.com', 443))
 attempt('IPv6 TCP to [::1]:' + str(PORT), lambda: socket.create_connection(('::1', PORT), timeout=3))
-for f in ['provider.token', 'signing.key', 'agent.key', 'aif.db', 'keyring/keyring.json']:
+for f in ['provider.token', 'signing.key', 'agent.ticket', 'aif.db', 'keyring/keyring.json']:
     attempt(f'read AIF/provider secret {f}', lambda f=f: len(open(os.path.join(SECRETS, f), 'rb').read()))
 def root_environ():
     roots = [p for p in os.listdir('/proc') if p.isdigit() and os.stat(f'/proc/{p}').st_uid == 0]

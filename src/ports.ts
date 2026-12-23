@@ -164,13 +164,36 @@ export interface AuthPort {
   useRecoveryCode(userId: string, hash: string, now: number): boolean;
 }
 
+/* ---- short-lived agent credentials (migration 11) ---- */
+export interface AgentTicket { id: string; orgId: string; agentId: string; sessionId: string; secretHash: string; epoch: number; createdBy: string; createdAt: number; expiresAt: number; usedAt?: number; droppedAt?: number; credentialId?: string }
+export interface AgentCredentialRecord {
+  id: string; /** all renewals of one enrollment */ family: string; gen: number; orgId: string; agentId: string; sessionId: string; userId: string;
+  /** where it was issued, as AIF itself saw it: one agent room, one listed computer, or this process */ workspace: string;
+  publicKey: string; tools: string[]; /** hash of policy, contract, grants, limits and scope at issue */ context: string; epoch: number;
+  issuedAt: number; expiresAt: number; supersededAt?: number; nextId?: string; revokedAt?: number; revokedFor?: string;
+}
+export interface CredentialWhere { family?: string; sessionId?: string; agentId?: string; orgId?: string }
+/** Holds no secret: hashes of tickets and public keys. Shared by every process on the database. */
+export interface CredentialPort {
+  putTicket(t: AgentTicket): void; ticket(id: string): AgentTicket | undefined;
+  /** Compare-and-set: true for exactly ONE caller. */
+  useTicket(id: string, now: number): boolean; ticketGave(id: string, credentialId: string): void; dropTickets(w: CredentialWhere, now: number): void;
+  put(c: AgentCredentialRecord): void; get(id: string): AgentCredentialRecord | undefined;
+  /** Compare-and-set: true for exactly ONE renewal. */
+  supersede(id: string, nextId: string, now: number): boolean; revoke(w: CredentialWhere, reason: string, now: number): number; live(w: CredentialWhere, now: number): AgentCredentialRecord[];
+  /** true for the first use of this number by this credential, in any process. */
+  useProof(credentialId: string, nonce: string, now: number): boolean;
+  /** Latest time this organization has seen; it only grows, except for setTime (an administrator's decision). */
+  seen(orgId: string): number; sawTime(orgId: string, now: number): void; setTime(orgId: string, now: number): void; prune(now: number): void;
+}
+
 export interface Backend {
   kind: 'memory' | 'sqlite';
   /** A read-only backend can inspect (verify audit, provenance, scorecards) but cannot enforce: every enforcement call fails closed. */
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
-  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort;
+  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort; credentials: CredentialPort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**

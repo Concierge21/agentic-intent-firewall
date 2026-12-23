@@ -1,6 +1,7 @@
 /** An engine owner in its own process. The pay adapter durably records every call BEFORE it answers; amounts >= 900 never answer. */
 import fs from 'node:fs';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { ANYWHERE } from '../helpers.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { serveEngine } from '../../src/owner/server.ts';

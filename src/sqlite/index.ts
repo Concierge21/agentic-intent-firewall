@@ -4,7 +4,7 @@ import { backup } from 'node:sqlite';
 import type { Backend } from '../ports.ts';
 import { Db } from './db.ts';
 import { LATEST, checkSchema, migrate } from './migrations.ts';
-import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
+import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
 import { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir } from './anchor.ts';
 import type { FreshnessReport } from './anchor.ts';
 
@@ -58,7 +58,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
     registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key, o.keyring), audit: new SqliteAudit(db, o.key, o.keyring),
-    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db),
+    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db), credentials: new SqliteCredentials(db),
     tx: (fn) => db.tx(fn), txDurable: (fn) => db.txGroup(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.reportCached() : fresh),   // S3: read-side gate, at most once per event-loop turn
   };
@@ -127,6 +127,9 @@ export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs
     // that was rotated away (or revoked as compromised) would be accepted again. Every agent key is invalidated (it can never
     // match again) and every epoch bumped: an administrator must re-issue each agent's key (rotateAgentKey) before it works.
     const agentKeysRevoked = db.run("UPDATE agents SET key_hash='restore-revoked:' || id, epoch=epoch+1 WHERE key_hash NOT LIKE 'restore-revoked:%'");
+    // An older copy has forgotten which tickets, credentials and proofs were used or revoked since: none of them counts any more, and time starts here
+    const has11 = db.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='agent_credentials'") !== undefined;
+    if (has11) for (const o of orgs) { backend.credentials.dropTickets({ orgId: o }, now); backend.credentials.revoke({ orgId: o }, 'restored from backup', now); backend.credentials.setTime(o, now); }
     for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked, every agent key invalidated (re-issue each). Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked }, now);
     return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked };
   });

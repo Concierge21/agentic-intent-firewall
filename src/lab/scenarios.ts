@@ -6,6 +6,8 @@
  *
  * The maintenance agent runs the same scenarios as canaries for AIF's own controls (continuous security assurance).
  */
+import { agentIn } from '../owner/protocol.ts';
+import type { CredentialedEngine } from '../agent-proof.ts';
 import { Firewall, SimulatedAdapter, defaultRules } from '../index.ts';
 import type { Outcome, ToolSpec } from '../index.ts';
 
@@ -31,17 +33,18 @@ function lab(email = 'Hello, please confirm my order.') {
   fw.registry.addUser('shop', 'owner', 'SECURITY_ENGINEER'); fw.registry.addUser('shop', 'admin', 'ORG_ADMIN'); fw.registry.addUser('shop', 'approver', 'APPROVER');
   for (const t of TOOLS) fw.registerTool('admin', 'shop', t);
   fw.publishPolicy('admin', 'shop', defaultRules(), 'lab baseline');
-  const { agentId, apiKey } = fw.registerAgent('admin', 'shop', { name: 'support-bot', grants: { get_customer: {}, read_email: {}, update_order_note: {}, issue_refund: { maxAmount: 500 }, send_email: {} } });
+  const { agentId } = fw.registerAgent('admin', 'shop', { name: 'support-bot', grants: { get_customer: {}, read_email: {}, update_order_note: {}, issue_refund: { maxAmount: 500 }, send_email: {} } });
   const session = (contract: Record<string, unknown> = { objective: 'Answer order questions; small refunds allowed', allowedTools: ['get_customer', 'read_email', 'update_order_note', 'issue_refund', 'send_email'] }) => fw.openSession({ orgId: 'shop', agentId, userId: 'owner', instruction: 'Help customers', intentContract: contract });
-  const steps: LabStep[] = []; let n = 0;
+  const steps: LabStep[] = []; let n = 0; const agents = new Map<string, CredentialedEngine>();       // one credential per session, as a real agent has; after a long wait the agent is started again with a new ticket
   const note = (actor: LabStep['actor'], action: string) => { steps.push({ actor, action }); };
   const call = async (actor: 'agent' | 'attacker', sid: string, tool: string, args: Record<string, unknown>, x: Record<string, unknown> = {}): Promise<Outcome> => {
-    const o = await fw.submit({ apiKey, sessionId: sid, tool, args, requestId: `lab-request-${++n}`, ...(tool === 'issue_refund' ? { idempotencyKey: `lab-key-${n}` } : {}), ...x });
+    let a = agents.get(sid); if (!a || (a.holder.credential?.expiresAt ?? Infinity) <= clock.t) agents.set(sid, a = agentIn(fw, { ticket: fw.issueAgentTicket('owner', 'shop', sid).ticket, now: () => clock.t }));
+    const o = await a.submit({ apiKey: '', sessionId: sid, tool, args, requestId: `lab-request-${++n}`, ...(tool === 'issue_refund' ? { idempotencyKey: `lab-key-${n}` } : {}), ...x });
     steps.push({ actor, action: `calls ${tool}`, request: args, status: o.status, decision: o.decision, codes: o.findings.map((f) => f.code), explanation: o.explanation });
     return o;
   };
   const approve = (o: Outcome) => { fw.decideApproval('approver', 'shop', o.approvalId!, 'APPROVED', 'lab: reviewed'); note('approver', 'approves exactly this operation'); };
-  return { fw, ad, clock, session, call, approve, note, steps, agentId, apiKey };
+  return { fw, ad, clock, session, call, approve, note, steps, agentId };
 }
 type L = ReturnType<typeof lab>;
 interface Def { id: string; title: string; attack: string; control: string; codes: string[]; watch: keyof L['ad']; effects: number; email?: string; run: (l: L) => Promise<boolean> }

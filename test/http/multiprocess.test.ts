@@ -65,7 +65,7 @@ test('4 server processes: a daily limit of 100 holds across processes (8 paralle
     const adminA = await c.login(0, 'adminA');
     const reg = await c.R(0, 'POST', '/v1/agents', { token: adminA, body: { name: 'limited', grants: { issue_refund: { maxAmount: 1000 } }, limits: { dailySpend: 100 }, confirmPassword: PW.adminA } });
     const key = reg.json.data.apiKey; const sid = await c.session(adminA, reg.json.data.agentId);
-    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: refund(sid, 60, 'lim-' + i) })));
+    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: key, body: { ...refund(sid, 60, 'lim-' + i), args: { customer_id: i, amount: 60 } } })));   // eight customers: eight identical calls would be a loop, which suspends the agent
     const paid = ledgerLines(c.ledgerFile).reduce((n, l) => n + l.amount, 0);
     assert.equal(paid, 60, JSON.stringify(rs.map(codesOf))); assert.equal(rs.filter((r) => r.json.data.status === 'EXECUTED').length, 1);
   } finally { await c.done(); }
@@ -89,7 +89,7 @@ test('3 server processes: logout, password change, disabling and agent suspensio
     const a = await c.R(0, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: refund(sid, 10, 'mp-susp') });
     assert.equal((await c.R(1, 'POST', `/v1/agents/${c.w.agentId}/suspend`, { token: adminA, body: { reason: 'incident' } })).status, 200);
     const x = await c.R(2, 'POST', '/v1/agent/execute', { token: c.w.apiKey, body: { executionToken: a.json.data.executionToken, args: { customer_id: 7, amount: 10 } } });
-    assert.deepEqual(codesOf(x), ['TOKEN_REVOKED']); assert.equal(ledgerLines(c.ledgerFile).length, 0);
+    assert.deepEqual(codesOf(x), ['AGENT_SUSPENDED']); assert.equal(ledgerLines(c.ledgerFile).length, 0);
   } finally { await c.done(); }
 });
 

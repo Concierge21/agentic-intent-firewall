@@ -4,7 +4,8 @@
  * Opening the database is part of the measured scenario: a refusal at open is a RESULT, not a crash.
  */
 import fs from 'node:fs';
-import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { SimulatedAdapter } from '../../src/index.ts';
+import { Firewall } from '../support/agent-client.ts';
 import { openSqliteBackend, postRestoreLockdown } from '../../src/sqlite/index.ts';
 
 const cfg = JSON.parse(process.argv[2]);

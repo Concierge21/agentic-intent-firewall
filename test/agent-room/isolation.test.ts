@@ -8,12 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';
 import { describeIsolation, isolationFromEnv, parseException, parseRemoteAgents } from '../../src/isolation.ts';
-import { EngineClient } from '../../src/owner/client.ts';
+import { SocketAgent as EngineClient } from '../support/socket-agent.ts';
 import { serveEngine } from '../../src/owner/server.ts';
 import { peerUid, placeOf } from '../../src/posture.ts';
 import { RoomNotVerified, firstInRoom, roomAlive, verifyRoom } from '../../src/agent-room/verify.ts';
 import { APPLY_FILTER, PRCTL, syscallFilter } from '../../src/agent-room/seccomp.ts';
 import { SECRET, world } from '../helpers.ts';
+import { HeldKey } from '../../src/agent-proof.ts';
+import { sha256 } from '../../src/crypto.ts';
 
 const LINUX = { skip: process.platform === 'linux' ? false : 'needs Linux' }; const ROOT = process.getuid?.() === 0;
 const ends: Array<() => unknown> = []; after(async () => { for (const f of ends.reverse()) await f(); });
@@ -41,21 +43,24 @@ test('the two ways to widen the rule are narrow, and a wrong one stops the start
 async function api(agentIsolation?: object, trustProxy?: string[]) {
   const w = world(agentIsolation ? { fw: { agentIsolation } } : {}); const auth = new AdminAuth(w.fw, SECRET, { hasher: new PasswordHasher() }); const a = createApi({ fw: w.fw, auth, trustProxy }); const at = await a.listen(0, '127.0.0.1'); ends.push(() => a.close({ drainMs: 100 })); const s = w.session().id;
   const url = `http://127.0.0.1:${at.port}`, body = JSON.stringify({ sessionId: s, tool: 'get_customer', args: { id: 1 } }); const call = async (h: Record<string, string> = {}, p = '/v1/agent/submit', b: string | undefined = body) => { const r = await fetch(url + p, { method: b === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${w.apiKey}`, ...(b === undefined ? {} : { 'content-type': 'application/json' }), ...h }, body: b }); return { status: r.status, text: await r.text() }; };
-  return { w, s, port: at.port, body, call };
+  /** What a real agent there would do: enroll with a ticket from that place, then one signed request from the same place. */
+  const acts = async (h: Record<string, string> = {}) => { const t = w.fw.issueAgentTicket('ownerA', 'orgA', s).ticket, k = new HeldKey(); const e = await call({ ...h, authorization: `Bearer ${t}` }, '/v1/agent/credential', JSON.stringify({ publicKey: k.publicKey, possession: k.possession(sha256(t)) })); if (e.status !== 201) return e;
+    return call({ ...h, authorization: `Bearer ${k.proof(JSON.parse(e.text).data.credentialId, 'POST /v1/agent/submit', sha256(body), w.clock.t)}` }); };
+  return { w, s, port: at.port, body, call, acts };
 }
 test('by default every agent call over HTTP from this computer is refused, on every agent route, before anything runs', async () => {
   const a = await api(); const r = await a.call(); assert.equal(r.status, 403); assert.match(r.text, /AGENT_NOT_ISOLATED/); assert.equal(a.w.crm.calls.length, 0);
-  for (const [p, b] of [['/v1/agent/authorize', a.body], ['/v1/agent/lease', JSON.stringify({ sessionId: a.s })], [`/v1/agent/sessions/${a.s}/content`, '{"source":"a","text":"b"}'], ['/v1/agent/execute', '{"executionToken":"x","args":{}}']] as const) { const x = await a.call({}, p, b); assert.equal(x.status, 403, p); assert.match(x.text, /AGENT_NOT_ISOLATED/, p); }
+  for (const [p, b] of [['/v1/agent/authorize', a.body], ['/v1/agent/credential', JSON.stringify({ sessionId: a.s, publicKey: 'A'.repeat(43), possession: 'A'.repeat(86) })], ['/v1/agent/credential/renew', JSON.stringify({ publicKey: 'A'.repeat(43), possession: 'A'.repeat(86) })], [`/v1/agent/sessions/${a.s}/content`, '{"source":"a","text":"b"}'], ['/v1/agent/execute', '{"executionToken":"x","args":{}}']] as const) { const x = await a.call({}, p, b); assert.equal(x.status, 403, p); assert.match(x.text, /AGENT_NOT_ISOLATED/, p); }
   assert.equal(entries(a.w, 'agent.not_isolated').length, 1, 'said once'); assert.equal(entries(a.w, 'agent.not_isolated')[0].data.refused, true); assert.equal(entries(a.w, 'incident.raised').length, 1); assert.equal(a.w.fw.isolationStatus().mode, 'ENFORCED');
 });
 test('a call from another computer needs its address on the owner\'s list; a made-up address in a header does not help', async () => {
-  const a = await api({ remoteAgents: ['203.0.113.7'] }, ['127.0.0.1']); assert.equal((await a.call({ 'x-forwarded-for': '203.0.113.7' })).status, 200); for (const x of ['203.0.113.8', '127.0.0.1', '203.0.113.7, 198.51.100.1', '203.0.113.7, 127.0.0.1, junk']) assert.equal((await a.call({ 'x-forwarded-for': x })).status, 403, x); assert.equal((await a.call()).status, 403);
-  const b = await api({ remoteAgents: ['203.0.113.7'] }); assert.equal((await b.call({ 'x-forwarded-for': '203.0.113.7' })).status, 403, 'no trusted proxy');
+  const a = await api({ remoteAgents: ['203.0.113.7'] }, ['127.0.0.1']); assert.equal((await a.acts({ 'x-forwarded-for': '203.0.113.7' })).status, 200); for (const x of ['203.0.113.8', '127.0.0.1', '203.0.113.7, 198.51.100.1', '203.0.113.7, 127.0.0.1, junk']) assert.equal((await a.acts({ 'x-forwarded-for': x })).status, 403, x); assert.equal((await a.call()).status, 403);
+  const b = await api({ remoteAgents: ['203.0.113.7'] }); assert.equal((await b.acts({ 'x-forwarded-for': '203.0.113.7' })).status, 403, 'no trusted proxy');
 });
 test('the development exception holds for the named agent only, is written down, and ends by itself', async () => {
-  const x = { agents: ['agt_nobody'], until: 0, reason: 'local trial with simulated systems' }; const a = await api({ exception: x }); x.until = a.w.clock.t + H; assert.equal((await a.call()).status, 403, 'another agent'); x.agents.push(a.w.agentId); assert.equal((await a.call()).status, 200);
+  const x = { agents: ['agt_nobody'], until: 0, reason: 'local trial with simulated systems' }; const a = await api({ exception: x }); x.until = a.w.clock.t + H; assert.equal((await a.acts()).status, 403, 'another agent'); x.agents.push(a.w.agentId); assert.equal((await a.acts()).status, 200);
   const e = entries(a.w, 'agent.not_isolated').at(-1); assert.equal(e.data.refused, false); assert.equal(e.data.reason, x.reason); assert.match(JSON.stringify(entries(a.w, 'incident.raised').at(-1)), /WITHOUT isolation/); assert.equal(a.w.fw.isolationStatus().mode, 'WEAKENED_FOR_DEVELOPMENT'); const far = a.w.clock.t; for (const from of ['elsewhere', 'unknown', 'room-ended'] as const) { if (from === 'elsewhere') assert.throws(() => a.w.fw.agentCalledFrom(a.w.apiKey, from, '198.51.100.9'), /AIF accepts agents only/, 'an exception is for this computer'); else a.w.fw.agentCalledFrom(a.w.apiKey, from); }
-  a.w.clock.t = far + H - 1; a.w.fw.agentCalledFrom(a.w.apiKey, 'same-account'); a.w.clock.t = far + H; assert.throws(() => a.w.fw.agentCalledFrom(a.w.apiKey, 'same-account'), /AIF accepts agents only/, 'over'); assert.equal((await a.call()).status, 403, 'over');
+  a.w.clock.t = far + H - 1; a.w.fw.agentCalledFrom(a.w.apiKey, 'same-account'); a.w.clock.t = far + H; assert.throws(() => a.w.fw.agentCalledFrom(a.w.apiKey, 'same-account'), /AIF accepts agents only/, 'over'); { const r = await a.call(); assert.equal(r.status, 403, 'over'); assert.match(r.text, /AGENT_NOT_ISOLATED/); }
 });
 test('another account on this computer is refused too, also when it pretends to be a proxy for a listed address', { skip: LINUX.skip || (ROOT ? false : 'needs root to use a second account') }, async () => {
   const b = await api({ remoteAgents: ['203.0.113.7'] }, ['127.0.0.1']); const k = spawn('setpriv', ['--reuid=65534', '--regid=65534', '--clear-groups', '/usr/bin/perl', '-MIO::Socket::INET', '-e', 'my ($p,$k,$b)=@ARGV; my $s=IO::Socket::INET->new(PeerAddr=>"127.0.0.1",PeerPort=>$p) or die; print $s "POST /v1/agent/submit HTTP/1.1\\r\\nHost: x\\r\\nX-Forwarded-For: 203.0.113.7\\r\\nConnection: close\\r\\nAuthorization: Bearer $k\\r\\nContent-Type: application/json\\r\\nContent-Length: ".length($b)."\\r\\n\\r\\n$b"; print <$s>;', String(b.port), b.w.apiKey, b.body]);
@@ -82,12 +87,12 @@ test('the engine\'s own examination: a sound room passes, and a room with any si
 });
 test('over the engine socket: saying "room" is not enough, a verified room works, and an ended one stops at the next call', { ...LINUX, timeout: 30_000 }, async () => {
   const w = world(); const p = path.join(priv, 'e.sock'); const own = await serveEngine(w.fw, { socketPath: p, secret: [priv] }); ends.push(() => own.close()); const s = w.session().id; const q = { apiKey: w.apiKey, sessionId: s, tool: 'get_customer', args: { id: 1 } };
-  const c = new EngineClient(p); ends.push(() => c.close()); assert.deepEqual(await c.places(), { secret: [priv], keys: [] }); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED'); await assert.rejects(c.agentToolCatalog(w.apiKey, s), /agent room/); await assert.rejects(c.issueAgentLease(w.apiKey, s), /agent room/); await assert.rejects(c.outboundPermit(w.apiKey, s), /agent room/);
+  const c = new EngineClient(p); ends.push(() => c.close()); assert.deepEqual(await c.places(), { secret: [priv], keys: [] }); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED'); await assert.rejects(c.agentToolCatalog(w.apiKey, s), /agent room/); const k0 = new HeldKey(), pop = { publicKey: k0.publicKey, possession: k0.possession('x') }; await assert.rejects(c.enrollAgent(w.apiKey, { ...pop, sessionId: s }), /agent room/); await assert.rejects(c.enrollAgent(w.fw.issueAgentTicket('ownerA', 'orgA', s).ticket, pop), /agent room/); await assert.rejects(c.renewAgent(w.apiKey, pop), /agent room/); await assert.rejects(c.agentOutboundPermit(w.apiKey, s), /agent room/);
   await assert.rejects(c.enterRoom(process.pid, work, w.apiKey), /examined and refused/); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED'); assert.equal(entries(w, 'agent.room_refused').length, 1); assert.equal(w.crm.calls.length, 0);
   const x = await examine({}); await c.enterRoom(x.room!.pid, work, w.apiKey); assert.equal((await c.submit(q)).status, 'EXECUTED'); assert.equal(entries(w, 'agent.room_verified').length, 1);
   const other = new EngineClient(p); ends.push(() => other.close()); assert.equal((await other.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room counts for its own connection only');
-  await assert.rejects(other.outboundRecord(w.apiKey, s, { host: 'made.up.example', refused: 'AIF_SECRET' }), /agent room/); assert.equal(entries(w, 'agent.outbound_refused').length, 0, 'nobody outside the room writes into its record');
-  assert.deepEqual(await c.outboundPermit(w.apiKey, s), { terms: [] }); w.fw.setKillSwitch('adminA', 'orgA', true); await assert.rejects(c.outboundPermit(w.apiKey, s), /kill switch/); w.fw.setKillSwitch('adminA', 'orgA', false);
+  await assert.rejects(other.agentOutboundRecord(w.apiKey, s, { host: 'made.up.example', refused: 'AIF_SECRET' }), /agent room/); assert.equal(entries(w, 'agent.outbound_refused').length, 0, 'nobody outside the room writes into its record');
+  assert.deepEqual(await c.agentOutboundPermit(w.apiKey, s), { terms: [] }); w.fw.setKillSwitch('adminA', 'orgA', true); await assert.rejects(c.agentOutboundPermit(w.apiKey, s), /kill switch/); w.fw.setKillSwitch('adminA', 'orgA', false);
   await own.close(); const again = await serveEngine(w.fw, { socketPath: p, secret: [priv] }); ends.push(() => again.close()); await new Promise((r) => setTimeout(r, 200));      // the engine restarted: the room is examined again, without being asked
   assert.equal((await c.submit(q)).status, 'EXECUTED'); assert.equal(entries(w, 'agent.room_verified').length, 2);
   x.k.kill('SIGKILL'); await new Promise((r) => x.k.on('close', r)); await new Promise((r) => setTimeout(r, 200)); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room has ended'); assert.equal(w.crm.calls.length, 2);

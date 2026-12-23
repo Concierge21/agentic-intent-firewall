@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiWorld, call, codesOf, gatedPay } from './harness.ts';
+import { apiWorld, call, codesOf, gatedPay, jump } from './harness.ts';
 
 const refund = (amount: number, idempotencyKey: string, sessionId: string, extra: Record<string, unknown> = {}) => ({ sessionId, tool: 'issue_refund', args: { customer_id: 7, amount }, idempotencyKey, ...extra });
 const until = async (f: () => boolean, ms = 5000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 5)); } };
@@ -36,7 +36,8 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.ok(rs.filter((r) => !(r.json.data.status === 'EXECUTED' && !replayed(r))).every((r) => replayed(r) || r.status === 409 || r.status === 429 || r.status === 403), JSON.stringify(rs.map((r) => r.status)));
       assert.ok(rs.some((r) => codesOf(r).includes('LOOP_DETECTED')), 'the loop detector fired');
       assert.equal(w.fw.registry.agents.get(w.agentId)!.status, 'suspended', 'critical finding -> automatic suspension');
-      assert.equal((await w.agent().get('/v1/agent/executions?idempotencyKey=loop-key')).json.data.state, 'SUCCEEDED', 'a suspended agent can still learn the outcome');
+      assert.equal((await w.agent().get('/v1/agent/executions?idempotencyKey=loop-key')).status, 403, 'a suspended agent holds no credential, not even for a question'); assert.equal((await w.as('adminA').get('/v1/executions')).json.data.executions?.[0]?.state ?? w.fw.executions.list('orgA')[0].state, 'SUCCEEDED', 'the people see the outcome');
+      assert.equal((await w.as('adminA').post(`/v1/agents/${w.agentId}/reinstate`)).status, 200); assert.equal((await w.agent().get('/v1/agent/executions?idempotencyKey=loop-key')).json.data.state, 'SUCCEEDED', 'and the agent once it is back');
     } finally { await w.close(); }
   });
 
@@ -49,7 +50,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const bad = await w.agent().post('/v1/agent/execute', { executionToken: tok, args: { customer_id: 7, amount: 2500 } }); assert.deepEqual(codesOf(bad), ['ARGS_MISMATCH']);
       const rs = await Promise.all(Array.from({ length: 10 }, () => w.agent().post('/v1/agent/execute', { executionToken: tok, args: { customer_id: 7, amount: 25 } })));
       assert.equal(rs.filter((r) => r.status === 200).length, 1); assert.equal(rs.filter((r) => r.status === 409 && codesOf(r)[0] === 'TOKEN_REPLAYED').length, 9); assert.equal(w.pay.calls.length, 1);
-      const b = await w.agent().post('/v1/agent/authorize', refund(26, 'tok-2', sid)); w.clock.t += 31_000;
+      const b = await w.agent().post('/v1/agent/authorize', refund(26, 'tok-2', sid)); w.clock.t += 31_000; await jump(31_000);
       const exp = await w.agent().post('/v1/agent/execute', { executionToken: b.json.data.executionToken, args: { customer_id: 7, amount: 26 } }); assert.deepEqual(codesOf(exp), ['TOKEN_EXPIRED']); assert.equal(w.pay.calls.length, 1);
       const forged = await w.agent().post('/v1/agent/execute', { executionToken: tok.slice(0, -3) + 'AAA', args: { customer_id: 7, amount: 25 } }); assert.deepEqual(codesOf(forged), ['TOKEN_INVALID']);
     } finally { await w.close(); }
@@ -140,11 +141,11 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.equal((await w.as('analystA').post(`/v1/agents/${w.agentId}/suspend`, { reason: 'investigation' })).status, 200);
       assert.equal((await w.as('adminA').post(`/v1/agents/${w.agentId}/reinstate`)).status, 200);
       const y = await w.agent().post('/v1/agent/execute', { executionToken: b.json.data.executionToken, args: { customer_id: 7, amount: 11 } });
-      assert.deepEqual(codesOf(y), ['TOKEN_REVOKED'], 'the suspension bumped the epoch: the old token stays dead after reinstatement');
+      assert.deepEqual(codesOf(y), ['CREDENTIAL_SESSION_MISMATCH'], 'the suspension bumped the epoch: the old token stays dead after reinstatement');
       assert.equal(w.pay.calls.length, 0);
       const rot = await w.as('adminA').post(`/v1/agents/${w.agentId}/rotate-key`); assert.equal(rot.status, 200);
       assert.equal((await w.agent().get('/v1/agent/approvals/apr_0000000000000000')).status, 401, 'the old key stops working');
-      assert.equal((await w.agent(rot.json.data.apiKey).get('/v1/agent/approvals/apr_0000000000000000')).status, 404, 'the new one works');
+      assert.equal((await w.agent(rot.json.data.apiKey).get('/v1/agent/approvals/apr_0000000000000000')).status, 403, 'the new one names no session'); assert.equal((await w.agent(rot.json.data.apiKey).post('/v1/agent/submit', { sessionId: sid, tool: 'get_customer', args: { id: 1 } })).status, 200, 'the new one works');
     } finally { await w.close(); }
   });
 

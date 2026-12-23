@@ -248,6 +248,34 @@ export const MIGRATIONS: Migration[] = [
     CREATE TRIGGER admin_second_factors_no_delete BEFORE DELETE ON admin_second_factors BEGIN SELECT RAISE(ABORT, 'second factors are switched off, never deleted'); END;` },
   { id: 10, name: 'taint follows the agent: find its tainted sessions quickly', sql: `
     CREATE INDEX idx_sessions_tainted ON sessions(agent_id, expires_at) WHERE tainted = 1;` },
+  { id: 11, name: 'short-lived agent credentials: tickets, credentials, used proofs, latest time seen', sql: `
+    CREATE TABLE agent_tickets (
+      id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), agent_id TEXT NOT NULL REFERENCES agents(id), session_id TEXT NOT NULL REFERENCES sessions(id),
+      secret_hash TEXT NOT NULL CHECK (length(secret_hash) = 64), epoch INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      used_at INTEGER, dropped_at INTEGER, credential_id TEXT
+    ) STRICT;
+    CREATE INDEX idx_agent_tickets_session ON agent_tickets(session_id);
+    CREATE TRIGGER agent_tickets_guard BEFORE UPDATE ON agent_tickets
+      WHEN NEW.id IS NOT OLD.id OR NEW.org_id IS NOT OLD.org_id OR NEW.agent_id IS NOT OLD.agent_id OR NEW.session_id IS NOT OLD.session_id OR NEW.secret_hash IS NOT OLD.secret_hash OR NEW.epoch IS NOT OLD.epoch
+        OR NEW.created_at IS NOT OLD.created_at OR NEW.expires_at IS NOT OLD.expires_at OR (OLD.used_at IS NOT NULL AND NEW.used_at IS NOT OLD.used_at) OR (OLD.dropped_at IS NOT NULL AND NEW.dropped_at IS NOT OLD.dropped_at) OR (OLD.credential_id IS NOT NULL AND NEW.credential_id IS NOT OLD.credential_id)
+      BEGIN SELECT RAISE(ABORT, 'agent tickets: a used or dropped ticket stays so, and what it stands for is immutable'); END;
+    CREATE TABLE agent_credentials (
+      id TEXT PRIMARY KEY, family TEXT NOT NULL, gen INTEGER NOT NULL CHECK (gen >= 1), org_id TEXT NOT NULL REFERENCES orgs(id), agent_id TEXT NOT NULL REFERENCES agents(id), session_id TEXT NOT NULL REFERENCES sessions(id),
+      user_id TEXT NOT NULL, workspace TEXT NOT NULL, public_key TEXT NOT NULL CHECK (length(public_key) = 43), tools TEXT NOT NULL, context TEXT NOT NULL, epoch INTEGER NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      superseded_at INTEGER, next_id TEXT, revoked_at INTEGER, revoked_for TEXT, UNIQUE (family, gen)
+    ) STRICT;
+    CREATE INDEX idx_agent_credentials_session ON agent_credentials(session_id);
+    CREATE INDEX idx_agent_credentials_agent ON agent_credentials(agent_id);
+    CREATE INDEX idx_agent_credentials_org ON agent_credentials(org_id, expires_at);
+    CREATE TRIGGER agent_credentials_guard BEFORE UPDATE ON agent_credentials
+      WHEN NEW.id IS NOT OLD.id OR NEW.family IS NOT OLD.family OR NEW.gen IS NOT OLD.gen OR NEW.org_id IS NOT OLD.org_id OR NEW.agent_id IS NOT OLD.agent_id OR NEW.session_id IS NOT OLD.session_id OR NEW.user_id IS NOT OLD.user_id
+        OR NEW.workspace IS NOT OLD.workspace OR NEW.public_key IS NOT OLD.public_key OR NEW.tools IS NOT OLD.tools OR NEW.context IS NOT OLD.context OR NEW.epoch IS NOT OLD.epoch OR NEW.issued_at IS NOT OLD.issued_at OR NEW.expires_at IS NOT OLD.expires_at
+        OR (OLD.superseded_at IS NOT NULL AND (NEW.superseded_at IS NOT OLD.superseded_at OR NEW.next_id IS NOT OLD.next_id)) OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS NOT OLD.revoked_at OR NEW.revoked_for IS NOT OLD.revoked_for))
+      BEGIN SELECT RAISE(ABORT, 'agent credentials: rights and lifetime are immutable, and a revoked credential stays revoked'); END;
+    CREATE TABLE agent_proofs (credential_id TEXT NOT NULL, nonce TEXT NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY (credential_id, nonce)) STRICT, WITHOUT ROWID;
+    CREATE INDEX idx_agent_proofs_used ON agent_proofs(used_at);
+    CREATE TRIGGER agent_proofs_no_update BEFORE UPDATE ON agent_proofs BEGIN SELECT RAISE(ABORT, 'a used proof stays used'); END;
+    CREATE TABLE agent_clock (org_id TEXT PRIMARY KEY, seen INTEGER NOT NULL) STRICT;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);
