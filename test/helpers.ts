@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Firewall, SimulatedAdapter, defaultRules } from '../src/index.ts';
 import type { ToolSpec } from '../src/index.ts';
 import type { Role } from '../src/types.ts';
@@ -17,6 +19,10 @@ export const TOOLS: ToolSpec[] = [
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
 
+/** For tests of the HTTP API and of processes, whose test program is itself the agent: the development exception, for every agent, without end. */
+export const ANYWHERE = { exception: { agents: { includes: () => true, join: () => 'all test agents' } as unknown as string[], until: 8e15, reason: 'the test program plays the agent' } };
+/** The same as a private file, for tests that start a real AIF program. */
+export function exceptionFile(dir: string, agents: string[]): string { const f = path.join(dir, `exception-${process.hrtime.bigint()}.json`); fs.writeFileSync(f, JSON.stringify({ agents, until: new Date(Date.now() + 3_600_000).toISOString(), reason: 'the test program plays the agent' }), { mode: 0o600 }); return f; }
 export function world(opts: { limits?: { perMinute?: number; dailySpend?: number }; adapters?: boolean; intentJudge?: any; fw?: Record<string, unknown>; contract?: false | Record<string, unknown>; ownerRole?: Role } = {}) {
   const clock = { t: T0 };
   const fw = new Firewall({ signingKey: SECRET, now: () => clock.t, intentJudge: opts.intentJudge, ...opts.fw } as any);

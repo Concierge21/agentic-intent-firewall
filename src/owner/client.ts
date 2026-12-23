@@ -15,7 +15,7 @@ class Lost extends Error { sent: boolean; code: string; constructor(code: string
  */
 export class EngineClient implements AgentEngine {
   private path: string; private timeoutMs: number; private conn?: Promise<net.Socket>;
-  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room = false;
+  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room?: unknown;
   /** timeoutMs must be longer than the engine's own adapter timeout, or slow successes are reported as UNKNOWN. */
   constructor(socketPath: string, o: { timeoutMs?: number } = {}) { this.path = socketPath; this.timeoutMs = o.timeoutMs ?? 60_000; }
 
@@ -30,7 +30,7 @@ export class EngineClient implements AgentEngine {
         const w = this.waiting.get(f?.i); if (!w) return; this.waiting.delete(f.i);
         if (f.e) w.err(new AifError(String(f.e.code), String(f.e.message))); else w.ok(f.r);
       }, () => s.destroy()));
-      s.on('connect', () => { up = true; if (this.room) s.write(JSON.stringify({ i: ++this.n, m: 'room' }) + '\n'); ok(s); });       // said again on every new connection, before any call
+      s.on('connect', () => { up = true; if (this.room) s.write(JSON.stringify({ i: ++this.n, m: 'room', p: this.room }) + '\n'); ok(s); });       // said again on every new connection, before any call
     }));
   }
   private async call(m: string, p: unknown): Promise<any> {
@@ -52,9 +52,12 @@ export class EngineClient implements AgentEngine {
     }
   }
   agentToolCatalog(apiKey: string, sessionId: string): Promise<ToolSpec[]> { return this.call('catalog', { apiKey, sessionId }); }
-  /** For the launcher of an agent room only: this connection speaks for an isolated agent. Returns the places the agent must not see. */
-  enterRoom(): Promise<{ secret: string[] }> { this.room = true; return this.call('room', undefined); }
-  reportRefused(apiKey: string, target: string): Promise<void> { return this.call('refused', { apiKey, target }); }
+  /** For the launcher of an agent room: files and folders of AIF the agent must not see, and which of them hold keys. */
+  places(): Promise<{ secret: string[]; keys: string[] }> { return this.call('places', undefined); }
+  /** For the launcher of an agent room: the engine examines the process and, if it is isolated, accepts this connection for its agent. */
+  async enterRoom(pid: number, workspace: string, apiKey?: string): Promise<void> { const p = { pid, workspace, apiKey }; await this.call('room', p); this.room = p; }
+  outboundPermit(apiKey: string, sessionId: string): Promise<{ terms: string[] }> { return this.call('outbound', { apiKey, sessionId }); }
+  outboundRecord(apiKey: string, sessionId: string, what: unknown): Promise<void> { return this.call('outbound-record', { apiKey, sessionId, what }); }
   issueAgentLease(apiKey: string, sessionId: string): Promise<AgentLease> { return this.call('lease', { apiKey, sessionId }); }
   async close(): Promise<void> { this.closed = true; const c = await this.conn?.catch(() => undefined); c?.destroy(); }
 }

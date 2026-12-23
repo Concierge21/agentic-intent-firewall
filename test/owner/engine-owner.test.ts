@@ -6,15 +6,17 @@ import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; 
 import { spawn } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { SECRET, world } from '../helpers.ts';
+import { ANYWHERE, SECRET, world } from '../helpers.ts';
 import { mpWorld } from '../sqlite/mp.ts';
 import { serveEngine } from '../../src/owner/server.ts';
 import { EngineClient } from '../../src/owner/client.ts';
 import { defaultRules } from '../../src/index.ts';
 
+/** The test program is the agent here. Rooms and the default refusal: test/agent-room. */
+const unisolated = (o: Parameters<typeof world>[0] = {}) => world({ ...o, fw: { agentIsolation: ANYWHERE, ...o.fw } });
 const dir = (mode = 0o700) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-own-')); fs.chmodSync(d, mode); return d; };
 const until = async (f: () => boolean, ms = 10_000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 20)); } };
-async function served(o: Record<string, unknown> = {}, w = world()) {
+async function served(o: Record<string, unknown> = {}, w = unisolated()) {
   const own = await serveEngine(w.fw, { socketPath: path.join(dir(), 'e.sock'), ...o }); const c = new EngineClient(own.socketPath); const s = w.session();
   return { w, own, c, s, r: (tool: string, args: any, x: any = {}) => ({ apiKey: w.apiKey, sessionId: s.id, tool, args, ...x }), stop: async () => { await c.close(); await own.close({ drainMs: 50 }); } };
 }
@@ -43,14 +45,14 @@ test('owner: no other operation, no extra field and no malformed frame gets thro
   } finally { await e.stop(); }
 });
 test('owner: refuses a directory others can enter, and a second owner; a dead owner\'s socket file is replaced', async () => {
-  const w = world(); await assert.rejects(serveEngine(w.fw, { socketPath: path.join(dir(0o755), 'e.sock') }), /ENGINE_SOCKET_INSECURE/);
+  const w = unisolated(); await assert.rejects(serveEngine(w.fw, { socketPath: path.join(dir(0o755), 'e.sock') }), /ENGINE_SOCKET_INSECURE/);
   const p = path.join(dir(), 'e.sock'); fs.writeFileSync(p, 'left behind'); const a = await serveEngine(w.fw, { socketPath: p }); assert.equal(fs.statSync(p).mode & 0o777, 0o600);
   await assert.rejects(serveEngine(w.fw, { socketPath: p }), /ENGINE_ALREADY_OWNED/); const c = new EngineClient(p); assert.equal((await c.submit({ apiKey: 'x', sessionId: 'x', tool: 'x', args: {} })).status, 'DENIED', 'the refused second owner did not disturb the first'); await c.close();
   await a.close(); const b = await serveEngine(w.fw, { socketPath: p }); await b.close();
 });
 test('owner: over the limit nothing is started and the caller is told so; an internal error leaks nothing', async () => {
   let open!: () => void; const gate = new Promise<void>((r) => (open = r)); let started = 0;
-  const own = await serveEngine({ submit: async (q) => { started++; if (q.tool === 'boom') throw new Error('secret path /etc/aif'); await gate; return { status: 'EXECUTED' } as any; }, agentToolCatalog: () => [] }, { socketPath: path.join(dir(), 'e.sock'), maxInflight: 2 });
+  const own = await serveEngine({ submit: async (q) => { started++; if (q.tool === 'boom') throw new Error('secret path /etc/aif'); await gate; return { status: 'EXECUTED' } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock'), maxInflight: 2 });
   const c = new EngineClient(own.socketPath); const q = (tool: string) => c.submit({ apiKey: 'k', sessionId: 's', tool, args: {} });
   const boom = await q('boom'); assert.equal(boom.status, 'FAILED_CLOSED'); assert.ok(!JSON.stringify(boom).includes('/etc/aif'));
   const a = q('t'), b = q('t'); await until(() => started === 3); const x = await q('t'); assert.equal(x.findings[0].code, 'ENGINE_BUSY'); assert.equal(x.executionState, undefined); assert.equal(started, 3);
@@ -58,11 +60,11 @@ test('owner: over the limit nothing is started and the caller is told so; an int
 });
 test('client: an unreachable engine fails closed as "nothing executed"; a timeout after sending is UNKNOWN', async () => {
   const c = new EngineClient(path.join(dir(), 'none.sock')); const r = await c.submit({ apiKey: 'k', sessionId: 's', tool: 't', args: {} }); assert.equal(r.status, 'FAILED_CLOSED'); assert.equal(r.executionState, undefined); assert.match(r.explanation, /nothing was executed/);
-  const own = await serveEngine({ submit: () => new Promise(() => {}), agentToolCatalog: () => [] }, { socketPath: path.join(dir(), 'e.sock') }); const slow = new EngineClient(own.socketPath, { timeoutMs: 80 });
+  const own = await serveEngine({ submit: () => new Promise(() => {}), agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock') }); const slow = new EngineClient(own.socketPath, { timeoutMs: 80 });
   const u = await slow.submit({ apiKey: 'k', sessionId: 's', tool: 't', args: {} }); assert.equal(u.status, 'FAILED_CLOSED'); assert.equal(u.executionState, 'UNKNOWN'); assert.match(u.explanation, /may or may not have happened/); await slow.close(); await own.close({ drainMs: 20 });
 });
 test('owner: many clients, one idempotency key and one daily limit: one payment, and the limit holds', async () => {
-  const w = world({ limits: { dailySpend: 50, perMinute: 1000 }, fw: { loopThreshold: 1000, breakerThreshold: 1000, autoSuspendSeverities: [] } }); const e = await served({}, w); const cs = Array.from({ length: 6 }, () => new EngineClient(e.own.socketPath)); try {
+  const w = unisolated({ limits: { dailySpend: 50, perMinute: 1000 }, fw: { loopThreshold: 1000, breakerThreshold: 1000, autoSuspendSeverities: [] } }); const e = await served({}, w); const cs = Array.from({ length: 6 }, () => new EngineClient(e.own.socketPath)); try {
     await Promise.all(cs.map((c) => c.submit(e.r('issue_refund', { customer_id: 7, amount: 10 }, { idempotencyKey: 'same' })))); assert.equal(w.pay.calls.length, 1);
     await Promise.all(cs.flatMap((c, i) => [0, 1].map((j) => c.submit(e.r('issue_refund', { customer_id: 100 + i * 2 + j, amount: 10 }, { idempotencyKey: `k${i}-${j}` }))))); assert.equal(w.pay.calls.length, 5, '50 in total');
   } finally { await Promise.all(cs.map((c) => c.close())); await e.stop(); }
@@ -83,7 +85,7 @@ test('owner killed (SIGKILL) while a payment is in flight: the client hears UNKN
   } finally { p.kill('SIGKILL'); await c.close(); }
 });
 test('MCP gateway through the owner: works with no signing key and no database in its environment', async () => {
-  const w = world(); w.fw.publishPolicy(w.A.admin, 'orgA', defaultRules(), 'again'); const e = await served({}, w); const env = { PATH: process.env.PATH ?? '', AIF_ENGINE_SOCKET: e.own.socketPath, AIF_AGENT_KEY: w.apiKey, AIF_SESSION_ID: e.s.id };
+  const w = unisolated(); w.fw.publishPolicy(w.A.admin, 'orgA', defaultRules(), 'again'); const e = await served({}, w); const env = { PATH: process.env.PATH ?? '', AIF_ENGINE_SOCKET: e.own.socketPath, AIF_AGENT_KEY: w.apiKey, AIF_SESSION_ID: e.s.id };
   const cl = new Client({ name: 't', version: '1' }); try {
     await cl.connect(new StdioClientTransport({ command: process.execPath, args: ['--no-warnings', path.resolve(import.meta.dirname, '../../src/mcp/server-main.ts')], env }));
     assert.ok((await cl.listTools()).tools.length > 3); const r: any = await cl.callTool({ name: 'issue_refund', arguments: { customer_id: 7, amount: 5 } }); assert.ok(!r.isError, JSON.stringify(r)); assert.equal(w.pay.calls.length, 1);
@@ -94,7 +96,7 @@ test('MCP gateway through the owner: works with no signing key and no database i
 
 test('owner: a client that sends but never reads cannot fill the memory of the process that holds the keys, and is dropped', async () => {
   const big = 'x'.repeat(200_000); let started = 0;
-  const own = await serveEngine({ submit: async () => { started++; return { status: 'EXECUTED', result: big } as any; }, agentToolCatalog: () => [] }, { socketPath: path.join(dir(), 'e.sock'), stallMs: 600 });
+  const own = await serveEngine({ submit: async () => { started++; return { status: 'EXECUTED', result: big } as any; }, agentToolCatalog: () => [], agentCalledFrom: () => {} }, { socketPath: path.join(dir(), 'e.sock'), stallMs: 600 });
   const bad = net.connect(own.socketPath); bad.on('error', () => {}); bad.pause(); const line = JSON.stringify({ i: 1, m: 'submit', p: { apiKey: 'k', sessionId: 's', tool: 't', args: {} } }) + '\n';
   for (let i = 0; i < 40; i++) { bad.write(line.repeat(50)); await new Promise((r) => setTimeout(r, 5)); }
   assert.ok(started > 0 && started <= 200, `${started} of 2000 requests were taken on`);

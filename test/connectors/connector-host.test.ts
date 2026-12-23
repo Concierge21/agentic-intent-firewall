@@ -12,7 +12,7 @@ import { parseConnectors, loadConnectors, buildRequest } from '../../src/connect
 import { ConnectorAdapter, startConnectors } from '../../src/connectors/host.ts';
 import { availableLevel, freeUid, room, roomProblem } from '../../src/connectors/sandbox.ts';
 import { linkLocal } from '../../src/dlp.ts';
-import { world } from '../helpers.ts';
+import { exceptionFile, world } from '../helpers.ts';
 
 const LINUX = process.platform === 'linux'; const MODULES = { skip: LINUX ? false : 'module connectors need Linux' };
 const ends: Array<() => unknown> = []; after(async () => { for (const f of ends.reverse()) await f(); });
@@ -135,8 +135,8 @@ test('a module is refused where no closed room exists; an http connector still w
 
 test('AUD-8: the shipped server carries out allowed actions through its connector file, and does not start with an unsafe one', { timeout: 60_000 }, async () => {
   const p = await provider((h, r) => r.end(JSON.stringify({ id: 7, name: 'Ada', via: h.url }))); const st = path.join(dir, 'state'); const root = path.join(import.meta.dirname, '../..');
-  assert.equal(spawnSync(process.execPath, ['--no-warnings', path.join(root, 'sandbox/provision.ts'), 'init', st]).status, 0); const f = path.join(st, 'connectors.json');
-  const env = { PATH: process.env.PATH!, AIF_DB_PATH: path.join(st, 'aif.db'), AIF_ANCHOR_DIR: path.join(st, 'anchors'), AIF_SIGNING_KEY_FILE: path.join(st, 'signing.key'), AIF_KEYRING_DIR: path.join(st, 'keyring'), AIF_HTTP_PORT: '0', AIF_CONNECTORS_FILE: f };
+  const made = spawnSync(process.execPath, ['--no-warnings', path.join(root, 'sandbox/provision.ts'), 'init', st], { encoding: 'utf8' }); assert.equal(made.status, 0); const f = path.join(st, 'connectors.json');
+  const env = { PATH: process.env.PATH!, AIF_DB_PATH: path.join(st, 'aif.db'), AIF_ANCHOR_DIR: path.join(st, 'anchors'), AIF_SIGNING_KEY_FILE: path.join(st, 'signing.key'), AIF_KEYRING_DIR: path.join(st, 'keyring'), AIF_HTTP_PORT: '0', AIF_CONNECTORS_FILE: f, AIF_DEVELOPMENT_EXCEPTION_FILE: exceptionFile(st, [JSON.parse(made.stdout).agentId]) };
   const boot = () => { const k = spawn(process.execPath, ['--no-warnings', path.join(root, 'src/server-main.ts')], { env, stdio: ['ignore', 'ignore', 'pipe'] }); ends.push(() => k.kill('SIGKILL')); let log = ''; const port = new Promise<number>((ok) => { k.stderr.on('data', (d) => { log += d; const m = /"listening".*?"port":(\d+)/.exec(log); if (m) ok(Number(m[1])); }); k.on('exit', () => ok(0)); }); return { k, port, log: () => log }; };
   const crm = conf(p.port, { name: 'crm', tools: { get_customer: { requests: { send: { method: 'GET', path: '/v1/customers/{id}' } } } } });
   fs.writeFileSync(f, JSON.stringify({ connectors: [{ ...crm, credential: { file: path.join(st, 'nowhere') } }] }), { mode: 0o600 }); const bad = boot(); assert.equal(await bad.port, 0, bad.log()); assert.match(bad.log(), /refusing to start/);

@@ -36,3 +36,12 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1230 | 2026-12-23 | The agent room has no weaker variant: without Linux namespaces it does not start | Same reason as DEC-1228 | Done |
 | DEC-1231 | 2026-12-23 | An agent under AIF's own account raises an alarm; refusing it is a setting, off by default | Refusing at once would stop existing agents, and every agent on a Windows or Mac computer that runs AIF. The owner decides | Done, default is the owner's decision |
 | DEC-1232 | 2026-12-23 | The real-agent test keeps the model outside the room and only its tools inside | The sign-in of the test computer must not be given to a test agent | Done |
+| DEC-1233 | 2026-12-23 | Refusal is the default: agents act only from a room the engine examined itself | The owner's decision. It replaces the default of DEC-1231. An alarm is no protection | Done |
+| DEC-1234 | 2026-12-23 | The engine examines the room through the system; the launcher's word does not count, and every call checks again that the room still runs | A launcher with a mistake would otherwise open the door | Done |
+| DEC-1235 | 2026-12-23 | Another account on the same computer is refused too, and other computers unless the owner lists the address | AIF cannot see their network or files. On another computer the owner vouches for it, and the status says so | Done |
+| DEC-1236 | 2026-12-23 | Windows and Mac: refused, no weaker variant. Direction: a small Linux virtual machine | Their mechanisms could not be verified here. `docs/platform/PLATFORMS.md` | Done |
+| DEC-1237 | 2026-12-23 | AIF opens the encrypted connection to listed hosts, signs in itself, and passes listed JSON requests only | Without seeing the text, a listed host would be an open door. The agent no longer holds the model key | Done |
+| DEC-1238 | 2026-12-23 | A value only AIF may know in an outgoing request suspends the agent; a confidential file is refused; other sensitive data is replaced | The first means a breach. Replacing the rest keeps ordinary work possible | Done |
+| DEC-1239 | 2026-12-23 | One exception, for development: named agents, 24 hours, never with real providers, production or a network address | The owner asked that it cannot stay on unnoticed | Done |
+| DEC-1240 | 2026-12-23 | The old settings are ignored, and the old host list is refused with an explanation | Reading the old list generously would have weakened the new rule silently | Done |
+| DEC-1241 | 2026-12-23 | No criterion changes its status | The feature passed its author's tests only | Done |

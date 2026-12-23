@@ -9,7 +9,7 @@ As of 2026-12-23, after the completion work on `work/2026-12-completion`. This c
 | Work since then | Branch `work/2026-12-completion`: the three High branches are merged (the originals are kept), 11 findings closed and 3 in part. No new release candidate |
 | Criteria (development) | PASS 2 (3, 5), PARTIAL 11, FAIL 2 (13, 14). The audit of 2026-12-23 lowered 1 and 2 |
 | Functional audit | 2026-12-23, by the author: 60 attempts, 46 held, 14 did not. `audit/2026-12-23/REPORT.md`. With the connector host: 47 and 13, `audit/2026-12-23-connector-host/README.md` |
-| Agent isolation | Agent room (Linux), alarm for agents under AIF's account, strict setting (off by default) |
+| Agent isolation | **Required, by default** (owner's decision 2026-12-23). Agents act only from an agent room AIF examined, on Linux; elsewhere they are refused. Data to listed hosts is inspected. `docs/platform/PLATFORMS.md`, `audit/2026-12-23-default-deny/README.md` |
 | Connectors | By configuration, each isolated (Linux). Only tried with simulated providers |
 | Independently accepted | 0 of 15 |
 | Production | NO-GO. Nothing is deployed, no money spent, no production data used |

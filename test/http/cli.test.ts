@@ -8,7 +8,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SECRET } from '../helpers.ts';
+import { SECRET, TOOLS } from '../helpers.ts';
+import { Firewall } from '../../src/index.ts';
+import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { call, tmpDir } from './harness.ts';
 import { startServer, stopAll } from './mp.ts';
 
@@ -50,4 +52,14 @@ test('the production server refuses to start without its required configuration 
     const r = spawnSync(process.execPath, ['--no-warnings', MAIN], { env, encoding: 'utf8', timeout: 20_000 });
     assert.notEqual(r.status, 0); assert.match(r.stderr, re);
   }
+});
+
+test('CLI agent-report: says which agents the isolation rule stops and what each needs, and changes nothing', () => {
+  const s = setup(); const fw = new Firewall({ signingKey: SECRET, backend: openSqliteBackend({ path: s.db, key: SECRET, anchorDir: s.anchorDir }) });
+  fw.registry.createOrg('o', 'O', { trustedDomains: [] }); fw.registry.addUser('o', 'adm', 'ORG_ADMIN'); for (const t of TOOLS) fw.registerTool('adm', 'o', t);
+  const [out, room, fresh] = ['outside', 'in-a-room', 'new'].map((name) => fw.registerAgent('adm', 'o', { name, grants: { get_customer: {} } }));
+  assert.throws(() => fw.agentCalledFrom(out.apiKey, 'same-account')); assert.throws(() => fw.agentCalledFrom(room.apiKey, 'same-account')); fw.agentRoomVerified(room.apiKey, true, ''); const before = fw.audit.query('o').length; fw.close();
+  const r = run(s.env, ['agent-report']); assert.equal(r.status, 0, r.err); assert.equal(r.json.agentsToMove, 1); const of = (id: string) => r.json.agents.find((a: any) => a.agentId === id);
+  assert.equal(of(out.agentId).lastOutside.place, 'same-account'); assert.match(of(out.agentId).todo, /^move it/); assert.match(of(room.agentId).todo, /^nothing/); assert.match(of(fresh.agentId).todo, /not used yet/); assert.ok(!r.out.includes(out.apiKey));
+  const again = new Firewall({ signingKey: SECRET, backend: openSqliteBackend({ path: s.db, key: SECRET, anchorDir: s.anchorDir }) }); assert.equal(again.audit.query('o').length, before); again.close();
 });

@@ -11,6 +11,8 @@
  *   AIF_HSTS=1             send Strict-Transport-Security (only if every client reaches the API over HTTPS)
  *   AIF_REQUIRE_SECOND_FACTOR=0  each account decides about its second factor (default: approving and widening authority need an account with one)
  *   AIF_REQUIRE_AGENT_LEASE=1  the long-lived agent key only buys leases; every other agent call needs a lease (default: both accepted)
+ *   AIF_REMOTE_AGENTS      comma-separated addresses of other computers whose agents you vouch for (default: none; agents work in agent rooms)
+ *   AIF_DEVELOPMENT_EXCEPTION_FILE  lets named agents work without isolation for up to 24 hours, only while nothing real is connected
  *   AIF_DB_SYNC            FULL (default) | NORMAL
  *   AIF_ENGINE_SOCKET      optional: also serve agent requests to other local processes on this Unix socket (src/owner);
  *                          its directory must be owned by this user, mode 0700
@@ -25,6 +27,9 @@ import { Keyring, keyringFromEnv } from './keyring.ts';
 import { AdminAuth, PasswordHasher, createApi } from './http/index.ts';
 import { serveEngine } from './owner/server.ts';
 import { startConnectors } from './connectors/host.ts';
+import { loadConnectors } from './connectors/config.ts';
+import { describeIsolation, isolationFromEnv } from './isolation.ts';
+import type { IsolationPolicy } from './isolation.ts';
 
 const env = process.env;
 const need = (k: string) => { const v = env[k]; if (!v) { console.error(`error: set ${k}`); process.exit(1); } return v; };
@@ -43,8 +48,17 @@ try {
   // fail closed: no server. A restored / copied / unanchored database needs `node src/cli.ts restore|lockdown` first.
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
-const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1', requireAgentIsolation: env.AIF_REQUIRE_AGENT_ISOLATION === '1' });
-if (process.platform !== 'linux') process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), warn: 'AGENT_PLACE_UNKNOWN: on this system AIF cannot see under which account a local agent runs. Run agents on another computer or in a virtual machine' }) + '\n');
+let isolation: IsolationPolicy;
+try {
+  const origins = env.AIF_CONNECTORS_FILE && env.AIF_DEVELOPMENT_EXCEPTION_FILE ? loadConnectors(path.resolve(env.AIF_CONNECTORS_FILE)).flatMap((c) => (c.origin ? [c.origin] : [])) : [];
+  isolation = isolationFromEnv(env, { httpHost: env.AIF_HTTP_HOST ?? '127.0.0.1', origins });
+} catch (e) { console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2); }
+const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1', agentIsolation: isolation });
+{ // Said at every start: how agents are kept apart, and every way in which it is weaker than the default
+  const d = describeIsolation(isolation, Date.now()); const say = (o: object) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...o }) + '\n'); say({ agentIsolation: d });
+  if (d.exception) say({ warn: `ISOLATION_WEAKENED: development exception until ${d.exception.until}: agents ${d.exception.agents.join(', ')} act without isolation. AIF does not protect against them` });
+  if (!d.roomsPossible) say({ warn: 'NO_AGENT_ROOM: this system has no agent room that AIF can verify. Agents on this computer are refused; you can use AIF to watch and administer' });
+}
 // Connector host: the integrations named in the owner's connector file, each in a closed room without its credential. All start, or AIF does not.
 const note = (e: Record<string, unknown>) => { process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n'); };
 const secret = [path.dirname(path.resolve(dbPath)), anchorDir, env.AIF_SIGNING_KEY_FILE, env.AIF_KEYRING_DIR, env.AIF_CONNECTORS_FILE].filter((x): x is string => !!x).map((x) => path.resolve(x));
@@ -60,7 +74,7 @@ const auth = new AdminAuth(fw, key, { hasher, requireSecondFactor: secondFactor 
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
 const api = createApi({ fw, auth, trustProxy: list(env.AIF_TRUST_PROXY), corsOrigins: list(env.AIF_CORS_ORIGINS), hsts: env.AIF_HSTS === '1',
   log: (e) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n') });
-const owner = env.AIF_ENGINE_SOCKET ? await serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET, secret: [...secret, ...(connectors?.credentials ?? [])] }) : undefined;
+const owner = env.AIF_ENGINE_SOCKET ? await serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET, secret: [...secret, ...(connectors?.credentials ?? [])], keys: [env.AIF_SIGNING_KEY_FILE, env.AIF_KEYRING_DIR, ...(connectors?.credentials ?? [])].filter((x): x is string => !!x).map((x) => path.resolve(x)) }) : undefined;
 const host = env.AIF_HTTP_HOST ?? '127.0.0.1'; const port = Number(env.AIF_HTTP_PORT ?? 8787);
 const addr = await api.listen(port, host);
 process.stderr.write(JSON.stringify({ event: 'listening', host: addr.address, port: addr.port, tls: false, note: 'terminate TLS at a reverse proxy' }) + '\n');

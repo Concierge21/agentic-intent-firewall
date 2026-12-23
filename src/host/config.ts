@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { parseRemoteAgents } from '../isolation.ts';
 
 export type ProviderId = 'tailscale-serve' | 'cloudflare-quick' | 'cloudflare-named' | 'tailscale-funnel';
 export const PROVIDER_IDS: readonly ProviderId[] = ['tailscale-serve', 'cloudflare-quick', 'cloudflare-named', 'tailscale-funnel'];
@@ -19,8 +20,8 @@ export interface HostConfig {
   openBrowser: boolean;
   /** true (default): without a second factor an account can sign in and look, but not approve or change anything that widens authority */
   requireSecondFactor: boolean;
-  /** refuse agents that run under AIF's own account; false (default): raise an incident only */
-  requireAgentIsolation: boolean;
+  /** addresses of other computers whose agents you vouch for; agents on this computer always need an agent room */
+  remoteAgents: string[];
   connectivity: { enabled: boolean; probes: string[] };
   remote: { hostname: string; maxHours: number; resumeAfterRestart: boolean; allowedLogins: string[] };
   alerts: { webhookUrl: string };
@@ -29,7 +30,7 @@ export interface HostConfig {
   cost: { watts: number; hoursPerDay: number; pricePerKwh: number; currency: string; commercialUse: boolean };
 }
 export const DEFAULTS: HostConfig = {
-  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true, requireAgentIsolation: false,
+  port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true, remoteAgents: [],
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
   alerts: { webhookUrl: '' },
@@ -54,10 +55,11 @@ export function parseConfig(raw: unknown): HostConfig {
       return [k, v[k]];
     }));
   };
-  const c = merge(DEFAULTS, raw, '') as HostConfig;
+  const { requireAgentIsolation: _old, ...rest } = raw as Record<string, unknown>;              // a setting of 2026-12-23: isolation is always required now, whatever it says
+  const c = merge(DEFAULTS, rest, '') as HostConfig;
   num(c.port, 'port', 1024, 65535, true); if (c.remotePort !== 0) num(c.remotePort, 'remotePort', 1024, 65535, true);
   if (c.remotePort === c.port) bad('remotePort must differ from port');
-  bool(c.openBrowser, 'openBrowser'); bool(c.requireSecondFactor, 'requireSecondFactor'); bool(c.requireAgentIsolation, 'requireAgentIsolation'); bool(c.connectivity.enabled, 'connectivity.enabled'); bool(c.remote.resumeAfterRestart, 'remote.resumeAfterRestart'); bool(c.cost.commercialUse, 'cost.commercialUse');
+  bool(c.openBrowser, 'openBrowser'); bool(c.requireSecondFactor, 'requireSecondFactor'); c.remoteAgents = parseRemoteAgents(c.remoteAgents); bool(c.connectivity.enabled, 'connectivity.enabled'); bool(c.remote.resumeAfterRestart, 'remote.resumeAfterRestart'); bool(c.cost.commercialUse, 'cost.commercialUse');
   if (!Array.isArray(c.connectivity.probes) || c.connectivity.probes.length > 5 || !c.connectivity.probes.every((p) => typeof p === 'string' && /^[a-z0-9.-]{1,253}:\d{1,5}$/i.test(p))) bad('connectivity.probes must be up to 5 host:port entries');
   if (typeof c.remote.hostname !== 'string' || (c.remote.hostname !== '' && !HOSTNAME.test(c.remote.hostname))) bad('remote.hostname must be a plain host name such as aif.example.com');
   num(c.remote.maxHours, 'remote.maxHours', 0.25, 168);

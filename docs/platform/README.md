@@ -9,7 +9,8 @@ Status on 2026-12-22: development. Nothing here has been reviewed by anyone outs
 | How a change gets in; who approves what | [CHANGE_GOVERNANCE.md](CHANGE_GOVERNANCE.md) |
 | Running, health, data quality, backup, recovery, incident playbooks | [OPERATIONS.md](OPERATIONS.md) |
 | Connectors: letting AIF act on outside services, isolated | [CONNECTORS.md](CONNECTORS.md) |
-| Agent isolation: the agent room and the strict setting | [AGENT_ROOM.md](AGENT_ROOM.md) |
+| Agent isolation: where agents may run, moving existing agents | [AGENT_ROOM.md](AGENT_ROOM.md) |
+| Which systems enforce isolation, and which only administer | [PLATFORMS.md](PLATFORMS.md) |
 | Threat model for the platform layer | [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Competitors, customers, pricing hypotheses, pilot | [COMMERCIAL.md](COMMERCIAL.md) |
 | What we may and may not claim, with evidence; framework mappings | [CLAIMS_AND_MAPPINGS.md](CLAIMS_AND_MAPPINGS.md) |

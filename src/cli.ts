@@ -53,6 +53,16 @@ async function main() {
     case 'verify': {        // --allow-stale: check the integrity of an OLDER file (e.g. a backup) without failing on freshness
       const v = verifyDatabase(dbPath(), loadSigningKey(), { anchorDir: anchorDir(), allowStale: has('allow-stale'), keyring: kr() }); out(v); process.exitCode = v.ok ? 0 : 2; break;
     }
+    case 'agent-report': {     // changes nothing: which agents are stopped by the isolation rule, and what each one needs
+      const b = open(); const fw = new Firewall({ signingKey: loadSigningKey(), keyring: kr(), backend: b }); const agents: unknown[] = [];
+      const ids = (t: 'orgs' | 'agents') => (b.db.all(`SELECT id FROM ${t} ORDER BY id`) as Array<{ id: string }>).map((r) => r.id);
+      for (const org of ids('orgs')) {
+        const seen = (fw.audit.query(org) as any[]).filter((e) => e.data?.agentId); const last = (id: string, re: RegExp) => seen.filter((e) => e.data.agentId === id && re.test(e.type)).at(-1);
+        for (const a of ids('agents').map((i) => fw.registry.agents.get(i)!)) if (a.orgId === org && a.status !== 'revoked') { const room = last(a.id, /^agent\.room_verified$/), off = last(a.id, /^agent\.not_isolated$/), any = last(a.id, /^(decision|execution|exec\.rejected|request\.replayed|agent\.(not_isolated|room_verified|room_refused|outbound)|session\.opened)$/); const t = (e: any) => (e ? new Date(e.ts).toISOString() : null);
+          agents.push({ org, agentId: a.id, name: a.name, status: a.status, lastActivity: t(any), lastVerifiedRoom: t(room), lastOutside: off ? { at: t(off), place: off.data.place } : null, todo: room && (!off || seen.indexOf(off) < seen.indexOf(room)) ? 'nothing: it works in an agent room' : any ? 'move it into an agent room: docs/platform/AGENT_ROOM.md, part "Moving existing agents"' : 'not used yet: start it in an agent room' }); }
+      }
+      out({ agentsToMove: agents.filter((a: any) => a.todo.startsWith('move')).length, agents }); fw.close(); break;
+    }
     case 'anchor-status': {
       const d = new Db({ path: dbPath(), readOnly: true }); const g = new RollbackGuard(d, { anchorDir: anchorDir() });
       out({ dir: anchorDir(), dirProblem: checkAnchorDir(anchorDir(), false), report: g.report(), events: g.events() }); g.closeAnchor(); d.close(); break;
@@ -121,7 +131,7 @@ async function main() {
       else throw new Error('usage: cli.ts keys <init [--include-legacy-key]|status|add --purpose approval|rotate --purpose P|revoke --kid K --reason R|compromise --purpose P --reason R [--since ISO]|repair --purpose P --keep KID> [--dir D]');
       break;
     }
-    default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U|reset-second-factor --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;
+    default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|agent-report|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U|reset-second-factor --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;
   }
 }
 main().catch((e) => { console.error('error:', e.message); process.exit(1); });

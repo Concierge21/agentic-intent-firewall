@@ -1,4 +1,5 @@
 {
+ "note": "For commit 167e1de. The code it breaks was replaced on 2026-12-23; the current set is default-deny.json.",
  "tests": [
   "test/agent-room/agent-room.test.ts"
  ],

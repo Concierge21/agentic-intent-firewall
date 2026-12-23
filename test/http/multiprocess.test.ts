@@ -53,7 +53,8 @@ test('4 server processes: one execution token sent to all of them at once -> exa
     assert.equal(xs.filter((r) => r.status === 200).length, 1); assert.equal(xs.filter((r) => r.status === 409).length, 7);
     assert.equal(ledgerLines(c.ledgerFile).length, 1);
     const ys = await Promise.all(Array.from({ length: 4 }, (_, i) => c.R(i, 'POST', '/v1/agent/submit', { token: c.w.apiKey, body: refund(sid, 31, 'mp-idem') })));
-    assert.equal(ys.filter((r) => r.json.data.status === 'EXECUTED').length, 1, JSON.stringify(ys.map(codesOf))); assert.equal(ledgerLines(c.ledgerFile).length, 2);
+    // a request that arrives after the first has finished gets the STORED answer, marked REQUEST_REPLAYED (seen under load); the provider's ledger must still show one payment
+    const done = ys.filter((r) => r.json.data.status === 'EXECUTED'), replayed = done.filter((r) => String(r.json.data.reasons?.[0]).startsWith('REQUEST_REPLAYED')); assert.equal(done.length - replayed.length, 1, JSON.stringify(ys.map(codesOf))); assert.equal(ledgerLines(c.ledgerFile).length, 2);
     for (let i = 0; i < 4; i++) assert.equal((await c.R(i, 'GET', '/v1/agent/executions?idempotencyKey=mp-idem', { token: c.w.apiKey })).json.data.state, 'SUCCEEDED', `server ${i} reports the same truth`);
   } finally { await c.done(); }
 });

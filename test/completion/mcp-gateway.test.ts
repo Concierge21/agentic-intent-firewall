@@ -12,7 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Firewall, defaultRules } from '../../src/index.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
-import { SECRET, TOOLS } from '../helpers.ts';
+import { SECRET, TOOLS, exceptionFile } from '../helpers.ts';
 import { tmpDb } from '../sqlite/mp.ts';
 import { anchorDirTmp } from '../sqlite/rb.ts';
 
@@ -30,7 +30,7 @@ async function setup(contract: Record<string, unknown>, scopeTools?: string[], e
   const { agentId, apiKey } = fw.registerAgent('adminA', 'orgA', { name: 'mcp-agent', grants: Object.fromEntries(TOOLS.map((t) => [t.name, t.name === 'issue_refund' ? { maxAmount: 1000 } : {}])) });
   const s = fw.openSession({ orgId: 'orgA', agentId, userId: 'ownerA', instruction: 'MCP session', scopeTools, intentContract: contract });
   const transport = new StdioClientTransport({ command: process.execPath, args: [MAIN], stderr: 'pipe',
-    env: { PATH: process.env.PATH ?? '', AIF_DB: dbPath, AIF_ANCHOR_DIR: anchorDir, AIF_SIGNING_KEY_FILE: keyFile, AIF_AGENT_KEY: apiKey, AIF_SESSION_ID: s.id, AIF_SANDBOX_LEDGER: ledger, ...env } });
+    env: { PATH: process.env.PATH ?? '', AIF_DB: dbPath, AIF_ANCHOR_DIR: anchorDir, AIF_SIGNING_KEY_FILE: keyFile, AIF_AGENT_KEY: apiKey, AIF_SESSION_ID: s.id, AIF_SANDBOX_LEDGER: ledger, AIF_DEVELOPMENT_EXCEPTION_FILE: exceptionFile(dir, [agentId]), ...env } });
   const client = new Client({ name: 'aif-test-host', version: '1.0.0' });
   await client.connect(transport);
   const effects = () => (fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);

@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { acquireLock } from '../host/lock.ts';
+import { RoomNotVerified, roomAlive, verifyRoom } from '../agent-room/verify.ts';
+import type { VerifiedRoom } from '../agent-room/verify.ts';
 import { modeTooOpen } from '../platform.ts';
 import { AifError } from '../types.ts';
 import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
 import type { AgentEngine } from './protocol.ts';
 
-export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number; /** files and folders of AIF; an agent room checks that the agent sees none of them */ secret?: string[] }
+export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number; /** files and folders of AIF; an agent room checks that the agent sees none of them */ secret?: string[]; /** those of them that hold keys and passwords: their values must not leave a room */ keys?: string[] }
 export interface EngineOwner { socketPath: string; stats(): { connections: number; inflight: number; refused: number }; close(o?: { drainMs?: number }): Promise<void> }
 
 const STR = ['apiKey', 'sessionId', 'tool'] as const, OPT = ['idempotencyKey', 'approvalId', 'requestId'] as const;
@@ -35,8 +37,9 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
   const server = net.createServer((c) => {
     if (closing) { c.destroy(); return; }
     conns.add(c); let mine = 0;
-    // Whoever reaches this socket runs under AIF's account. Only the launcher of an agent room says that its agent does not.
-    let place: 'room' | 'same-account' = 'same-account';
+    // Whoever reaches this socket runs under AIF's account. Only a room that this engine has examined itself counts as another place.
+    let room: VerifiedRoom | undefined, was = false;
+    const place = () => { if (room && !roomAlive(room)) room = undefined; return room ? 'room' as const : was ? 'room-ended' as const : 'same-account' as const; };
     // A client that sends but never reads must not make the owner hold its replies without limit: stop reading until it catches up.
     let stalled: NodeJS.Timeout | undefined;
     const send = (m: unknown) => {
@@ -52,9 +55,16 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
       inflight++; mine++;
       void (async () => {
         try {
-          if (f.m === 'submit' || f.m === 'catalog' || f.m === 'lease') engine.agentCalledFrom?.(f.p?.apiKey, place);
-          if (f.m === 'room') { place = 'room'; send({ i, r: { secret: o.secret ?? [] } }); }
-          else if (f.m === 'refused' && place === 'room') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.target !== 'string') throw new AifError('INVALID', 'refused needs apiKey and target'); engine.agentAddressRefused?.(f.p.apiKey, f.p.target); send({ i, r: null }); }
+          const id = f.p?.apiKey, of = f.p?.sessionId; const need = () => { if (typeof id !== 'string' || typeof of !== 'string') throw new AifError('INVALID', `${f.m} needs apiKey and sessionId`); };
+          if (f.m === 'submit' || f.m === 'catalog' || f.m === 'lease' || f.m === 'outbound' || f.m === 'outbound-record') { if (!engine.agentCalledFrom) throw new AifError('AGENT_NOT_ISOLATED', 'this engine cannot check where an agent runs'); engine.agentCalledFrom(id, place()); }
+          if (f.m === 'places') send({ i, r: { secret: o.secret ?? [], keys: o.keys ?? [] } });
+          else if (f.m === 'room') {
+            if (!Number.isSafeInteger(f.p?.pid) || typeof f.p?.workspace !== 'string') throw new AifError('INVALID', 'room needs pid and workspace');
+            room = undefined; was = true; try { room = verifyRoom(f.p.pid, f.p.workspace, [...(o.secret ?? []), dir]); } catch (e) { if (!(e instanceof RoomNotVerified)) throw e; engine.agentRoomVerified?.(id, false, e.message); throw new AifError('ROOM_NOT_VERIFIED', `the agent room was examined and refused: ${e.message}`); }
+            engine.agentRoomVerified?.(id, true, ''); send({ i, r: null });
+          }
+          else if (f.m === 'outbound' && engine.agentOutboundPermit) { need(); send({ i, r: engine.agentOutboundPermit(id, of) }); }
+          else if (f.m === 'outbound-record' && engine.agentOutboundRecord) { need(); engine.agentOutboundRecord(id, of, f.p.what); send({ i, r: null }); }
           else if (f.m === 'submit') send({ i, r: await engine.submit(request(f.p)) });
           else if (f.m === 'catalog') { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'catalog needs apiKey and sessionId'); send({ i, r: await engine.agentToolCatalog(f.p.apiKey, f.p.sessionId) }); }
           else if (f.m === 'lease' && engine.issueAgentLease) { if (typeof f.p?.apiKey !== 'string' || typeof f.p?.sessionId !== 'string') throw new AifError('INVALID', 'lease needs apiKey and sessionId'); send({ i, r: await engine.issueAgentLease(f.p.apiKey, f.p.sessionId) }); }

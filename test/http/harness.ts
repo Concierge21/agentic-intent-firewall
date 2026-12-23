@@ -11,7 +11,7 @@ import { SimulatedAdapter } from '../../src/index.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';
 import type { ApiOptions, HasherOptions } from '../../src/http/index.ts';
-import { SECRET, world } from '../helpers.ts';
+import { ANYWHERE, SECRET, world } from '../helpers.ts';
 
 export const WEAK = { params: { m: 256, t: 1, p: 1 }, allowWeakForTests: true };
 export const PW: Record<string, string> = {};
@@ -33,7 +33,7 @@ export async function apiWorld(o: ApiWorldOpts = {}) {
   const kind = o.backend ?? 'memory';
   const dir = tmpDir(); const dbPath = o.dbPath ?? path.join(dir, 'aif.db'); const anchorDir = o.anchorDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'aif-anchor-'));
   const backend = kind === 'sqlite' ? openSqliteBackend({ path: dbPath, key: SECRET, anchorDir }) : undefined;
-  const w = world({ limits: o.limits as any, fw: { ...(backend ? { backend } : {}), ...o.fw } });
+  const w = world({ limits: o.limits as any, fw: { agentIsolation: ANYWHERE /* the default has its own tests: test/agent-room */, ...(backend ? { backend } : {}), ...o.fw } });
   w.fw.registry.addUser('orgA', 'superA', 'SUPER_ADMIN'); w.fw.registry.addUser('orgA', 'engineerA', 'SECURITY_ENGINEER');
   const hasher = new PasswordHasher(o.hasher ?? WEAK);
   // generous default limits so tests do not throttle each other; the throttling tests configure their own

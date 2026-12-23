@@ -1,0 +1,309 @@
+{
+ "tests": [
+  "test/agent-room/isolation.test.ts",
+  "test/agent-room/outbound.test.ts",
+  "test/agent-room/agent-room.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "DD1-own-account-ok",
+   "file": "src/posture.ts",
+   "old": "uid === 0 || uid === process.getuid!() ? 'same-account'",
+   "new": "false ? 'same-account'"
+  },
+  {
+   "id": "DD2-alarm-instead-of-refusal",
+   "file": "src/gateway.ts",
+   "old": "if (!x) throw new AifError('AGENT_NOT_ISOLATED'",
+   "new": "if (false) throw new AifError('AGENT_NOT_ISOLATED'"
+  },
+  {
+   "id": "DD3-other-accounts-ok",
+   "file": "src/gateway.ts",
+   "old": "if (place === 'room') return;",
+   "new": "if (place === 'room' || place === 'other-account') return;"
+  },
+  {
+   "id": "DD4-any-computer",
+   "file": "src/gateway.ts",
+   "old": "p.remoteAgents?.includes(address)",
+   "new": "p.remoteAgents"
+  },
+  {
+   "id": "DD5-exception-for-all",
+   "file": "src/gateway.ts",
+   "old": " && p.exception.agents.includes(a.id)",
+   "new": ""
+  },
+  {
+   "id": "DD6-exception-without-end",
+   "file": "src/gateway.ts",
+   "old": "p.exception.until > this.now() && place",
+   "new": "place"
+  },
+  {
+   "id": "DD7-exception-from-afar",
+   "file": "src/gateway.ts",
+   "old": " && place !== 'elsewhere' && p.exception",
+   "new": " && p.exception"
+  },
+  {
+   "id": "DD8-exception-unseen",
+   "file": "src/gateway.ts",
+   "old": "this.audit.append(a.orgId, 'agent.not_isolated'",
+   "new": "if (!x) this.audit.append(a.orgId, 'agent.not_isolated'"
+  },
+  {
+   "id": "DD9-exception-in-production",
+   "file": "src/isolation.ts",
+   "old": "if (s.production) bad(",
+   "new": "if (false) bad("
+  },
+  {
+   "id": "DD10-exception-with-real-provider",
+   "file": "src/isolation.ts",
+   "old": "if (!loopback(h)) bad(`development",
+   "new": "if (false) bad(`development"
+  },
+  {
+   "id": "DD11-exception-on-network",
+   "file": "src/isolation.ts",
+   "old": "if (s.httpHost && !loopback(s.httpHost)) bad",
+   "new": "if (false) bad"
+  },
+  {
+   "id": "DD12-exception-for-a-month",
+   "file": "src/isolation.ts",
+   "old": "if (until > now + MAX_EXCEPTION_MS)",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD13-this-computer-as-remote",
+   "file": "src/isolation.ts",
+   "old": "if (loopback(a) || own.has(a)",
+   "new": "if (false"
+  },
+  {
+   "id": "DD14-any-proxy-believed",
+   "file": "src/posture.ts",
+   "old": " && (p === 'elsewhere' || p === 'same-account') ? 'elsewhere'",
+   "new": " ? 'elsewhere'"
+  },
+  {
+   "id": "DD15-room-not-examined",
+   "file": "src/owner/server.ts",
+   "old": "try { room = verifyRoom(f.p.pid, f.p.workspace, [...(o.secret ?? []), dir]); }",
+   "new": "try { room = { pid: f.p.pid, started: fs.readFileSync(`/proc/${f.p.pid}/stat`, 'utf8').split(') ')[1].split(' ')[19], ns: ['mnt', 'pid', 'net', 'ipc', 'uts'].map((n) => fs.readlinkSync(`/proc/${f.p.pid}/ns/${n}`)).join() }; }"
+  },
+  {
+   "id": "DD16-ended-room-counts",
+   "file": "src/owner/server.ts",
+   "old": "if (room && !roomAlive(room)) room = undefined;",
+   "new": ""
+  },
+  {
+   "id": "DD17-socket-not-asked",
+   "file": "src/owner/server.ts",
+   "old": "engine.agentCalledFrom(id, place()); }",
+   "new": "}"
+  },
+  {
+   "id": "DD18-network-not-looked-at",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (cards.some((c) => c !== 'lo'))",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD19-filter-not-looked-at",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (st.Seccomp !== '2')",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD20-shared-namespace-ok",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (mine[i] === its[i])",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD21-writable-places-ok",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (rw && at !== workspace",
+   "new": "if (false && at !== workspace"
+  },
+  {
+   "id": "DD22-visible-secrets-ok",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (fs.existsSync(`/proc/${pid}/root${s}`))",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD23-powers-ok",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (!/^0+$/.test(st[k]))",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD24-administrator-ok",
+   "file": "src/agent-room/verify.ts",
+   "old": "if (uids.some((u) => u === 0) && me === 0)",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD25-any-request-to-host",
+   "file": "src/agent-room/filter.ts",
+   "old": " || !ruleAllows(h.requests, l.method, p)) deny",
+   "new": ") deny"
+  },
+  {
+   "id": "DD26-body-not-inspected",
+   "file": "src/agent-room/filter.ts",
+   "old": "const c = inspector.json(v, terms); l.redacted",
+   "new": "const c: any = { value: v, found: { redacted: {} } }; l.redacted"
+  },
+  {
+   "id": "DD27-hosted-tools-ok",
+   "file": "src/agent-room/filter.ts",
+   "old": "if (further) deny(",
+   "new": "if (false) deny("
+  },
+  {
+   "id": "DD28-any-content",
+   "file": "src/agent-room/filter.ts",
+   "old": "deny('UNREADABLE', 'only JSON can be inspected')",
+   "new": "0"
+  },
+  {
+   "id": "DD29-headers-not-inspected",
+   "file": "src/agent-room/filter.ts",
+   "old": "if (v.length > 500 || !/^[\\x20-\\x7e]*$/.test(v) || Object.keys(inspector.text(v, terms).found.redacted).length) deny",
+   "new": "if (false) deny"
+  },
+  {
+   "id": "DD30-all-headers-pass",
+   "file": "src/agent-room/filter.ts",
+   "old": "if ((PASS.has(k) || h.headers.includes(k)) && typeof",
+   "new": "if (typeof"
+  },
+  {
+   "id": "DD31-permit-not-asked",
+   "file": "src/agent-room/filter.ts",
+   "old": "const { terms } = await o.permit();",
+   "new": "const { terms } = await o.permit().catch(() => ({ terms: [] as string[] }));"
+  },
+  {
+   "id": "DD32-other-host-name",
+   "file": "src/agent-room/filter.ts",
+   "old": "if (said !== h.host && said !== `${h.host}:${h.port}`) deny",
+   "new": "if (false) deny"
+  },
+  {
+   "id": "DD33-private-address",
+   "file": "src/agent-room/filter.ts",
+   "old": "addressAllowed: allowed })",
+   "new": "addressAllowed: () => true })"
+  },
+  {
+   "id": "DD34-pace",
+   "file": "src/agent-room/filter.ts",
+   "old": "if (times.length >= h.maxRequestsPerMinute) deny",
+   "new": "if (false) deny"
+  },
+  {
+   "id": "DD35-secrets-unknown",
+   "file": "src/agent-room/launch.ts",
+   "old": "for (const p of keys) for (const k of keyValues(p)) known.secret(k);",
+   "new": ""
+  },
+  {
+   "id": "DD36-confidential-unknown",
+   "file": "src/agent-room/launch.ts",
+   "old": "known.file(fs.readFileSync(p, 'utf8'))",
+   "new": "void p"
+  },
+  {
+   "id": "DD37-backwards",
+   "file": "src/agent-room/outbound.ts",
+   "old": "for (const t of [s, [...s].reverse().join('')])",
+   "new": "for (const t of [s])"
+  },
+  {
+   "id": "DD38-pieces",
+   "file": "src/agent-room/outbound.ts",
+   "old": "if (l.length > 1 && this.known.in(l.join('')) === 'secret')",
+   "new": "if (false)"
+  },
+  {
+   "id": "DD39-unreadable-passes",
+   "file": "src/agent-room/outbound.ts",
+   "old": "if (REPEATS.test(m) ||",
+   "new": "if (true ||"
+  },
+  {
+   "id": "DD40-digits-pass",
+   "file": "src/agent-room/outbound.ts",
+   "old": "if (REPEATS.test(m) ||",
+   "new": "if (new Set(m).size < 12 ||"
+  },
+  {
+   "id": "DD41-names-not-inspected",
+   "file": "src/agent-room/outbound.ts",
+   "old": "const n = this.one(k, terms, f);",
+   "new": "const n = k;"
+  },
+  {
+   "id": "DD42-keys-in-workspace",
+   "file": "src/agent-room/launch.ts",
+   "old": "if (found.length) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "DD43-gate-open",
+   "file": "src/agent-room/launch.ts",
+   "old": "const child0 = new Promise<number>((ok) => (began = ok));",
+   "new": "const child0 = new Promise<number>((ok) => (began = ok)); client.enterRoom = async () => {};"
+  },
+  {
+   "id": "DD44-no-syscall-filter",
+   "file": "src/agent-room/seccomp.ts",
+   "old": "for (const n of a.deny) { p.push([0x15, 0, 1, n]); ret(ERRNO(EPERM)); }",
+   "new": ""
+  },
+  {
+   "id": "DD45-vsock",
+   "file": "src/agent-room/seccomp.ts",
+   "old": "ret(ERRNO(EAFNOSUPPORT)); ret(ALLOW);",
+   "new": "ret(ALLOW); ret(ALLOW);"
+  },
+  {
+   "id": "DD46-terminal",
+   "file": "src/agent-room/seccomp.ts",
+   "old": "p.push([0x15, 0, 1, 0x541c]); ret(ERRNO(EPERM));",
+   "new": "p.push([0x15, 0, 1, 0x541c]); ret(ALLOW);"
+  },
+  {
+   "id": "DD47-room-outlives-launcher",
+   "file": "src/agent-room/room.ts",
+   "old": "'--pdeathsig', 'KILL', ",
+   "new": ""
+  },
+  {
+   "id": "DD48-network-shared",
+   "file": "src/agent-room/room.ts",
+   "old": "'--fork', '--net', ",
+   "new": "'--fork', "
+  },
+  {
+   "id": "DD49-suspended-agent-sends",
+   "file": "src/gateway.ts",
+   "old": "if (a.status !== 'active') throw new AifError('FORBIDDEN', 'the agent is suspended'); if (this.registry.orgs",
+   "new": "if (this.registry.orgs"
+  },
+  {
+   "id": "DD50-no-incident",
+   "file": "src/gateway.ts",
+   "old": "if (refused === 'AIF_SECRET' || refused === 'CONFIDENTIAL_FILE') this",
+   "new": "if (false) this"
+  }
+ ]
+}

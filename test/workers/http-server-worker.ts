@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import { Firewall, SimulatedAdapter } from '../../src/index.ts';
+import { ANYWHERE } from '../helpers.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';
 
@@ -14,7 +15,7 @@ const cfg = JSON.parse(process.argv[2]);
 let backend;
 try { backend = openSqliteBackend({ path: cfg.path, key: cfg.key, anchorDir: cfg.anchorDir, busyTimeoutMs: 20_000 }); }
 catch (e) { process.stdout.write('REFUSED ' + JSON.stringify(String((e as Error).message).slice(0, 200)) + '\n'); process.exit(3); }
-const fw = new Firewall({ signingKey: cfg.key, backend, adapterTimeoutMs: cfg.adapterTimeoutMs ?? 10_000, staleExecutionMs: cfg.staleExecutionMs });
+const fw = new Firewall({ signingKey: cfg.key, agentIsolation: ANYWHERE, backend, adapterTimeoutMs: cfg.adapterTimeoutMs ?? 10_000, staleExecutionMs: cfg.staleExecutionMs });
 const pay = {
   name: 'pay', mode: 'live' as const, providerClass: 'P2' as const, validateResult: () => true,
   execute: async (_tool: string, args: any, ctx: any) => {

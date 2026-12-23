@@ -1,6 +1,6 @@
 # Blocker register
 
-2026-12-22. Continues `completion/aif_blocker_register.json` (2026-12-05), which is kept unchanged. No outside blocker (EB) was closed.
+Updated 2026-12-23. Continues `completion/aif_blocker_register.json` (2026-12-05), which is kept unchanged. No outside blocker (EB) was closed.
 
 ## Outside help is needed
 
@@ -15,6 +15,9 @@
 | EB-7 | A witness computer run by somebody else | 15, part of Q63 | Owner | witness prototype in `src/witness/` |
 | EB-8 | Keys kept outside the AIF computer | 4 | Owner | separate keys per purpose |
 | EB-9 | The real hardware and expected load | 13 | Owner | measuring scripts in `bench/` |
+| EB-11 | A Windows computer and a Mac for development and tests | enforced isolation on those systems; until then agents there are refused | Owner | requirements and candidates: `docs/platform/PLATFORMS.md` |
+| EB-12 | A Linux computer with an ARM processor | the same proof for arm64 | Owner | the tests run unchanged |
+| EB-13 | Somebody else who attacks the agent room | AUD-2 counts as repaired only in the author's judgement | Owner, with EB-3/EB-4 | `test/agent-room/`, `audit/2026-12-23-default-deny/` |
 
 ## The owner's decision is needed
 D-1 to D-4 (three High branches, `chg-dlp-timestamps`) were decided under the owner's mandate of 2026-12-22: see DEC-1211 to DEC-1215.

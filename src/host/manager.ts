@@ -89,7 +89,7 @@ export class HostManager {
     };
     const http200 = async (url: string, ms: number, headers: Record<string, string> = {}) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); const b: any = await r.json(); return r.status === 200 && b; };
     this.backend = new Service({ name: 'backend', label: 'AIF engine', lockFile: this.p.at('backend.lock'), onChange: note, gate: () => this.checkDb(),
-      command: () => ({ target: at('src/server-main.ts'), args: [], env: { AIF_DB_PATH: this.p.db, AIF_ANCHOR_DIR: this.p.anchors, AIF_SIGNING_KEY_FILE: this.p.signingKey, AIF_KEYRING_DIR: this.p.keyring, AIF_HTTP_HOST: '127.0.0.1', AIF_HTTP_PORT: port, AIF_TRUST_PROXY: '127.0.0.1', AIF_REQUIRE_SECOND_FACTOR: this.cfg.requireSecondFactor ? '1' : '0', ...(this.cfg.requireAgentIsolation ? { AIF_REQUIRE_AGENT_ISOLATION: '1' } : {}), ...(process.platform === 'linux' && this.p.at('engine.sock').length < 100 ? { AIF_ENGINE_SOCKET: this.p.at('engine.sock') } : {}), ...(fs.existsSync(this.p.connectors) ? { AIF_CONNECTORS_FILE: this.p.connectors } : {}) } }),
+      command: () => ({ target: at('src/server-main.ts'), args: [], env: { AIF_DB_PATH: this.p.db, AIF_ANCHOR_DIR: this.p.anchors, AIF_SIGNING_KEY_FILE: this.p.signingKey, AIF_KEYRING_DIR: this.p.keyring, AIF_HTTP_HOST: '127.0.0.1', AIF_HTTP_PORT: port, AIF_TRUST_PROXY: '127.0.0.1', AIF_REQUIRE_SECOND_FACTOR: this.cfg.requireSecondFactor ? '1' : '0', ...(this.cfg.remoteAgents.length ? { AIF_REMOTE_AGENTS: this.cfg.remoteAgents.join(',') } : {}), ...(fs.existsSync(this.p.at('development-exception.json')) ? { AIF_DEVELOPMENT_EXCEPTION_FILE: this.p.at('development-exception.json') } : {}), ...(process.platform === 'linux' && this.p.at('engine.sock').length < 100 ? { AIF_ENGINE_SOCKET: this.p.at('engine.sock') } : {}), ...(fs.existsSync(this.p.connectors) ? { AIF_CONNECTORS_FILE: this.p.connectors } : {}) } }),
       ready: (l) => { try { const j = JSON.parse(l); return j.event === 'listening' ? String(j.port) : null; } catch { return null; } },
       probe: async (port, ms) => (await http200(`http://127.0.0.1:${port}/v1/health`, ms))?.data?.status === 'ok' }, this.t);
     this.dashboard = new Service({ name: 'dashboard', label: 'Dashboard', lockFile: this.p.at('dashboard.lock'), onChange: note,
@@ -132,6 +132,7 @@ export class HostManager {
   ready(): boolean { return this.phase !== 'stopping' && this.phase !== 'setup' && this.backend.fresh() && this.dashboard.fresh(); }
   private onReady(): void {
     if (this.phase === 'starting' || this.phase === 'blocked') { this.phase = 'running'; this.blocked = ''; }
+    const ex = this.exception(); if (ex) { this.logs.security('isolation-weakened', { until: ex.until, agents: ex.agents.length }); this.logs.note('warn', `Agents: ${this.agents(ex)}`); this.alert('isolation.weakened', `${ex.agents.length} agent(s) may act without isolation until ${ex.until}`); }
     if (this.announced) return; this.announced = true;
     const x = this.db.executions; if (x && x.unknown + x.executing > 0) this.logs.note('warn', `${x.unknown + x.executing} earlier operation(s) have an unknown or unfinished outcome. AIF will not repeat them: check the outside system, then settle them in AIF`);
     this.logs.note('info', `AIF is ready at ${this.url()}`); this.openOwner('/'); void this.drain();
@@ -236,6 +237,12 @@ export class HostManager {
   }
 
   /* ---------------- status ---------------- */
+  /** The development exception the engine runs with now; it ends by itself. */
+  private exception(): { agents: string[]; until: string } | undefined { try { const x = JSON.parse(fs.readFileSync(this.p.at('development-exception.json'), 'utf8')); return Date.parse(x.until) > Date.now() ? x : undefined; } catch { return undefined; } }
+  private agents(x = this.exception()): string {
+    return x ? `WEAKENED until ${x.until}: ${x.agents.length} agent(s) may act without isolation (development exception). AIF does not protect against them` : process.platform === 'linux' ? `only agents in a verified agent room${this.cfg.remoteAgents.length ? `, and from ${this.cfg.remoteAgents.length} listed computer(s)` : ''}`
+      : this.cfg.remoteAgents.length ? `only from ${this.cfg.remoteAgents.length} listed computer(s); agent rooms need Linux` : 'none can act: agent rooms need Linux. AIF shows and administers only (docs/platform/PLATFORMS.md)';
+  }
   headline(): string {
     if (this.phase === 'stopping') return 'AIF is shutting down'; if (this.phase === 'setup') return 'AIF has not been set up yet'; if (this.phase === 'blocked') return this.blocked || 'AIF could not start';
     if (this.ready()) return 'AIF is running on this computer'; if (this.phase === 'starting') return 'AIF is starting';
@@ -247,10 +254,11 @@ export class HostManager {
     const remote = { state: r.state, usable, detail: r.state === 'online' && !usable ? 'The address works, but AIF is not available behind it' : r.detail, provider: pr?.id ?? null, label: pr?.label ?? '', mode: pr?.mode ?? null, permanence: pr?.permanence ?? null, url: r.url, verifiedAt: r.verifiedAt || null, expiresAt: r.expiresAt || null };
     const base = { now: Date.now(), overall: this.overall(), headline: this.headline(), remote, view: remoteView ? 'remote' : 'local' }; if (remoteView) return { ...base, headline: this.headline().replace('on this computer', 'on the host computer') };
     const view = (s: Service) => ({ name: s.spec.name, label: s.spec.label, state: s.state === 'healthy' && !s.fresh() ? 'unhealthy' : s.state, detail: s.detail, restarts: s.restarts, lastOkAt: s.lastOkAt || null });
-    const inet = this.net.state; const a = this.cfg.alerts.webhookUrl; const q = this.queue.counts();
-    return { ...base, instance: this.instance, startedAt: this.startedAt, phase: this.phase, localUrl: this.url(), home: this.p.home, services: [view(this.backend), view(this.dashboard), ...(this.tunnel ? [view(this.tunnel)] : [])],
+    const ex = this.exception(); const inet = this.net.state; const a = this.cfg.alerts.webhookUrl; const q = this.queue.counts();
+    return { ...base, instance: this.instance, startedAt: this.startedAt, phase: this.phase, localUrl: this.url(), home: this.p.home, agents: this.agents(ex), services: [view(this.backend), view(this.dashboard), ...(this.tunnel ? [view(this.tunnel)] : [])],
       database: { ...this.db, publiclyReachable: false }, backup: { ...this.backup, everyHours: this.cfg.backup.everyHours, encrypted: true }, internet: { state: inet, checkedAt: this.net.checkedAt || null },
       integrations: [
+        { name: 'Agent isolation', state: ex ? 'weakened' : 'on', note: this.agents(ex) },
         { name: 'Remote access', state: !pr ? 'off' : inet === 'offline' ? 'unavailable' : usable ? 'working' : 'unavailable', note: !pr ? 'Turn it on below when you need it' : remote.detail },
         { name: 'Alerts to your webhook', state: !a ? 'off' : inet === 'offline' ? 'unavailable' : 'on', note: !a ? 'Not set up' : `${q.queued} waiting, ${q.sent} delivered, ${q.dropped} given up` },
         { name: 'Business tools (payments, email, CRM)', state: 'not-connected', note: 'This edition connects none by itself. When an outside system does not answer, AIF records the outcome as unknown and never repeats the operation' },

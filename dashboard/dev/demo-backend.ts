@@ -33,7 +33,10 @@ if (fresh) fs.writeFileSync(keyFile, randomBytes(48).toString('base64'), { mode:
 const KEY = fs.readFileSync(keyFile, 'utf8').trim();
 
 const backend = openSqliteBackend({ path: path.join(DIR, 'aif.db'), key: KEY, anchorDir });
-const fw = new Firewall({ signingKey: KEY, backend, adapterTimeoutMs: 700, ...(APPROVAL_TTL ? { approvalTtlMs: APPROVAL_TTL } : {}), ...(RATE ? { rateLimitPerMinute: RATE } : {}) } as any);
+// Development exception: everything here is simulated, and the test programs themselves play these agents
+const here: string[] = [];
+const fw = new Firewall({ signingKey: KEY, backend, agentIsolation: { exception: { agents: here, until: Date.now() + 24 * 3_600_000, reason: 'demonstration with simulated systems only' } }, adapterTimeoutMs: 700, ...(APPROVAL_TTL ? { approvalTtlMs: APPROVAL_TTL } : {}), ...(RATE ? { rateLimitPerMinute: RATE } : {}) } as any);
+const own_ = fw.registerAgent.bind(fw); fw.registerAgent = ((...a: Parameters<typeof own_>) => { const r = own_(...a); here.push(r.agentId); return r; }) as typeof fw.registerAgent;
 const crm = new SimulatedAdapter('crm', { get_customer: (a: any) => ({ id: a.id, name: 'Synthetic Customer' }), export_customer_database: () => ({ rows: 3 }), delete_user: () => ({ deleted: true }), bulk_update: (a: any) => ({ updated: a.ids?.length ?? 0 }) });
 const mail = new SimulatedAdapter('mail', { read_email: () => ({ body: 'Hello, please confirm my order.' }), send_email: () => ({ sent: true }) });
 const net = new SimulatedAdapter('net', { fetch_url: () => ({ status: 200, body: 'ok' }) });

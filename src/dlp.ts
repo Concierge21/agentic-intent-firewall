@@ -144,7 +144,7 @@ export function maskText(t: string): string {
 
 
 /** Keys whose values are masked whatever their content (structure-preserving redaction). */
-const SENSITIVE_KEY = /^(?:pass(?:word|wd)?|pwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|authorization|ssn|social[_-]?security(?:[_-]?number)?|card[_-]?number|cc[_-]?number|cvv|cvc|iban|account[_-]?number|private[_-]?key)$/i;
+export const SENSITIVE_KEY = /^(?:pass(?:word|wd)?|pwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|authorization|ssn|social[_-]?security(?:[_-]?number)?|card[_-]?number|cc[_-]?number|cvv|cvc|iban|account[_-]?number|private[_-]?key)$/i;
 /** Two masked names may be equal: number them, so no value is lost. defineProperty: a name like __proto__ stays plain data. */
 function put(o: Record<string, unknown>, k: string, v: unknown): void { let n = k; for (let i = 2; Object.hasOwn(o, n); i++) n = `${k}#${i}`; Object.defineProperty(o, n, { value: v, enumerable: true, writable: true, configurable: true }); }
 export interface Redaction { value: unknown; counts: Record<string, number>; redacted: number }

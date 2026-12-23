@@ -12,7 +12,7 @@ import path from 'node:path';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
 import { AdminAuth, PasswordHasher, createApi } from '../../src/http/index.ts';
 import { Firewall } from '../../src/index.ts';
-import { SECRET } from '../helpers.ts';
+import { SECRET, exceptionFile } from '../helpers.ts';
 import { PW, WEAK, apiWorld, call, codesOf } from './harness.ts';
 import { startServer, stopAll } from './mp.ts';
 import type { Srv } from './mp.ts';
@@ -21,7 +21,8 @@ const MAIN = path.resolve(import.meta.dirname, '../../src/server-main.ts');
 const CLI = path.resolve(import.meta.dirname, '../../src/cli.ts');
 const envFor = (db: string, anchorDir: string) => ({ ...process.env, AIF_DB_PATH: db, AIF_ANCHOR_DIR: anchorDir, AIF_SIGNING_KEY: SECRET, AIF_HTTP_PORT: '0', AIF_HTTP_HOST: '127.0.0.1', AIF_REQUIRE_SECOND_FACTOR: '0' /* about restoring; the duty is tested in test/host/second-factor.test.ts */ });
 const cli = (db: string, anchorDir: string, ...args: string[]) => { const r = spawnSync(process.execPath, ['--no-warnings', CLI, ...args], { env: envFor(db, anchorDir), encoding: 'utf8' }); return { status: r.status, out: r.stdout, err: r.stderr, json: (() => { try { return JSON.parse(r.stdout); } catch { return undefined; } })() }; };
-const main = (db: string, anchorDir: string) => startServer({}, MAIN, envFor(db, anchorDir));
+let player = 'agt_none';                                                 // the agent this test program plays
+const main = (db: string, anchorDir: string) => startServer({}, MAIN, { ...envFor(db, anchorDir), AIF_DEVELOPMENT_EXCEPTION_FILE: exceptionFile(path.dirname(db), [player]) });
 const refusesToStart = async (db: string, anchorDir: string) => { try { const s = await main(db, anchorDir); await stopAll([s]); return false; } catch (e: any) { return /refusing to start/.test(e.err ?? e.message) ? (e.code ?? true) : (e.message as string); } };
 
 /** A populated database with tokens of every kind, then an online backup, then changes AFTER the backup. */
@@ -47,7 +48,7 @@ const assertAllRejected = async (servers: Srv[], tokens: string[]) => {
 };
 
 test('restore with the CLI (restore --from): every admin token issued before OR after the backup is dead afterwards, on several concurrent server processes and across restarts', async () => {
-  const s = await scenario(); const { w } = s; let servers: Srv[] = [];
+  const s = await scenario(); const { w } = s; player = w.agentId; let servers: Srv[] = [];
   try {
     const r = cli(w.dbPath, w.anchorDir, 'restore', '--from', s.backup);
     assert.equal(r.status, 0, r.err + r.out); assert.equal(r.json.freshnessBefore, 'ROLLBACK'); assert.equal(r.json.freshnessAfter, 'FRESH');

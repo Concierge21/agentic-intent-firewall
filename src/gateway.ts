@@ -68,12 +68,18 @@ export const MAX_AMOUNT = 9_000_000_000_000;
 
 /** finding code -> security-event category */
 import type { Place } from './posture.ts';
+import { describeIsolation } from './isolation.ts';
+import type { IsolationPolicy } from './isolation.ts';
+const WHERE: Record<Exclude<Place, 'room'>, string> = {
+  'same-account': "it runs under AIF's own account or as administrator, where it could read AIF's keys and go around AIF", 'other-account': 'it runs under another account of this computer, outside an agent room, with free use of the network',
+  elsewhere: 'it calls from another computer whose address the owner has not listed', unknown: 'AIF cannot tell where it runs', 'room-ended': 'its agent room was not accepted or has ended',
+};
 const CATEGORY: Record<string, string> = {
   INJECTION_SUSPECTED: 'Prompt injection', NO_GRANT: 'Unauthorized access', UNKNOWN_TOOL: 'Unauthorized access',
   OUTSIDE_OWNER_SCOPE: 'Privilege escalation', SESSION_INVALID: 'Unauthorized access', AMOUNT_CAP: 'Financial violation',
   DAILY_SPEND_LIMIT: 'Financial violation', DLP_SECRETS: 'Suspicious data transfer', SSRF_BLOCKED: 'Suspicious data transfer',
   RATE_LIMITED: 'Excessive API usage', LOOP_DETECTED: 'Repeated execution', DUPLICATE_OPERATION: 'Repeated execution',
-  CIRCUIT_BREAKER: 'Agent suspension', AGENT_NOT_ISOLATED: 'Agent not isolated', CONNECTOR_VIOLATION: 'Integration misbehavior', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
+  CIRCUIT_BREAKER: 'Agent suspension', AGENT_NOT_ISOLATED: 'Agent not isolated', SECRET_LEAVING: 'Data leaving', CONNECTOR_VIOLATION: 'Integration misbehavior', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
   POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
   EXECUTION_RECOVERED: 'Execution outcome unknown', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
 };
@@ -90,8 +96,8 @@ export interface FirewallOptions {
   /** Session 3 (criteria 10, 12): failed/UNKNOWN executions of side-effecting tools per adapter within breakerWindowMs that open the adapter breaker (default 5). */
   adapterFailureThreshold?: number;
   autoSuspendSeverities?: Severity[];
-  /** AUD-2: refuse agents that call from AIF's own account, or from a place on this computer that cannot be determined. Default: raise an incident and go on. */
-  requireAgentIsolation?: boolean;
+  /** Where agents may run. Default: only in agent rooms this engine has verified (src/isolation.ts). */
+  agentIsolation?: IsolationPolicy;
   /** Where state lives. Default: in-memory (or the process default set with setDefaultBackend). For durability pass openSqliteBackend(...) from 'src/sqlite/index.ts'. */
   backend?: Backend;
   /** An EXECUTING record older than this is presumed orphaned (its runner died) and becomes UNKNOWN. Default 2 x adapterTimeoutMs + 5 s. All processes sharing a database should use the same adapterTimeoutMs. */
@@ -197,7 +203,7 @@ export class Firewall {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
       loopThreshold: opts.loopThreshold ?? 5, breakerThreshold: opts.breakerThreshold ?? 5, adapterFailureThreshold: opts.adapterFailureThreshold ?? 5, breakerWindowMs: opts.breakerWindowMs ?? 300_000,
-      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], requireAgentIsolation: opts.requireAgentIsolation ?? false, intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
+      autoSuspendSeverities: opts.autoSuspendSeverities ?? ['critical'], agentIsolation: opts.agentIsolation ?? {}, intentJudge: opts.intentJudge, agentKeyTtlMs: opts.agentKeyTtlMs ?? 90 * 86_400_000, agentLeaseTtlMs: opts.agentLeaseTtlMs ?? 15 * 60_000, requireAgentLease: opts.requireAgentLease ?? false, requireIntentContract: opts.requireIntentContract ?? true, requireRequestId: opts.requireRequestId ?? true,
     };
     if (!Number.isInteger(this.o.agentLeaseTtlMs) || this.o.agentLeaseTtlMs < 1000 || this.o.agentLeaseTtlMs > MAX_LEASE_TTL_MS) throw new AifError('CONFIG', 'agentLeaseTtlMs must be between 1000 and 3600000');
     this.backend = opts.backend ?? resolveBackend(opts.signingKey, opts.keyring);
@@ -893,24 +899,48 @@ export class Firewall {
     return { a, covers: (sessionId) => c!.session === undefined || c!.session === sessionId };
   }
   private badPlaces = new Set<string>();
-  /** AUD-2: the front ends report where an agent calls from (src/posture.ts). Reported once per agent and start; throws when isolation is required. */
-  agentCalledFrom(credential: unknown, place: Place): void {
-    if (place === 'room' || place === 'other-account' || place === 'elsewhere') return;
+  /**
+   * AUD-2, default deny: the front ends report where an agent calls from (src/posture.ts, src/owner/server.ts). Returns only when it may act from there.
+   * `address`: where a call from another computer comes from. Refusals and uses of an exception are recorded once per agent, place and start.
+   */
+  agentCalledFrom(credential: unknown, place: Place, address = ''): void {
+    if (place === 'room') return; const p = this.o.agentIsolation;
+    if (place === 'elsewhere' && p.remoteAgents?.includes(address)) return;
     const a = this.agentCredential(credential)?.agent; if (!a) return;                    // the call itself answers UNAUTHENTICATED
-    const strict = this.o.requireAgentIsolation === true; const known = this.badPlaces.has(`${a.id}:${place}`);
-    if (!known && (strict || place === 'same-account')) {
-      this.badPlaces.add(`${a.id}:${place}`); const cid = this.cid();
+    const x = p.exception && p.exception.until > this.now() && place !== 'elsewhere' && p.exception.agents.includes(a.id) ? p.exception : undefined;
+    const key = `${a.id}:${place}:${x ? 'x' : ''}`;
+    if (!this.badPlaces.has(key)) {
+      this.badPlaces.add(key); const cid = this.cid();
       this.backend.tx(() => {
-        this.audit.append(a.orgId, 'agent.not_isolated', cid, { agentId: a.id, place, refused: strict }, this.now());
-        if (place === 'same-account') this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, `Agent '${a.name}' runs under AIF's own account or as administrator. It could read AIF's keys and the provider passwords and act without AIF. ${strict ? 'It was refused.' : 'It was NOT refused.'} Run it in an agent room, under another account or on another computer (docs/platform/AGENT_ROOM.md).`);
+        this.audit.append(a.orgId, 'agent.not_isolated', cid, { agentId: a.id, place, refused: !x, ...(x ? { exceptionUntil: new Date(x.until).toISOString(), reason: x.reason } : {}) }, this.now());
+        this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, x
+          ? `Agent '${a.name}' acts WITHOUT isolation because of the development exception until ${new Date(x.until).toISOString()} (${x.reason}). It could go around AIF.`
+          : `Agent '${a.name}' was refused: ${WHERE[place]}. Run it in an agent room (docs/platform/AGENT_ROOM.md).`);
       });
     }
-    if (strict) throw new AifError('AGENT_NOT_ISOLATED', place === 'same-account' ? 'this AIF accepts agents only from an agent room, another account or another computer' : 'this AIF cannot tell under which account the agent runs, and it accepts only isolated agents');
+    if (!x) throw new AifError('AGENT_NOT_ISOLATED', `${WHERE[place]}. AIF accepts agents only from an agent room it has verified (docs/platform/AGENT_ROOM.md)`);
   }
-  /** An agent room refused an address the agent asked for. */
-  agentAddressRefused(credential: unknown, target: string): void {
-    const a = this.agentCredential(credential)?.agent; if (a) this.audit.append(a.orgId, 'agent.address_refused', this.cid(), { agentId: a.id, target: String(target).slice(0, 200) }, this.now());
+  isolationStatus() { return describeIsolation(this.o.agentIsolation, this.now()); }
+  /** The engine examined an agent room (src/agent-room/verify.ts). */
+  agentRoomVerified(credential: unknown, ok: boolean, detail: string): void {
+    const a = this.agentCredential(credential)?.agent; if (!a) return; const cid = this.cid();
+    this.backend.tx(() => { this.audit.append(a.orgId, ok ? 'agent.room_verified' : 'agent.room_refused', cid, { agentId: a.id, ...(ok ? {} : { detail: detail.slice(0, 200) }) }, this.now()); if (!ok) this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, `The room of agent '${a.name}' was examined and refused: ${detail.slice(0, 200)}.`); });
   }
+  /** Before every request of a room to a listed host: the agent, its key, its session and its organization must still be in force. */
+  agentOutboundPermit(credential: unknown, sessionId: string): { terms: string[] } {
+    const a = this.outboundAgent(credential, sessionId); const s = this.registry.sessions.get(sessionId)!;
+    if (a.status !== 'active') throw new AifError('FORBIDDEN', 'the agent is suspended'); if (this.registry.orgs.get(a.orgId)?.suspended) throw new AifError('FORBIDDEN', 'the organization-wide kill switch is active'); if (s.expiresAt <= this.now()) throw new AifError('FORBIDDEN', 'the session has ended');
+    return { terms: this.dlpPolicyOf(a.orgId).terms };
+  }
+  agentOutboundRecord(credential: unknown, sessionId: string, what: any): void {
+    const a = this.outboundAgent(credential, sessionId); const t = (v: unknown, n: number) => String(v ?? '').slice(0, n); const cid = this.cid(); const refused = what?.refused === undefined ? undefined : t(what.refused, 40);
+    const counts = Object.fromEntries(Object.entries(what?.redacted ?? {}).slice(0, 30).map(([k, n]) => [k.slice(0, 40), Number(n)]));
+    this.backend.tx(() => {
+      this.audit.append(a.orgId, refused ? 'agent.outbound_refused' : 'agent.outbound', cid, { agentId: a.id, sessionId, host: t(what?.host, 200), method: t(what?.method, 10), path: t(what?.path, 120), bytes: Number(what?.bytes) || 0, ...(refused ? { code: refused } : {}), ...(Object.keys(counts).length ? { redacted: counts } : {}) }, this.now());
+      if (refused === 'AIF_SECRET' || refused === 'CONFIDENTIAL_FILE') this.raiseIncident(a.orgId, 'SECRET_LEAVING', refused === 'AIF_SECRET' ? 'critical' : 'high', a.id, sessionId, cid, `Agent '${a.name}' tried to send ${refused === 'AIF_SECRET' ? 'a value only AIF may know' : 'text of a confidential file'} to ${t(what?.host, 200)}. It was refused. Find out how the agent got it.`);
+    });
+  }
+  private outboundAgent(credential: unknown, sessionId: string): AgentRecord { const { a, covers } = this.agentFor(credential, true); const s = this.registry.sessions.get(sessionId); if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session'); return a; }
   /** Long-lived key (aifk.) or lease (aifl.) -> agent; null for ANY failure. A lease dies with its expiry, and at once when the agent is suspended, rotated or revoked (epoch). */
   private agentCredential(raw: unknown): { agent: AgentRecord; session?: string } | null {
     if (typeof raw !== 'string') return null;
@@ -1040,7 +1070,7 @@ export class Firewall {
     this.guard(userId, orgId, 'audit:read');
     let fresh: { blocked: boolean; status: string } = { blocked: false, status: 'FRESH' };
     try { const r = this.backend.restoreState?.(); if (r) fresh = { blocked: r.blocked, status: r.status }; } catch { fresh = { blocked: true, status: 'UNKNOWN' }; }
-    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode } };
+    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode }, agentIsolation: this.isolationStatus() };
   }
   /** Unauthenticated liveness: true only when enforcement could run (backend reachable and provably current). */
   healthy(): boolean {

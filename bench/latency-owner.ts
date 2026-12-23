@@ -32,7 +32,8 @@ if (process.argv[2] === '--client') {
 } else {
   const C = Number(process.argv[2] ?? 8), N = Number(process.argv[3] ?? 1000), P = Number(process.argv[4] ?? 4);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-bench-owner-')); fs.mkdirSync(dir + '/anchors', { mode: 0o700 }); fs.mkdirSync(dir + '/run', { mode: 0o700 });
-  const key = 'bench-signing-key-0123456789abcdef'; const fw = new Firewall({ signingKey: key, backend: openSqliteBackend({ path: dir + '/aif.db', key, anchorDir: dir + '/anchors' }) });
+  const key = 'bench-signing-key-0123456789abcdef'; const here: string[] = []; const fw = new Firewall({ signingKey: key, agentIsolation: { exception: { agents: here, until: Date.now() + 3_600_000, reason: 'measurement with simulated systems only' } }, backend: openSqliteBackend({ path: dir + '/aif.db', key, anchorDir: dir + '/anchors' }) });
+  const own_ = fw.registerAgent.bind(fw); fw.registerAgent = ((...a: Parameters<typeof own_>) => { const r = own_(...a); here.push(r.agentId); return r; }) as typeof fw.registerAgent;
   fw.registerAdapter(new SimulatedAdapter('crm', { get_customer: (a) => ({ id: a.id, name: 'Ada' }), bulk_update: (a: any) => ({ updated: a.ids?.length ?? 0 }) }));
   fw.registerAdapter(new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.amount }) })); fw.registerAdapter(new SimulatedAdapter('mail', { send_email: () => ({ sent: true }) }));
   fw.registry.createOrg('o', 'Bench', { trustedDomains: ['acme.com'] }); fw.registry.addUser('o', 'admin', 'ORG_ADMIN'); fw.registry.addUser('o', 'owner', 'SECURITY_ENGINEER');

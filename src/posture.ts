@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import type { Socket } from 'node:net';
 
-export type Place = 'room' | 'other-account' | 'elsewhere' | 'same-account' | 'unknown';
+export type Place = 'room' | 'other-account' | 'elsewhere' | 'same-account' | 'unknown' | 'room-ended';
 const plain = (a: string | undefined) => (a ?? '').replace(/^::ffff:/, '');
 const v4hex = (a: string) => a.split('.').reverse().map((x) => Number(x).toString(16).padStart(2, '0')).join('').toUpperCase();
 const port = (n: number) => n.toString(16).padStart(4, '0').toUpperCase();
@@ -25,15 +25,19 @@ export function peerUid(remote: { address: string; port: number }, local: { addr
   return undefined;
 }
 const seen = new WeakMap<Socket, Place>();
-/** `via`: address of the real client when a trusted proxy reported one. */
+/**
+ * `via`: address of the real client when a trusted proxy reported one. A proxy on this computer is believed only when it runs under AIF's account or the
+ * administrator's: otherwise any local program could write a listed address into the header itself.
+ */
 export function placeOf(s: Socket, via?: string): Place {
-  const remote = plain(s.remoteAddress), local = plain(s.localAddress);
-  if (via && via !== remote && !/^(127\.|::1$)/.test(via)) return 'elsewhere';
-  const known = seen.get(s); if (known) return known;
-  let p: Place = 'elsewhere';
-  if (/^127\./.test(remote) || remote === '::1' || (remote !== '' && remote === local)) {
-    const uid = process.platform === 'linux' ? peerUid({ address: remote, port: s.remotePort! }, { address: local, port: s.localPort! }) : undefined;
-    p = uid === undefined ? 'unknown' : uid === 0 || uid === process.getuid!() ? 'same-account' : 'other-account';
+  const remote = plain(s.remoteAddress), local = plain(s.localAddress); let p = seen.get(s);
+  if (!p) {
+    p = 'elsewhere';
+    if (/^127\./.test(remote) || remote === '::1' || (remote !== '' && remote === local)) {
+      const uid = process.platform === 'linux' ? peerUid({ address: remote, port: s.remotePort! }, { address: local, port: s.localPort! }) : undefined;
+      p = uid === undefined ? 'unknown' : uid === 0 || uid === process.getuid!() ? 'same-account' : 'other-account';
+    }
+    seen.set(s, p);
   }
-  seen.set(s, p); return p;
+  return via && via !== remote && !/^(127\.|::1$)/.test(via) && (p === 'elsewhere' || p === 'same-account') ? 'elsewhere' : p;
 }

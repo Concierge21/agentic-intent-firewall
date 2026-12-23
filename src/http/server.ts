@@ -437,7 +437,7 @@ export function createApi(o: ApiOptions) {
         } else {
           const a = tok && (tok.startsWith('aifk.') || tok.startsWith('aifl.')) ? fw.agentIdentity(tok) : null;
           if (!a) { failBuckets.take('f:' + ip, now); throw new HttpError(401, 'UNAUTHENTICATED', 'authentication required'); }
-          ctx.agent = a; ctx.agentKey = tok; fw.agentCalledFrom(tok, placeOf(req.socket, ip));
+          ctx.agent = a; ctx.agentKey = tok; fw.agentCalledFrom(tok, placeOf(req.socket, ip), ip);
         }
         const cw = credBuckets.take(ctx.admin ? 't:' + ctx.admin.tokenId : 'a:' + ctx.agent!.agentId, now);
         if (cw) throw new HttpError(429, 'RATE_LIMITED', 'too many requests for this credential', { 'retry-after': String(Math.ceil(cw / 1000)) });

@@ -3,12 +3,13 @@
 Updated 2026-12-22 (completion work). First collected from the Session 1-3, platform and host runtime reports, plus the migration check. All found by the author of the code; no outside assessment has been done. Older detail: `completion/AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`, `completion/aif_blocker_register.json` (the register is newer where they differ).
 
 ## Open, from the functional audit of 2026-12-23
-Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 and AUD-2 are repaired on Linux, AUD-8 in half; the others are open.
+Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 and AUD-2 are repaired on Linux, AUD-8 and AUD-11 in part; the others are open.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
 | AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | **Repaired 2026-12-23 on Linux**: connector host (`docs/platform/CONNECTORS.md`), case B5 held. On Windows and Mac modules are refused. Not independently reviewed |
-| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23 on Linux for agents in the supported setup**: agent room, alarm, strict setting (`docs/platform/AGENT_ROOM.md`). The strict setting is off by default (owner decides); without it a wrongly placed agent raises an alarm but still works. No room on Windows and Mac |
+| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23, by default:** AIF accepts agents only from a room it examined itself; AIF's own account, administrator, other accounts, unlisted computers, Windows and Mac are refused (`docs/platform/AGENT_ROOM.md`, `PLATFORMS.md`). What remains: a program the owner starts under AIF's account can still read AIF's files (case B2), it just is no agent of AIF any more. Not independently reviewed |
+| AUD-11 | A listed model host could receive anything the agent had seen | High | **Repaired in part 2026-12-23:** AIF opens the connection and inspects every request. Own words, tiny pieces and unusual codes still get through |
 | AUD-3 | Secrets leave in the arguments of "read" tools | High | Inspect reads that go outside |
 | AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | Bind both to the agent |
 | AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | Refuse such registrations |

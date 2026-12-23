@@ -51,7 +51,7 @@ if (cmd === 'start') {
   }
 } else if (cmd === 'status') {
   const r = await call('GET', '/status'); if (!r?.ok) { say('AIF is not running on this computer.'); process.exit(4); }
-  const d = r.data; say(d.headline); say(`  address on this computer: ${d.localUrl}`); for (const s of d.services) say(`  ${s.label}: ${s.state} (${s.detail})`); say(`  database: ${d.database.state} (${d.database.detail})`); say(`  internet: ${d.internet.state}`); say(`  remote access: ${d.remote.state}${d.remote.url ? ` at ${d.remote.url} (${d.remote.permanence} address)` : ''}: ${d.remote.detail}`); process.exit(d.overall === 'online' ? 0 : 3);
+  const d = r.data; say(d.headline); say(`  address on this computer: ${d.localUrl}`); for (const s of d.services) say(`  ${s.label}: ${s.state} (${s.detail})`); say(`  database: ${d.database.state} (${d.database.detail})`); say(`  agents: ${d.agents}`); say(`  internet: ${d.internet.state}`); say(`  remote access: ${d.remote.state}${d.remote.url ? ` at ${d.remote.url} (${d.remote.permanence} address)` : ''}: ${d.remote.detail}`); process.exit(d.overall === 'online' ? 0 : 3);
 } else if (cmd === 'remote-off') { const r = await call('POST', '/remote/off'); say(r?.ok ? 'Remote access is off.' : 'AIF is not running, so remote access is off.'); process.exit(0); }
 else if (cmd === 'stop') { const r = await call('POST', '/shutdown'); say(r?.ok ? 'AIF is shutting down.' : 'AIF is not running.'); process.exit(0); }
 else if (cmd === 'logs') { try { say(fs.readFileSync(p.at('recovery.log'), 'utf8').trimEnd()); } catch { say('No log yet.'); } process.exit(0); }
