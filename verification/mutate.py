@@ -15,9 +15,10 @@ def run(m):
             if os.path.isfile(os.path.join(ROOT, x)): shutil.copy2(os.path.join(ROOT, x), d)
         os.symlink(os.path.join(ROOT, 'node_modules'), os.path.join(d, 'node_modules')); os.mkdir(os.path.join(d, 'anchors'), 0o700)
         if m['id'] != 'CONTROL':
-            p = os.path.join(d, m['file']); s = open(p).read()
-            if s.count(m['old']) != 1: return m['id'], f"INVALID (found {s.count(m['old'])} times)"
-            open(p, 'w').write(s.replace(m['old'], m['new']))
+            for x in m.get('edits') or [m]:      # several edits: for a rule that is checked in more than one place
+                p = os.path.join(d, x['file']); s = open(p).read()
+                if s.count(x['old']) != 1: return m['id'], f"INVALID (found {s.count(x['old'])} times)"
+                open(p, 'w').write(s.replace(x['old'], x['new']))
         tests = m.get('tests') or spec['tests']
         try: r = subprocess.run(['node', '--no-warnings', '--test', '--test-timeout=60000', *tests], cwd=d, env={**os.environ, 'AIF_ANCHOR_DIR': os.path.join(d, 'anchors')}, capture_output=True, text=True, timeout=240)
         except subprocess.TimeoutExpired: return m['id'], 'NOTICED (hang)'

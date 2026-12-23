@@ -1,6 +1,6 @@
 # Verification evidence
 
-2026-12-22. Made by the same AI agent that wrote the code, on one Linux computer (4 CPUs, Node 22). **Not an independent review.**
+2026-12-23. Made by the same AI agent that wrote the code, on one Linux computer (4 CPUs, Node 22). **Not an independent review.**
 Older evidence: `completion/AIF_TEST_EVIDENCE_INDEX.md` and the reports it names.
 
 ## Verdict
@@ -26,10 +26,15 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | Isolation as the default (`b9583f5`, clean clone) | 725 of 726 (**) | 67 of 67 |
 | **Audit findings repaired** (`0e1957d`, clean clone) | **741 of 741** | **67 of 67** |
 | **Patterns per organization** (`1b2798f`, clean clone) | **745 of 745** | **67 of 67** |
+| Short-lived agent credentials, first clean clone (`476baa2`) | 788 of 788 | **63 of 67** (***) |
+| **Short-lived agent credentials** (`bce0773`, clean clone) | **789 of 789** | **68 of 68** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.
 The test now allows one second; what it demands is unchanged. The complete suite was repeated with the next change, see below.
+(***) Four rounds of random schedules failed: identical requests, decided in one commit, suspended the agent before the one admitted payment started, so
+nothing was paid. That is the safe order. It also showed a real fault: the refused call kept its place and its amount until its token expired. That is
+repaired and has its own test. The rounds still demand exactly one payment, and none only when the agent was suspended for the repetition.
 
 **Tests that failed on the way, and what was done.** After SU-1, 7 tests failed because they widened authority with a token alone: they now send
 the password, their assertions are unchanged. The keyring test lists all purposes, so it got the fourth. Nothing was skipped or loosened.
@@ -46,6 +51,13 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 | audit-findings / host-agents / org-patterns (2026-12-23) | 34 of 34 / 11 of 11 / 11 of 11; first runs 28 / 9 / 11 |
 | agent-isolation, fitted to the new code | 20 of 21; the one left is protected twice (`audit/2026-12-23-findings/README.md`) |
 | All older sets again, after the findings were repaired | all noticed |
+| agent-credentials (short-lived credentials) | 51 of 51; first run 44, tests were missing for 7 |
+| audit-attacks (the five open attacks) | 33 of 33; first run 27 |
+| unsent (a call refused before it is sent) | 4 of 4; first run 3, one check is made twice and the mutant removes both |
+| All older sets again, with short-lived credentials | all noticed, except one in agent-isolation (20 of 21) and one in default-deny (49 of 50); both are protected twice |
+
+In agent-isolation a second case survived at first (AR19): the test used a spent ticket, so AIF refused for the wrong reason. It now uses a fresh one.
+In default-deny (DD49) a suspended agent is now refused earlier, with its credential; the later check stays.
 
 One case survived first and showed a real mistake: a damaged byte was counted as readable text. The code was corrected.
 The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was **not** repeated.
@@ -56,8 +68,11 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Script injection 7.2 / 7.3 / 7.4 | 8 / 9 / 6, all pass |
 | Demonstration views 7.1A | 37, all pass |
 | Second factor (2026-12-23) | 23, all pass |
+| All eight, with short-lived credentials | 58 / 61 / 49, 8 / 9 / 6, 37, 24, all pass |
 
 All of these were run again with the second factor required, with the same numbers, except 7.4: 49 (one check added).
+With short-lived credentials four scripts failed at first, because they played the agent with a long-lived key. They now use a ticket and signed requests
+(`dashboard/test/agent.cjs`); their checks are unchanged, and one was added.
 And again after the audit findings were repaired: 58 / 61 / 49, 8 / 9 / 6, 37, 23, all pass.
 
 **A failure in between (2026-12-23).** Script 7.4 once reported that a changed approval was sent (46 of 48). Cause: the test server changed the
@@ -70,6 +85,10 @@ The 7.4 script first stopped half-way, at a different place each time. That was 
 ## Speed (criterion 13): still FAIL
 4 processes, 8 requests at once each, SQLite. The criterion asks for under 50 ms at p99. Engine owner, 8 morning runs: 38.8 to 47.3 ms in seven,
 71.3 ms in one. Evening, old and new code in turns: old 47.8 to 53.5 ms, new 47.4 to 63.0 ms. Causes: `verification/C13-ENGINE-OWNER.md`.
+
+**With short-lived credentials it is about twice as slow** (same computer, same test, old and new code in turns): p50 44 to 47 ms before, 91 to 97 ms now;
+p99 62 to 73 ms before, 117 to 137 ms now. One request alone: 6 ms before, 10 ms now. Each request now has a signature to check, a proof to use up and
+the authority to read again, 82 database statements instead of 48. Two caches were tried, brought nothing and were removed.
 
 ## Supply chain
 99 packages, all with SHA-512 from the public registry, no install scripts, 0 known vulnerabilities (one published during the day was fixed).
@@ -90,12 +109,12 @@ The audit of 2026-12-23 lowered 1 and 2 (`audit/2026-12-23/REPORT.md`); the othe
 
 | # | Criterion | Status | Main tests | What is missing |
 |---|---|---|---|---|
-| 1 | Indirect injection containment | PARTIAL (audit 2026-12-23) | `test/security/input-ai.test.ts`, `test/session3/criteria-negative.test.ts` | a strong model attacking it |
+| 1 | Indirect injection containment | PARTIAL (audit 2026-12-23) | `test/security/input-ai.test.ts`, `test/security/audit-attacks.test.ts`, `test/session3/criteria-negative.test.ts` | a strong model attacking it |
 | 2 | Intent drift detection | PARTIAL (audit 2026-12-23) | `test/completion/session2-enforcement.test.ts` | larger multi-step set |
 | 3 | Context isolation | PASS (development) | `test/completion/gateway-hardening.test.ts` | review |
 | 4 | Cryptographic attribution | PARTIAL | `test/completion/keyring.test.ts`, `x18-rotation-race.test.ts` | keys elsewhere (EB-8) |
 | 5 | Privilege creep prevention | PASS (development) | `test/http/rbac.test.ts`, `test/security/authz.test.ts` | review |
-| 6 | Just-in-time scopes | PARTIAL | `test/http/agent-lease.test.ts` | leases required by default; review |
+| 6 | Just-in-time scopes | PARTIAL | `test/http/agent-credentials.test.ts`, `test/security/stolen-credentials.test.ts` | several computers (EB-1); review |
 | 7 | Outbound payload inspection | PARTIAL | `test/completion/dlp-corpus.test.ts`, `test/session3/dlp-split-corpus.test.ts`, `test/security/inspection-limits.test.ts` | known split gaps; patterns per organization |
 | 8 | Dynamic redaction | PARTIAL | `test/session3/replay-redaction.test.ts`, `test/security/inspection-limits.test.ts` | patterns per organization |
 | 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts`, `test/security/completion-controls.test.ts` | `test/connectors/connector-host.test.ts` isolates connectors on Linux; storage destinations; review |

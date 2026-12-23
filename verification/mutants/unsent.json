@@ -17,9 +17,18 @@
   },
   {
    "id": "UN3 agent state not asked at dispatch",
-   "file": "src/gateway.ts",
-   "old": "if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED'",
-   "new": "if (!agent) return refuse('TOKEN_REVOKED'"
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED'",
+     "new": "if (!agent) return refuse('TOKEN_REVOKED'"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;",
+     "new": "if (!a2 || !o2 || o2.suspended) return 'agent_changed' as const;"
+    }
+   ]
   },
   {
    "id": "UN4 duplicates in flight allowed",

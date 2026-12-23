@@ -5,10 +5,12 @@ As of 2026-12-23, after the completion work on `work/2026-12-completion`. This c
 | Item | State |
 |---|---|
 | Newest release candidate | `host-runtime-v1-rc1` |
-| Newest checkpoint | `completion-checkpoint-2026-12-23d`: isolation is the default, audit findings repaired, patterns per organization. Earlier ones stay: `completion-checkpoint-2026-12-23c`, `completion-checkpoint-2026-12-23b`, `completion-checkpoint-2026-12-23`, `completion-checkpoint-2026-12-22b`, `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
+| Newest checkpoint | `completion-checkpoint-2026-12-23e`: short-lived agent credentials are the only way in, four of the five open attacks answered. Earlier ones stay: `completion-checkpoint-2026-12-23d`, `completion-checkpoint-2026-12-23c`, `completion-checkpoint-2026-12-23b`, `completion-checkpoint-2026-12-23`, `completion-checkpoint-2026-12-22b`, `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
 | Work since then | Branch `work/2026-12-completion`: the three High branches are merged (the originals are kept), 11 findings closed and 3 in part. No new release candidate |
 | Criteria (development) | PASS 2 (3, 5), PARTIAL 11, FAIL 2 (13, 14). The audit of 2026-12-23 lowered 1 and 2 |
-| Functional audit | 2026-12-23, by the author: 60 attempts, 46 held, 14 did not. `audit/2026-12-23/REPORT.md`. With the connector host: 47 and 13. With the findings repaired: **55 and 5**, `audit/2026-12-23-findings/README.md` |
+| Functional audit | 2026-12-23, by the author: 60 attempts, 46 held, 14 did not. `audit/2026-12-23/REPORT.md`. With the connector host: 47 and 13. With the findings repaired: 55 and 5, `audit/2026-12-23-findings/README.md`. With short-lived credentials: **55 held, 1 got through (B2), and 4 legitimate changes wait for approval**; where the owner vouches for outside content, 57 held and 3 got through. `audit/2026-12-23-short-lived-credentials/README.md` |
+| Agent credentials | **Short-lived, the only way in** (owner's decision 2026-12-23): 5 minutes, bound to agent, session, place, tools and policy, every request signed. Old keys act nowhere. `docs/platform/CREDENTIALS.md` |
+| Speed | About half as fast as before, p99 117 to 137 ms. Criterion 13 stays FAIL |
 | Agent isolation | **Required, by default** (owner's decision 2026-12-23). Agents act only from an agent room AIF examined, on Linux; elsewhere they are refused. Data to listed hosts is inspected. `docs/platform/PLATFORMS.md`, `audit/2026-12-23-default-deny/README.md` |
 | Connectors | By configuration, each isolated (Linux). Only tried with simulated providers |
 | Tools, contracts, sessions | What the owner does not say is refused: `docs/platform/TOOLS.md`, also for moving an existing installation |
