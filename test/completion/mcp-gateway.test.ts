@@ -90,3 +90,11 @@ test('MCP: a malicious tool response (indirect injection) taints the session; la
     assert.equal(unknown.isError, true);
   } finally { await m.close(); }
 });
+
+test('MCP: an ordinary client finishes an approved action by simply repeating the call: once, and never again (audit case R3b)', async () => {
+  const m = await setup({ objective: 'support', allowedTools: ['issue_refund'] }); try {
+    const same = { customer_id: 7, amount: 950 }, first = await m.call('issue_refund', same); assert.equal(first.outcome.status, 'PENDING_APPROVAL'); assert.equal((await m.call('issue_refund', same)).outcome.approvalId, first.outcome.approvalId); assert.equal(m.effects().length, 0);
+    m.fw.decideApproval('approverA', 'orgA', first.outcome.approvalId, 'APPROVED', 'checked'); assert.equal((await m.call('issue_refund', { ...same, amount: 951 })).outcome.status, 'PENDING_APPROVAL'); assert.equal(m.effects().length, 0);
+    const done = await m.call('issue_refund', same); assert.equal(done.outcome.status, 'EXECUTED', JSON.stringify(done.outcome)); assert.equal(m.effects().length, 1); for (let i = 0; i < 3; i++) await m.call('issue_refund', same); assert.equal(m.effects().length, 1, 'repeating it pays nothing more');
+  } finally { await m.close(); }
+});
