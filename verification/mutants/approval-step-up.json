@@ -60,8 +60,8 @@
   {
    "id": "SU10 condition not evaluated by the engine",
    "file": "src/gateway.ts",
-   "old": "condition?.();",
-   "new": "void condition;"
+   "old": "condition?.();                                                     // step-up (AdminAuth.stepUp): re-checked in the deciding transaction; throws to refuse",
+   "new": "void condition;                                                     // step-up (AdminAuth.stepUp): re-checked in the deciding transaction; throws to refuse"
   },
   {
    "id": "SU11 refusal reported as an ended session",

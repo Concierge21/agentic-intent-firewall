@@ -5,7 +5,7 @@ As of 2026-12-22, after the completion work on `work/2026-12-completion`. This c
 | Item | State |
 |---|---|
 | Newest release candidate | `host-runtime-v1-rc1` |
-| Newest checkpoint | `completion-checkpoint-2026-12-22b`: everything below, merged. Earlier ones stay: `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
+| Newest checkpoint | `completion-checkpoint-2026-12-23`: adds the use of an approval after its session ended. Earlier ones stay: `completion-checkpoint-2026-12-22b`, `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
 | Work since then | Branch `work/2026-12-completion`: the three High branches are merged (the originals are kept), 11 findings closed and 3 in part. No new release candidate |
 | Criteria (development) | PASS 4 (1, 2, 3, 5), PARTIAL 9, FAIL 2 (13, 14) |
 | Independently accepted | 0 of 15 |
