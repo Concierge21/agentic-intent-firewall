@@ -23,3 +23,4 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1217 | 2026-12-22 | The outbound guard runs inside the process and is described as such | It stops mistakes and agent-chosen addresses today; calling it a sandbox would be false | Done |
 | DEC-1218 | 2026-12-22 | No criterion changes its status | Improvements are real, but every open criterion still lacks something its text asks for | Done |
 | DEC-1219 | 2026-12-22 | A checkpoint tag, not a release candidate | The release checklist needs a second person | Done |
+| DEC-1220 | 2026-12-23 | For an approval that outlived its session, reopen the **same** session instead of linking a new one | The approval stays bound to its session as signed, no database change, and what the session read, its limits and a quarantine stay. It runs only that operation, until the approval expires. Needs `session:open` and the password, so an APPROVER alone cannot do it | Done |

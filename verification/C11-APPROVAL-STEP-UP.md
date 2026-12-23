@@ -22,7 +22,6 @@ Code that calls `Firewall.decideApproval` inside the AIF process is not affected
 - It is not a second factor. Someone who has both the token and the password can still approve.
 - It does not protect against a compromised browser or a compromised AIF host.
 - Five wrong passwords lock the account for up to 15 minutes, as with sign-in. A token thief can cause that lock.
-- Resuming an approval after the agent's session has ended is still open.
 
 ## Evidence
 - `test/http/approval-step-up.test.ts`: 4 tests on each of memory and SQLite.
@@ -45,3 +44,21 @@ Actions that only make AIF stricter do not. **Scripts that hold only an API toke
 
 Tests: `test/http/authority-step-up.test.ts`. Sabotage: `verification/mutants/authority-and-egress.json`.
 Not solved: an administrator who uses their own password can still do both steps (SU-2).
+
+## Added 2026-12-23: an approval that outlives the session
+A session lasts 1 hour, an approval 15 minutes. If the session ended first, an approved operation could never run.
+
+`POST /v1/approvals/:id/resume` with `confirmPassword` reopens the **same** session, until the approval expires. The agent then repeats its
+request with the approval id. It can see that this is needed: `GET /v1/agent/approvals/:id` now returns `sessionExpiresAt`.
+
+- The reopened session runs only the operation it was reopened for, once. Everything else is refused, also reads (`SESSION_RESUMED_ONLY`).
+- Refused (409) if the approval is not approved, used, revoked or expired; if the policy changed; if the session is quarantined or read a
+  suspected injection; if the agent is suspended or the kill switch is on; if the session has not ended.
+- The intent contract, its end date, all limits and what the session has read still count.
+- It needs the right `session:open` and the caller's password. An agent cannot do it. Recorded as `session.resumed` or `session.resume_refused`.
+
+Not solved: an approval still lasts only 15 minutes by default (`approvalTtlMs` in the library; no setting in the Host Manager). The dashboard
+has no button for this. Nobody is told that a session has to be reopened.
+
+Tests: `test/http/approval-resume.test.ts` (15). Sabotage: `verification/mutants/approval-resume.json` (16, all noticed; RS3 survived first and
+led to one more test).

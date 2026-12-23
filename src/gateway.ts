@@ -128,6 +128,8 @@ interface Inspection {
   agentEpoch: number; taintCount: number; injection: boolean;
   requestId?: string; opHash?: string; destinationDomains?: string[];
 }
+/** Marks, in a session's history, the approval it was reopened for. */
+const RESUMED = 'resumed:';
 export interface ProtectedRequest { apiKey: string; sessionId: string; tool: string; args: Record<string, unknown>; idempotencyKey?: string; approvalId?: string; /** Completion C4: stable logical request id (8-128 of [A-Za-z0-9._:-]) */ requestId?: string }
 
 function validateArgs(spec: ToolSpec, args: unknown): string | null {
@@ -718,6 +720,38 @@ export class Firewall {
     }
   }
   private static readonly DECISION_REFUSALS = new Set(['NOT_FOUND', 'INVALID_STATE', 'SEPARATION_OF_DUTIES', 'APPROVAL_MISMATCH', 'STEP_UP_FAILED']);
+  /**
+   * C11: an approval may be decided after the agent's session ended. A person can then reopen that SAME session, until the approval
+   * expires and only for the approved operation (inspect: SESSION_RESUMED). It is not a new session on purpose: the approval stays bound
+   * to its session exactly as signed, and taint, intent contract, usage limits and quarantine cannot be left behind.
+   */
+  resumeForApproval(userId: string, orgId: string, approvalId: string, condition?: () => void): { approvalId: string; sessionId: string; agentId: string; expiresAt: number } {
+    this.guard(userId, orgId, 'session:open');
+    const no = (why: string): never => { throw new AifError('INVALID_STATE', why); };
+    try {
+      return this.backend.tx(() => {
+        condition?.(); const now = this.now(); const a = this.approvals.get(orgId, approvalId); if (!a) throw new AifError('NOT_FOUND', 'approval');
+        const v = this.approvals.validate(orgId, approvalId, { orgId, agentId: a.agentId, sessionId: a.sessionId, tool: a.tool, args: a.args, policyVersion: this.policies.current(orgId).version }, now);
+        if (!v.ok) return no(v.code === 'APPROVAL_MISMATCH' ? 'the policy changed since this was approved; it needs a new approval' : v.detail);
+        const agent = this.registry.agents.get(a.agentId), s = this.registry.sessions.get(a.sessionId);
+        if (!agent || !s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
+        if (this.registry.orgs.get(orgId)!.suspended) no('the organization-wide kill switch is active');
+        if (agent.status !== 'active') no(`the agent is ${agent.status}`);
+        if (s.injectionSuspected) no('the session is quarantined or read a suspected injection; it cannot be reopened');
+        const mark = RESUMED + approvalId, marked = s.taintSources.some((x) => x.startsWith(RESUMED));
+        if (s.expiresAt > now && !marked) no('the session has not ended; the agent can use the approval now');
+        const expiresAt = Math.max(s.expiresAt, a.expiresAt);
+        if (!s.taintSources.includes(mark)) {
+          this.registry.resumeSession(orgId, s.id, mark, a.expiresAt);
+          this.adminAudit(orgId, 'session.resumed', { by: userId, approvalId, sessionId: s.id, agentId: a.agentId, tool: a.tool, expiresAt });
+        }
+        return { approvalId, sessionId: s.id, agentId: a.agentId, expiresAt };
+      });
+    } catch (e) {
+      if (e instanceof AifError && Firewall.DECISION_REFUSALS.has(e.code)) try { this.backend.tx(() => this.adminAudit(orgId, 'session.resume_refused', { by: userId, approvalId, code: e.code, detail: e.message })); } catch { /* best-effort: the refusal stands */ }
+      throw e;
+    }
+  }
   revokeApproval(userId: string, orgId: string, approvalId: string): boolean {
     this.guard(userId, orgId, 'approval:decide');
     return this.backend.tx(() => { const ok = this.approvals.revoke(orgId, approvalId); this.adminAudit(orgId, 'approval.revoked', { by: userId, approvalId, ok }); return ok; });
@@ -946,7 +980,7 @@ export class Firewall {
     const { a, covers } = this.agentFor(apiKey);
     const ap = this.approvals.get(a.orgId, approvalId);
     if (!ap || ap.agentId !== a.id || !covers(ap.sessionId)) throw new AifError('NOT_FOUND', 'approval');
-    return { approvalId: ap.id, status: ap.status, tool: ap.tool, expiresAt: ap.expiresAt, decidedAt: ap.decidedAt };
+    return { approvalId: ap.id, status: ap.status, tool: ap.tool, expiresAt: ap.expiresAt, decidedAt: ap.decidedAt, sessionExpiresAt: this.registry.sessions.get(ap.sessionId)?.expiresAt };
   }
 
   /** Approval data for humans: the exact operation and parameters, risk, reasons, impact. Internal dedupe key and signature are not exposed. */
@@ -1188,12 +1222,16 @@ export class Firewall {
       if (!j.consistent) tighten('REQUIRE_APPROVAL', 'INTENT_MISMATCH', `Semantic check: ${j.reason}`, 'medium');
     }
 
+    // C11: a reopened session runs the operations it was reopened for, each with its own approval, and nothing else (not even a read)
+    const resumed = session.taintSources.filter((x) => x.startsWith(RESUMED));
+    if (resumed.length) tighten('REQUIRE_APPROVAL', 'SESSION_RESUMED', 'The session had ended and was reopened only for an approved operation', 'low');
     let approval: Approval | undefined;
     if (decision === 'REQUIRE_APPROVAL' && p.approvalId) {
       const v = this.approvals.validate(agent.orgId, p.approvalId, { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion }, now);
       if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
+    if (resumed.length && !(approval && resumed.includes(RESUMED + approval.id))) { approval = undefined; tighten('BLOCK', 'SESSION_RESUMED_ONLY', 'This session was reopened for another, already approved operation; open a new session for anything else', 'low'); }
     return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains });
   }
 

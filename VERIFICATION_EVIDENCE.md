@@ -17,7 +17,8 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | Migration checkpoint `b563517` | 550 of 550 (suite only) | 67 of 67 |
 | Before the merges, `8615441` | 587 of 587 | 67 of 67 |
 | The three High branches, each alone | 592, 592 (*), 596, all pass | 67 of 67 |
-| **All merged, with every fix of 2026-12-22** | **651 of 651** | **67 of 67** |
+| All merged, with every fix of 2026-12-22 | 651 of 651 | 67 of 67 |
+| **With the resume of approvals, 2026-12-23** | **666 of 666** | **67 of 67** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 
@@ -29,6 +30,7 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 | engine-owner / approval-step-up / agent-lease | 10 of 10 / 16 of 16 / 18 of 18 |
 | authority-and-egress | 28 of 28 |
 | inspection-keys-backup | 21 of 21 |
+| approval-resume (2026-12-23) | 16 of 16 |
 
 One case survived first and showed a real mistake: a damaged byte was counted as readable text. The code was corrected.
 The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was **not** repeated.
@@ -74,7 +76,7 @@ Status is unchanged for every criterion. "Reviewed" means independently: none.
 | 8 | Dynamic redaction | PARTIAL | `test/session3/replay-redaction.test.ts`, `test/security/inspection-limits.test.ts` | patterns per organization |
 | 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts`, `test/security/completion-controls.test.ts` | adapters isolated by the operating system |
 | 10 | High-impact circuit breakers | PARTIAL | `test/completion/provider-boundary.test.ts` | tool kinds, real providers (EB-2) |
-| 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts`, `authority-step-up.test.ts` | second factor, resume, real notification channel |
+| 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts`, `authority-step-up.test.ts`, `approval-resume.test.ts` | second factor, real notification channel |
 | 12 | Hallucination blast-radius limits | PARTIAL | `test/advanced.test.ts`, `test/http/multiprocess.test.ts`, `test/security/completion-controls.test.ts` | several computers (EB-1); review |
 | 13 | Sub-50ms inline latency | FAIL | `bench/`, `test/owner/engine-owner.test.ts` | reliable result, target hardware (EB-9) |
 | 14 | Zero-code/drop-in coverage | FAIL | `test/completion/mcp-gateway.test.ts` | frameworks and platform (EB-6, EB-10). Nothing new this time |

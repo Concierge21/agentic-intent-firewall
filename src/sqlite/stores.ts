@@ -107,6 +107,10 @@ export class SqliteRegistry implements DirectoryPort {
     const n = this.db.run(`UPDATE sessions SET tainted=1, taint_sources=json_insert(taint_sources,'$[#]',?), injection_suspected=(injection_suspected OR ?) WHERE id=?`, source, injection, sessionId);
     if (n !== 1) throw new AifError('NOT_FOUND', 'session');
   }
+  resumeSession(orgId: string, sessionId: string, mark: string, until: number): void {
+    const n = this.db.run(`UPDATE sessions SET expires_at=max(expires_at,?), taint_sources=json_insert(taint_sources,'$[#]',?) WHERE id=? AND org_id=?`, until, mark, sessionId, orgId);
+    if (n !== 1) throw new AifError('NOT_FOUND', 'session');
+  }
 }
 
 /* ------------------------------------------------------------------ policies */

@@ -9,7 +9,7 @@ import { CONFIRMED, PW, apiWorld } from './harness.ts';
 import type { AW } from './harness.ts';
 
 /** REVIEWED list, independent of the route table: a new administrative write must be put on one of the two sides on purpose. */
-const WIDENS = ['POST /v1/admin/users', 'POST /v1/admin/users/:userId/password', 'POST /v1/tools', 'POST /v1/agents', 'POST /v1/agents/:agentId/reinstate', 'POST /v1/agents/:agentId/rotate-key',
+const WIDENS = ['POST /v1/admin/users', 'POST /v1/admin/users/:userId/password', 'POST /v1/tools', 'POST /v1/agents', 'POST /v1/agents/:agentId/reinstate', 'POST /v1/agents/:agentId/rotate-key', 'POST /v1/approvals/:approvalId/resume',
   'PUT /v1/dlp-policy', 'POST /v1/policies', 'PUT /v1/killswitch', 'POST /v1/executions/:executionId/resolve'].sort();
 const WITHOUT = ['POST /v1/admin/users/:userId/disable', 'POST /v1/agents/:agentId/suspend', 'POST /v1/agents/:agentId/revoke', 'POST /v1/approvals/:approvalId/revoke',   // tighten only
   'POST /v1/approvals/:approvalId/decision',                                                                                                                         // its own check: approval-step-up.test.ts
@@ -20,7 +20,7 @@ const acts = (w: AW): Array<[string, string, Record<string, unknown>]> => [
   ['POST', '/v1/admin/users', { userId: 'ghostA', role: 'APPROVER', password: own }], ['POST', '/v1/admin/users/approverA/password', { password: own }],
   ['POST', '/v1/tools', { name: 'wide_tool', kind: 'read', adapter: 'crm', params: {} }], ['POST', '/v1/agents', { name: 'wide', grants: { issue_refund: { maxAmount: 1e6 } } }],
   ['POST', `/v1/agents/${w.agentId}/rotate-key`, {}], ['POST', `/v1/agents/${w.agentId}/reinstate`, {}], ['PUT', '/v1/dlp-policy', { policy: { piiInWrites: 'approve' }, expectedVersion: 0 }],
-  ['POST', '/v1/policies', { rules: [], note: 'loosen' }], ['PUT', '/v1/killswitch', { on: false }], ['POST', '/v1/executions/jti_000000000000000000000000/resolve', { outcome: 'FAILED', note: 'release it' }]];
+  ['POST', '/v1/approvals/apr_0000000000000000/resume', {}], ['POST', '/v1/policies', { rules: [], note: 'loosen' }], ['PUT', '/v1/killswitch', { on: false }], ['POST', '/v1/executions/jti_000000000000000000000000/resolve', { outcome: 'FAILED', note: 'release it' }]];
 
 for (const backend of ['memory', 'sqlite'] as const) {
   test(`[${backend}] authority: a stolen administrator token alone cannot widen anything, and nothing changes`, async () => {
@@ -48,7 +48,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const t = await w.login('adminA'); const stop = (p: string, body?: unknown, m = 'POST') => w.req(m, p, { token: t, body, unconfirmed: true });
       assert.equal((await stop(`/v1/agents/${w.agentId}/suspend`, { reason: 'stop' })).status, 200); assert.equal((await stop('/v1/killswitch', { on: true }, 'PUT')).status, 200); assert.equal((await stop('/v1/admin/users/approver2A/disable')).status, 200);
       const texts: string[] = [];
-      for (const [m, p, body] of acts(w)) { const r = await w.req(m, p, { token: t, body: { ...body, confirmPassword: PW.adminA } }); texts.push(r.text); if (/resolve/.test(p)) assert.equal(r.status, 404); else assert.ok(r.status < 300, `${m} ${p} -> ${r.status} ${r.text}`); }
+      for (const [m, p, body] of acts(w)) { const r = await w.req(m, p, { token: t, body: { ...body, confirmPassword: PW.adminA } }); texts.push(r.text); if (/resolve|resume/.test(p)) assert.equal(r.status, 404); else assert.ok(r.status < 300, `${m} ${p} -> ${r.status} ${r.text}`); }
       for (const x of [...texts, JSON.stringify(w.logs), w.fw.audit.exportJsonl('orgA'), JSON.stringify(w.fw.policies.current('orgA'))]) assert.ok(!x.includes(PW.adminA) && !x.includes('confirmPassword'));
       assert.equal(w.fw.audit.verify('orgA').ok, true);
     } finally { await w.close(); }

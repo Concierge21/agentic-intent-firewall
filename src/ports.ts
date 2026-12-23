@@ -28,6 +28,8 @@ export interface DirectoryPort {
   setKeyIssuedAt(agentId: string, ts: number): void;
   setOrgSuspended(orgId: string, on: boolean): void;
   taintSession(sessionId: string, source: string, injection: boolean): void;
+  /** C11: gives an ended session time again and adds `mark` to its history, in one step. Never shortens it. */
+  resumeSession(orgId: string, sessionId: string, mark: string, until: number): void;
   /** Batch 7.3 (read-only): every agent registered in `orgId`, any status. Never another organization's. */
   listAgents(orgId: string): AgentRecord[];
 }

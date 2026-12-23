@@ -230,6 +230,10 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       // C11: APPROVED also needs the caller's password (403 STEP_UP_REQUIRED / STEP_UP_FAILED); REJECTED only tightens and does not
       handler: async (c) => (noPasswordIn(c.body, c.body.password), ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
         c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }) : undefined))) },
+    // C11: the session ended before the approval was used; reopens it for that one operation (needs the caller's password)
+    { method: 'POST', path: '/v1/approvals/:approvalId/resume', access: A('session:open'), stepUp: true, params: { approvalId: RE.approval }, body: ONLY_CONFIRM,
+      // the await leaves the server's transaction: the engine opens its own, so that the record of a refusal is kept
+      handler: async (c) => { await undefined; return ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed)); } },
     { method: 'POST', path: '/v1/approvals/:approvalId/revoke', access: A('approval:decide'), params: { approvalId: RE.approval },
       handler: (c) => {
         fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId);            // B4-F5: another tenant's or a non-existent id is 404 (NOT_FOUND), like every other route

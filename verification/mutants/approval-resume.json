@@ -1,0 +1,103 @@
+{
+ "tests": [
+  "test/http/approval-resume.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "RS1 any other action",
+   "file": "src/gateway.ts",
+   "old": "if (resumed.length && !(approval && resumed.includes(RESUMED + approval.id)))",
+   "new": "if (false)"
+  },
+  {
+   "id": "RS2 another approval of the session",
+   "file": "src/gateway.ts",
+   "old": "!(approval && resumed.includes(RESUMED + approval.id))",
+   "new": "!approval"
+  },
+  {
+   "id": "RS3 no approval demanded",
+   "file": "src/gateway.ts",
+   "old": "if (resumed.length) tighten('REQUIRE_APPROVAL', 'SESSION_RESUMED'",
+   "new": "if (false) tighten('REQUIRE_APPROVAL', 'SESSION_RESUMED'"
+  },
+  {
+   "id": "RS4 undecided or used approval",
+   "file": "src/gateway.ts",
+   "old": "if (!v.ok) return no(",
+   "new": "if (false && !v.ok) return no("
+  },
+  {
+   "id": "RS5 quarantine",
+   "file": "src/gateway.ts",
+   "old": "if (s.injectionSuspected) no(",
+   "new": "if (false) no("
+  },
+  {
+   "id": "RS6 suspended agent",
+   "file": "src/gateway.ts",
+   "old": "if (agent.status !== 'active') no(",
+   "new": "if (false) no("
+  },
+  {
+   "id": "RS7 kill switch",
+   "file": "src/gateway.ts",
+   "old": "if (this.registry.orgs.get(orgId)!.suspended) no('the org",
+   "new": "if (false) no('the org"
+  },
+  {
+   "id": "RS8 live session",
+   "file": "src/gateway.ts",
+   "old": "if (s.expiresAt > now && !marked) no(",
+   "new": "if (false) no("
+  },
+  {
+   "id": "RS9 outlives the approval",
+   "file": "src/gateway.ts",
+   "old": "this.registry.resumeSession(orgId, s.id, mark, a.expiresAt)",
+   "new": "this.registry.resumeSession(orgId, s.id, mark, a.expiresAt + 3_600_000)"
+  },
+  {
+   "id": "RS10 no audit",
+   "file": "src/gateway.ts",
+   "old": "this.adminAudit(orgId, 'session.resumed', { by: userId,",
+   "new": "this.adminAudit(orgId, 'session.touched', { by: userId,"
+  },
+  {
+   "id": "RS11 permission",
+   "file": "src/gateway.ts",
+   "old": "resumeForApproval(userId: string, orgId: string, approvalId: string, condition?: () => void): { approvalId: string; sessionId: string; agentId: string; expiresAt: number } {\n    this.guard(userId, orgId, 'session:open');",
+   "new": "resumeForApproval(userId: string, orgId: string, approvalId: string, condition?: () => void): { approvalId: string; sessionId: string; agentId: string; expiresAt: number } {"
+  },
+  {
+   "id": "RS12 late sign-out",
+   "file": "src/gateway.ts",
+   "old": "condition?.(); const now = this.now(); const a",
+   "new": "const now = this.now(); const a"
+  },
+  {
+   "id": "RS13 no password",
+   "file": "src/http/server.ts",
+   "old": "access: A('session:open'), stepUp: true, params: { approvalId",
+   "new": "access: A('session:open'), params: { approvalId"
+  },
+  {
+   "id": "RS14 refusal lost",
+   "file": "src/http/server.ts",
+   "old": "{ await undefined; return ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed)); }",
+   "new": "{ return fw.backend.tx(() => ok(fw.resumeForApproval(me(c).userId, me(c).orgId, c.params.approvalId, c.confirmed))); }"
+  },
+  {
+   "id": "RS15 sqlite tenant",
+   "file": "src/sqlite/stores.ts",
+   "old": "WHERE id=? AND org_id=?`, until, mark, sessionId, orgId)",
+   "new": "WHERE id=? AND ?<>''`, until, mark, sessionId, orgId)"
+  },
+  {
+   "id": "RS16 shortens",
+   "file": "src/sqlite/stores.ts",
+   "old": "SET expires_at=max(expires_at,?)",
+   "new": "SET expires_at=min(expires_at,?)"
+  }
+ ]
+}

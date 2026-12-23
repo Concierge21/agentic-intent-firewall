@@ -107,6 +107,10 @@ export class Registry {
     const s = this.sessions.get(sessionId); if (!s) throw new AifError('NOT_FOUND', 'session');
     s.tainted = true; s.taintSources.push(source); if (injection) s.injectionSuspected = true;
   }
+  resumeSession(orgId: string, sessionId: string, mark: string, until: number): void {
+    const s = this.sessions.get(sessionId); if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
+    s.expiresAt = Math.max(s.expiresAt, until); s.taintSources.push(mark);
+  }
 
   /** Trusted-backend API (called by the owner's application, never reachable by the agent). */
   openSession(p: { orgId: string; agentId: string; userId: string; instruction: string; scopeTools?: string[]; ttlMs: number }, now: number): SessionRecord {

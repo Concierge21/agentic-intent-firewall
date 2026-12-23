@@ -20,7 +20,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'POST /v1/tools': () => ({ name: `matrix_tool_${++uniq}`, kind: 'read', adapter: 'crm', params: {} }),
   'POST /v1/agents': () => ({ name: 'matrix', grants: { get_customer: {} } }),
   'POST /v1/agents/:agentId/suspend': () => ({ reason: 'matrix' }),
-  'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}),
+  'POST /v1/agents/:agentId/reinstate': () => ({}), 'POST /v1/agents/:agentId/rotate-key': () => ({}), 'POST /v1/approvals/:approvalId/resume': () => ({}),
   'POST /v1/sessions': () => ({ agentId: FAKE.agentId, instruction: 'matrix' }),
   'PUT /v1/sessions/:sessionId/contract': () => ({ contract: { objective: 'matrix' }, expectedVersion: 1 }),
   'PUT /v1/dlp-policy': () => ({ policy: { piiInWrites: 'approve' }, expectedVersion: 99 }),
@@ -60,7 +60,7 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/approvals': 'approval:decide',
   'GET /v1/approvals/:approvalId': 'approval:decide',
   'POST /v1/approvals/:approvalId/decision': 'approval:decide',
-  'POST /v1/approvals/:approvalId/revoke': 'approval:decide',
+  'POST /v1/approvals/:approvalId/revoke': 'approval:decide', 'POST /v1/approvals/:approvalId/resume': 'session:open',
   'GET /v1/executions': 'execution:read',
   'GET /v1/executions/:executionId': 'execution:read',
   'POST /v1/executions/:executionId/resolve': 'execution:resolve',
@@ -105,7 +105,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 48, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
+      assert.equal(adminRoutes.length, 49, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;

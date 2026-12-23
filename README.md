@@ -239,7 +239,7 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 | Admin, agents and tools (8) | `POST /v1/tools`, `POST /v1/agents`, `GET /v1/agents/:agentId`, `POST /v1/agents/:agentId/{suspend,reinstate,revoke,rotate-key}`, `GET /v1/agents/:agentId/scorecard` |
 | Admin, sessions (3) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `GET /v1/sessions/:sessionId/provenance` |
 | Admin, policy (6) | `POST /v1/policy/simulate`, `GET /v1/policies/{current,history,verify}`, `POST /v1/policies`, `PUT /v1/killswitch` |
-| Admin, approvals (4) | `GET /v1/approvals`, `GET /v1/approvals/:approvalId`, `POST /v1/approvals/:approvalId/decision`, `POST /v1/approvals/:approvalId/revoke` |
+| Admin, approvals (5) | `GET /v1/approvals`, `GET /v1/approvals/:approvalId`, `POST /v1/approvals/:approvalId/decision`, `POST /v1/approvals/:approvalId/revoke`, `POST /v1/approvals/:approvalId/resume` (the agent's session ended first; needs `session:open` and your password) |
 | Admin, executions (3) | `GET /v1/executions`, `GET /v1/executions/:executionId`, `POST /v1/executions/:executionId/resolve` |
 | Admin, audit and status (5) | `GET /v1/status`, `GET /v1/audit`, `GET /v1/audit/verify`, `GET /v1/audit/export`, `GET /v1/incidents` |
 | Agent (7) | `POST /v1/agent/authorize`, `POST /v1/agent/execute`, `POST /v1/agent/submit`, `GET /v1/agent/executions/:executionId`, `GET /v1/agent/executions`, `GET /v1/agent/approvals/:approvalId`, `POST /v1/agent/sessions/:sessionId/content` |
