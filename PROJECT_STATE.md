@@ -5,7 +5,7 @@ As of 2026-12-23, after the completion work on `work/2026-12-completion`. This c
 | Item | State |
 |---|---|
 | Newest release candidate | `host-runtime-v1-rc1` |
-| Newest checkpoint | `completion-checkpoint-2026-12-23c`: the second sign-in factor is required for everyone. Earlier ones stay: `completion-checkpoint-2026-12-23b`, `completion-checkpoint-2026-12-23`, `completion-checkpoint-2026-12-22b`, `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
+| Newest checkpoint | `completion-checkpoint-2026-12-23d`: isolation is the default, audit findings repaired, patterns per organization. Earlier ones stay: `completion-checkpoint-2026-12-23c`, `completion-checkpoint-2026-12-23b`, `completion-checkpoint-2026-12-23`, `completion-checkpoint-2026-12-22b`, `completion-checkpoint-2026-12-22`, `migration-checkpoint-2026-12-23` |
 | Work since then | Branch `work/2026-12-completion`: the three High branches are merged (the originals are kept), 11 findings closed and 3 in part. No new release candidate |
 | Criteria (development) | PASS 2 (3, 5), PARTIAL 11, FAIL 2 (13, 14). The audit of 2026-12-23 lowered 1 and 2 |
 | Functional audit | 2026-12-23, by the author: 60 attempts, 46 held, 14 did not. `audit/2026-12-23/REPORT.md`. With the connector host: 47 and 13. With the findings repaired: **55 and 5**, `audit/2026-12-23-findings/README.md` |
