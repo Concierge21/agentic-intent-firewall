@@ -24,6 +24,8 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | **Connector host** (`c658e11`, clean clone) | **707 of 707** | **67 of 67** |
 | **Agent isolation** (`167e1de`, clean clone) | **715 of 715** | **67 of 67** |
 | Isolation as the default (`b9583f5`, clean clone) | 725 of 726 (**) | 67 of 67 |
+| **Audit findings repaired** (`dca4d6d`, clean clone) | **741 of 741** | **67 of 67** |
+| **Patterns per organization** (`@CODE@`, clean clone) | **@FULL@** | **67 of 67** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.
