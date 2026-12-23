@@ -10,7 +10,7 @@ import { AifError } from '../types.ts';
 import { MAX_REQUEST_FRAME, lineReader } from './protocol.ts';
 import type { AgentEngine } from './protocol.ts';
 
-export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number; /** files and folders of AIF; an agent room checks that the agent sees none of them */ secret?: string[]; /** those of them that hold keys and passwords: their values must not leave a room */ keys?: string[] }
+export interface EngineOwnerOptions { socketPath: string; maxInflight?: number; maxInflightPerConnection?: number; maxConnections?: number; /** a client that does not read its replies for this long is disconnected */ stallMs?: number; /** files and folders of AIF; an agent room checks that the agent sees none of them */ secret?: string[]; /** those of them that hold keys and passwords: their values must not leave a room */ keys?: string[]; /** the keeper's look at a room, when this engine is inside the boundary; otherwise the engine looks itself */ boundary?: { verify(pid: number, workspace: string, secret: string[]): Promise<VerifiedRoom>; alive(r: VerifiedRoom): boolean; end(r: VerifiedRoom): void } }
 export interface EngineOwner { socketPath: string; stats(): { connections: number; inflight: number; refused: number }; close(o?: { drainMs?: number }): Promise<void> }
 
 const STR = ['apiKey', 'sessionId', 'tool'] as const, OPT = ['idempotencyKey', 'approvalId', 'requestId'] as const;
@@ -34,13 +34,14 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
     throw new AifError('CONFIG', `ENGINE_SOCKET_INSECURE: ${dir} must be a directory owned by this user with mode 0700`);
   const lock = acquireLock(socketPath + '.lock'); if (!lock) throw new AifError('CONFLICT', 'ENGINE_ALREADY_OWNED: another process already serves this engine socket');
   const max = o.maxInflight ?? 256, perConn = o.maxInflightPerConnection ?? 64;
+  const alive = (r: VerifiedRoom) => (o.boundary ? o.boundary.alive(r) : roomAlive(r));
   const conns = new Set<net.Socket>(); let inflight = 0, refused = 0, closing = false; let idle: (() => void) | undefined;
   const server = net.createServer((c) => {
     if (closing) { c.destroy(); return; }
     conns.add(c); let mine = 0;
     // Whoever reaches this socket runs under AIF's account. Only a room that this engine has examined itself counts as another place.
-    let room: VerifiedRoom | undefined, was = false, name = '';
-    const place = () => { if (room && !roomAlive(room)) room = undefined; return room ? 'room' as const : was ? 'room-ended' as const : 'same-account' as const; };
+    let room: VerifiedRoom | undefined, was = false, name = '', watch: NodeJS.Timeout | undefined;
+    const place = () => { if (room && !alive(room)) room = undefined; return room ? 'room' as const : was ? 'room-ended' as const : 'same-account' as const; };
     // A client that sends but never reads must not make the owner hold its replies without limit: stop reading until it catches up.
     let stalled: NodeJS.Timeout | undefined;
     const send = (m: unknown) => {
@@ -48,7 +49,7 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
       c.pause(); stalled = setTimeout(() => c.destroy(), o.stallMs ?? 30_000);
     };
     c.on('drain', () => { clearTimeout(stalled); stalled = undefined; c.resume(); });
-    c.on('error', () => { /* the close event follows */ }); c.on('close', () => { clearTimeout(stalled); conns.delete(c); });
+    c.on('error', () => { /* the close event follows */ }); c.on('close', () => { clearTimeout(stalled); clearInterval(watch); conns.delete(c); });
     c.on('data', lineReader(MAX_REQUEST_FRAME, (line) => {
       let f: any; try { f = JSON.parse(line); } catch { c.destroy(); return; }
       const i = f?.i; if (!Number.isSafeInteger(i)) { c.destroy(); return; }
@@ -62,8 +63,10 @@ export async function serveEngine(engine: AgentEngine, o: EngineOwnerOptions): P
           if (f.m === 'places') send({ i, r: { secret: o.secret ?? [], keys: o.keys ?? [] } });
           else if (f.m === 'room') {
             if (!Number.isSafeInteger(f.p?.pid) || typeof f.p?.workspace !== 'string') throw new AifError('INVALID', 'room needs pid and workspace');
-            room = undefined; was = true; try { room = verifyRoom(f.p.pid, f.p.workspace, [...(o.secret ?? []), dir]); } catch (e) { if (!(e instanceof RoomNotVerified)) throw e; engine.agentRoomVerified?.(id, false, e.message); throw new AifError('ROOM_NOT_VERIFIED', `the agent room was examined and refused: ${e.message}`); }
+            const who = engine.agentOfRoom?.(id); room = undefined; was = true; clearInterval(watch); let seen: VerifiedRoom; try { const hide = [...(o.secret ?? []), dir]; seen = o.boundary ? await o.boundary.verify(f.p.pid, f.p.workspace, hide) : verifyRoom(f.p.pid, f.p.workspace, hide); room = seen; } catch (e) { if (!(e instanceof RoomNotVerified)) throw e; engine.agentRoomVerified?.(id, false, e.message); throw new AifError('ROOM_NOT_VERIFIED', `the agent room was examined and refused: ${e.message}`); }
             name = sha256([f.p.workspace, room.pid, room.started].join('\0')).slice(0, 24); engine.agentRoomVerified?.(id, true, ''); send({ i, r: null });
+            // Suspended, stopped or over: the room ends, not only its access. The launcher has no part in this.
+            if (who && engine.agentMayRun) watch = setInterval(() => { let go = false; try { go = engine.agentMayRun!(who); } catch { /* cannot be known: stop */ } if (go) return; clearInterval(watch); room = undefined; if (alive(seen)) o.boundary?.end(seen); c.destroy(); }, 1000).unref();
           }
           else if (f.m === 'outbound' && engine.agentOutboundPermit) { need(); send({ i, r: await engine.agentOutboundPermit(id, of, from) }); }
           else if (f.m === 'outbound-record' && engine.agentOutboundRecord) { need(); await engine.agentOutboundRecord(id, of, f.p.what, from); send({ i, r: null }); }

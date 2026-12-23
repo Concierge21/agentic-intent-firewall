@@ -993,10 +993,11 @@ export class Firewall {
    * Refusals and uses of an exception are recorded once per agent, place and start.
    */
   agentCalledFrom(credential: unknown, place: Place, address = ''): string {
-    if (place === 'room') return `room:${address}`; const p = this.o.agentIsolation;
-    if (place === 'elsewhere' && p.remoteAgents?.includes(address)) return `computer:${address}`;
+    const p = this.o.agentIsolation, listed = place === 'room' || (place === 'elsewhere' && p.remoteAgents?.includes(address) === true); const at = place === 'room' ? `room:${address}` : `computer:${address}`;
+    if (listed && p.protectedEngine) return at;
     const a = this.creds.behind(credential); if (!a) return 'unknown';                    // the call itself answers UNAUTHENTICATED
-    const x = p.exception && p.exception.until > this.now() && place !== 'elsewhere' && p.exception.agents.includes(a.id) ? p.exception : undefined;
+    const x = p.exception && p.exception.until > this.now() && (listed || place !== 'elsewhere') && p.exception.agents.includes(a.id) ? p.exception : undefined;
+    const why = listed ? 'AIF itself is not protected: other programs of its account can read its keys. Start it inside the boundary (docs/platform/BOUNDARY.md)' : `${WHERE[place]}. AIF accepts agents only from an agent room it has verified (docs/platform/AGENT_ROOM.md)`;
     const key = `${a.id}:${place}:${x ? 'x' : ''}`;
     if (!this.badPlaces.has(key)) {
       this.badPlaces.add(key); const cid = this.cid();
@@ -1004,13 +1005,20 @@ export class Firewall {
         this.audit.append(a.orgId, 'agent.not_isolated', cid, { agentId: a.id, place, refused: !x, ...(x ? { exceptionUntil: new Date(x.until).toISOString(), reason: x.reason } : {}) }, this.now());
         this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, x
           ? `Agent '${a.name}' acts WITHOUT isolation because of the development exception until ${new Date(x.until).toISOString()} (${x.reason}). It could go around AIF.`
-          : `Agent '${a.name}' was refused: ${WHERE[place]}. Run it in an agent room (docs/platform/AGENT_ROOM.md).`);
+          : `Agent '${a.name}' was refused: ${why}.`);
       });
     }
-    if (!x) throw new AifError('AGENT_NOT_ISOLATED', `${WHERE[place]}. AIF accepts agents only from an agent room it has verified (docs/platform/AGENT_ROOM.md)`);
-    return `exception:${place}`;
+    if (!x) throw new AifError(listed ? 'ENGINE_NOT_PROTECTED' : 'AGENT_NOT_ISOLATED', why);
+    return listed ? at : `exception:${place}`;
   }
   isolationStatus() { return describeIsolation(this.o.agentIsolation, this.now()); }
+  /** Whose room is it? Asked with the ticket the room was reported with. */
+  agentOfRoom(credential: unknown): { agentId: string; sessionId?: string } | undefined { const a = this.creds.behind(credential); return a ? { agentId: a.id, sessionId: this.creds.sessionBehind(credential) } : undefined; }
+  /** Asked every second for each room: may the agent in it go on? If not, the room is ended, so a stopped agent does not go on working and waiting. */
+  agentMayRun(who: { agentId: string; sessionId?: string }): boolean {
+    const a = this.registry.agents.get(who.agentId), s = who.sessionId ? this.registry.sessions.get(who.sessionId) : undefined; if (!a || a.status !== 'active' || this.registry.orgs.get(a.orgId)?.suspended !== false) return false;
+    return !who.sessionId || (!!s && s.expiresAt > this.now() && !s.taintSources.some((x) => x.startsWith('quarantine:')));
+  }
   /** The engine examined an agent room (src/agent-room/verify.ts). */
   agentRoomVerified(credential: unknown, ok: boolean, detail: string): void {
     const a = this.creds.behind(credential); if (!a) return; const cid = this.cid();

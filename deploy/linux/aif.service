@@ -1,27 +1,19 @@
-# AIF under an account of its own (docs/platform/OWN_ACCOUNT.md). Nothing here opens a port to the outside.
+# AIF inside its boundary (docs/platform/BOUNDARY.md). Nothing here opens a port to the outside.
+# The keeper starts as root, with the eleven powers it needs and no other; the engine it starts runs as 'aif', without any.
 [Unit]
 Description=Agentic Intent Firewall
-After=network.target
+After=network.target nftables.service
 
 [Service]
-User=aif
-Group=aif
-# /var/lib/aif: database, keys. /var/lib/aif-anchors: rollback anchors, never in the same backup. /etc/aif: connectors.json and provider passwords.
-StateDirectory=aif aif-anchors
-StateDirectoryMode=0700
-RuntimeDirectory=aif
-RuntimeDirectoryMode=0700
-ConfigurationDirectory=aif
-Environment=AIF_REQUIRE_OWN_ACCOUNT=1
-Environment=NODE_ENV=production
-Environment=AIF_DB_PATH=/var/lib/aif/aif.db AIF_ANCHOR_DIR=/var/lib/aif-anchors AIF_SIGNING_KEY_FILE=/var/lib/aif/signing.key AIF_KEYRING_DIR=/var/lib/aif/keyring
-Environment=AIF_HTTP_HOST=127.0.0.1 AIF_HTTP_PORT=4180 AIF_ENGINE_SOCKET=/run/aif/engine.sock AIF_CONNECTORS_FILE=/etc/aif/connectors.json
-ExecStart=/usr/bin/node --no-warnings /opt/aif/src/server-main.ts
+ExecStart=/usr/bin/node --no-warnings /opt/aif/src/boundary/main.ts start /etc/aif/boundary.json
 Restart=on-failure
 RestartSec=2
+KillMode=mixed
+TimeoutStopSec=40
 UMask=0077
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_PTRACE CAP_NET_ADMIN
 NoNewPrivileges=yes
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelModules=yes

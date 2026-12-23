@@ -16,14 +16,14 @@ class Lost extends Error { sent: boolean; code: string; constructor(code: string
  */
 export class EngineClient implements AgentEngine, CredentialSource {
   private path: string; private timeoutMs: number; private conn?: Promise<net.Socket>;
-  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room?: unknown;
+  private waiting = new Map<number, { ok: (v: any) => void; err: (e: Error) => void }>(); private n = 0; private closed = false; private room?: unknown; private given?: net.Socket; private used = false;
   /** timeoutMs must be longer than the engine's own adapter timeout, or slow successes are reported as UNKNOWN. */
-  constructor(socketPath: string, o: { timeoutMs?: number } = {}) { this.path = socketPath; this.timeoutMs = o.timeoutMs ?? 60_000; }
+  constructor(socketPath: string, o: { timeoutMs?: number; /** an open connection handed over by whoever may open one. There is no second */ socket?: net.Socket } = {}) { this.path = socketPath; this.given = o.socket; this.timeoutMs = o.timeoutMs ?? 60_000; }
 
   private connect(): Promise<net.Socket> {
     if (this.closed) return Promise.reject(new Lost('ENGINE_CLIENT_CLOSED', false));
     return (this.conn ??= new Promise<net.Socket>((ok, err) => {
-      const s = net.connect(this.path); let up = false;
+      if (this.used) { err(new Lost('ENGINE_UNAVAILABLE', false)); return; } const s = this.given ?? net.connect(this.path); this.used = !!this.given; let up = false;
       const gone = () => { this.conn = undefined; const w = [...this.waiting.values()]; this.waiting.clear(); for (const x of w) x.err(new Lost('ENGINE_CONNECTION_LOST', true)); if (!up) err(new Lost('ENGINE_UNAVAILABLE', false)); };
       s.on('error', () => { /* the close event follows */ }); s.on('close', gone);
       s.on('data', lineReader(MAX_REPLY_FRAME, (line) => {
@@ -31,7 +31,7 @@ export class EngineClient implements AgentEngine, CredentialSource {
         const w = this.waiting.get(f?.i); if (!w) return; this.waiting.delete(f.i);
         if (f.e) w.err(new AifError(String(f.e.code), String(f.e.message))); else w.ok(f.r);
       }, () => s.destroy()));
-      s.on('connect', () => { up = true; if (this.room) s.write(JSON.stringify({ i: ++this.n, m: 'room', p: this.room }) + '\n'); ok(s); });       // said again on every new connection, before any call
+      const open = () => { up = true; if (this.room) s.write(JSON.stringify({ i: ++this.n, m: 'room', p: this.room }) + '\n'); ok(s); }; if (this.given) { if (s.destroyed) gone(); else open(); } else s.on('connect', open);       // said again on every new connection, before any call
     }));
   }
   private async call(m: string, p: unknown): Promise<any> {

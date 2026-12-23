@@ -87,6 +87,9 @@ export class CredentialAuthority {
     return a && a.status !== 'revoked' ? a : null;
   }
 
+  /** The session a ticket opens. */
+  sessionBehind(raw: unknown): string | undefined { return typeof raw === 'string' && raw.startsWith(TICKET_PREFIX) ? this.ticket(raw)?.sessionId : undefined; }
+
   /* ---------------------------------------------------------------- issue and renewal */
   private grant(a: AgentRecord, s: SessionRecord, publicKey: string, workspace: string, now: number, x: { family: string; gen: number; before?: string[]; until?: number; via: string }): IssuedCredential {
     const r: AgentCredentialRecord = { id: randomId('crd'), family: x.family, gen: x.gen, orgId: a.orgId, agentId: a.id, sessionId: s.id, userId: s.userId, workspace, publicKey, tools: this.toolsOf(a, s, x.before), context: this.context(a, s), epoch: a.epoch, issuedAt: now, expiresAt: Math.min(now + this.d.ttlMs, s.expiresAt, x.until ?? Infinity) };

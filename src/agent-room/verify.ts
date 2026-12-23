@@ -15,13 +15,14 @@ const nsOf = (pid: number | 'self') => NS.map((n) => fs.readlinkSync(`/proc/${pi
 const WRITABLE = /^(\/proc|\/tmp|\/home\/agent|\/aif\/link|\/dev\/(shm|null|zero|full|random|urandom))$/;
 const unescape = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
 
-export function verifyRoom(pid: number, workspace: string, secret: string[]): VerifiedRoom {
+/** `taken`: accounts that belong to AIF. A room never runs under one of them. */
+export function verifyRoom(pid: number, workspace: string, secret: string[], taken: Array<{ uid: number; gid: number }> = []): VerifiedRoom {
   if (process.platform !== 'linux') no('agent rooms can be verified on Linux only');
   if (!Number.isSafeInteger(pid) || pid < 2) no('no such process');
   try {
     const st = Object.fromEntries(fs.readFileSync(`/proc/${pid}/status`, 'utf8').split('\n').map((l) => [l.split(':')[0], l.slice(l.indexOf(':') + 1).trim()])); const before = stat(pid);
     const uids = [...st.Uid.split(/\s+/), ...st.Gid.split(/\s+/)].map(Number), me = process.getuid!(); const sameUser = fs.readlinkSync(`/proc/${pid}/ns/user`) === fs.readlinkSync('/proc/self/ns/user');
-    if (uids.some((u) => u === 0) && me === 0) no('it runs as administrator'); if (uids[0] === me && sameUser) no("it runs under AIF's own account"); if (new Set(uids.slice(0, 4)).size !== 1) no('it could switch its account');
+    if (uids.some((u) => u === 0) && me === 0) no('it runs as administrator'); if ((uids[0] === me && sameUser) || taken.some((t) => uids.slice(0, 4).includes(t.uid) || uids.slice(4).includes(t.gid))) no("it runs under AIF's own account"); if (new Set(uids.slice(0, 4)).size !== 1) no('it could switch its account');
     if (me === 0 && st.Groups && st.Groups.split(/\s+/).some((g) => Number(g) === 0)) no('it is in the administrator group');
     for (const k of ['CapEff', 'CapPrm', 'CapInh', 'CapAmb', ...(sameUser ? ['CapBnd'] : [])]) if (!/^0+$/.test(st[k])) no(`it has administrator powers (${k})`);
     if (st.NoNewPrivs !== '1') no('it could gain powers'); if (st.Seccomp !== '2') no('the filter for system calls is missing');

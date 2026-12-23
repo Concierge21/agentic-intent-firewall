@@ -6,23 +6,31 @@
  * What stays possible: an agent can put knowledge into its own words, or cut it into small encoded pieces. No inspection of content prevents that.
  * So the second half of the protection is WHO receives it: the sign-in is AIF's (filter.ts), so nothing reaches somebody else's account.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { SENSITIVE_KEY, redactTerms, redactValue } from '../dlp.ts';
 import type { Term } from '../dlp.ts';
 import { inspectText } from '../normalize.ts';
 
 export class OutboundRefused extends Error { code: string; constructor(code: string, m: string) { super(m); this.code = code; } }
 const strip = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
+export interface SealedKnown { salt: string; widths: number[]; maybe: string; digests: string[] }
+/** 13 bits, only to decide quickly where an exact comparison is worth it. */
+const rough = (s: string, from: number, n: number): number => { let h = 0x811c9dc5; for (let i = from; i < from + n; i++) { h = Math.imul(h ^ s.charCodeAt(i), 0x5bd1e995); h ^= h >>> 13; } return (h ^ (h >>> 16)) & 8191; };
 /** Finds verbatim pieces of known texts. Short values: every piece of 12 characters, also backwards. Long files: pieces of 24. */
 export class Known {
   private short = new Set<string>(); private long = new Set<string>();
   secret(v: string): void { const s = strip(v); if (s.length < 8) return; const w = Math.min(12, s.length); for (const t of [s, [...s].reverse().join('')]) for (let i = 0; i + w <= t.length; i++) this.short.add(t.slice(i, i + w)); this.widths.add(w); }
   private widths = new Set<number>();
   file(v: string): void { const s = strip(v); if (s.length < 24) return this.secret(s); for (let i = 0; i + 24 <= s.length; i += 6) this.long.add(s.slice(i, i + 24)); }
-  get empty(): boolean { return !this.short.size && !this.long.size; }
+  private sealed?: { salt: string; widths: number[]; maybe: Uint8Array; digests: Set<string> };
+  /** The same values in a form that recognises them and does not contain them: for a process that must not hold AIF's keys. */
+  seal(): SealedKnown { const salt = randomBytes(16).toString('hex'), maybe = new Uint8Array(1024), digests: string[] = []; for (const p of this.short) { const m = rough(p, 0, p.length); maybe[m >> 3] |= 1 << (m & 7); digests.push(hash(salt + p)); } return { salt, widths: [...this.widths], maybe: Buffer.from(maybe).toString('base64'), digests: digests.sort() }; }
+  recognise(k: SealedKnown): void { if (k.digests.length) this.sealed = { salt: k.salt, widths: k.widths, maybe: Buffer.from(k.maybe, 'base64'), digests: new Set(k.digests) }; }
+  get empty(): boolean { return !this.short.size && !this.long.size && !this.sealed; }
   in(text: string): 'secret' | 'file' | undefined {
     if (this.empty) return undefined; const s = strip(text);
     for (const w of this.widths) for (let i = 0; i + w <= s.length; i++) if (this.short.has(s.slice(i, i + w))) return 'secret';
+    const z = this.sealed; if (z) for (const w of z.widths) for (let i = 0; i + w <= s.length; i++) { const m = rough(s, i, w); if (z.maybe[m >> 3] & (1 << (m & 7)) && z.digests.has(hash(z.salt + s.slice(i, i + w)))) return 'secret'; }
     if (this.long.size) for (let i = 0; i + 24 <= s.length; i++) if (this.long.has(s.slice(i, i + 24))) return 'file'; return undefined;
   }
 }

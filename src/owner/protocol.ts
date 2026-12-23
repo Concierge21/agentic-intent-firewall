@@ -27,6 +27,8 @@ export interface AgentEngine {
   /** AUD-2: told where the caller of a connection is; answers the workspace, or throws. */
   agentCalledFrom?(credential: unknown, place: 'room' | 'same-account' | 'room-ended', address?: string): string;
   agentRoomVerified?(credential: unknown, ok: boolean, detail: string): void;
+  agentOfRoom?(credential: unknown): { agentId: string; sessionId?: string } | undefined;
+  agentMayRun?(who: { agentId: string; sessionId?: string }): boolean;
   agentOutboundPermit?(proof: string, sessionId: string, from?: string): OutboundPermit | Promise<OutboundPermit>;
   agentOutboundRecord?(proof: string, sessionId: string, what: unknown, from?: string): void | Promise<void>;
 }

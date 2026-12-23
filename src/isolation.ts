@@ -1,5 +1,5 @@
 /**
- * Default: an agent may act only from an agent room that THIS engine has looked at itself (src/agent-room/verify.ts). Everything else is refused:
+ * Default: an agent may act only when the engine is inside its boundary, and only from an agent room that was looked at (src/agent-room/verify.ts). Everything else is refused:
  * AIF's own account, the administrator, other accounts on this computer, places that cannot be determined, and other computers.
  * Two ways to widen it, both the owner's, both written down in every start line, in the status and in the audit:
  *  - remote agents: exact addresses of other computers. AIF cannot see how an agent runs there; the owner vouches for it;
@@ -11,7 +11,11 @@ import os from 'node:os';
 import { modeTooOpen } from './platform.ts';
 
 export interface DevelopmentException { agents: string[]; until: number; reason: string; /** the named agents are test programs that read nothing AIF does not see: their changes are not held for that reason */ readsNothingElse?: boolean }
-export interface IsolationPolicy { remoteAgents?: string[]; exception?: DevelopmentException }
+/**
+ * `protectedEngine`: this engine runs inside the boundary (src/boundary), and that was tested. Without it any program of AIF's account can read the keys and
+ * provider passwords, so a room around the agent proves nothing: then no agent is accepted, wherever it runs. Set by the program that starts the engine, never by a file.
+ */
+export interface IsolationPolicy { protectedEngine?: boolean; remoteAgents?: string[]; exception?: DevelopmentException }
 export class IsolationConfigError extends Error {}
 const bad = (m: string): never => { throw new IsolationConfigError(m); };
 export const MAX_EXCEPTION_MS = 24 * 3_600_000;
@@ -44,7 +48,7 @@ export function isolationFromEnv(env: NodeJS.ProcessEnv, s: Surroundings = {}, n
   if (f) { if (modeTooOpen(fs.statSync(f).mode, 0o022)) bad(`${f} can be changed by other accounts; chmod 600 it`); let raw: unknown; try { raw = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { bad(`${f} is not valid JSON`); } p.exception = parseException(raw, now, { ...s, production: s.production ?? env.NODE_ENV === 'production' }); }
   return p;
 }
-export function describeIsolation(p: IsolationPolicy, now: number, platform = process.platform): { mode: 'ENFORCED' | 'WEAKENED_FOR_DEVELOPMENT'; roomsPossible: boolean; remoteAgents: string[]; exception?: { agents: string[]; until: string; reason: string; readsNothingElse?: true } } {
+export function describeIsolation(p: IsolationPolicy, now: number, platform = process.platform): { mode: 'ENFORCED' | 'WATCHING_ONLY' | 'WEAKENED_FOR_DEVELOPMENT'; protectedEngine: boolean; roomsPossible: boolean; remoteAgents: string[]; exception?: { agents: string[]; until: string; reason: string; readsNothingElse?: true } } {
   const x = p.exception && p.exception.until > now ? p.exception : undefined;
-  return { mode: x ? 'WEAKENED_FOR_DEVELOPMENT' : 'ENFORCED', roomsPossible: platform === 'linux', remoteAgents: p.remoteAgents ?? [], ...(x ? { exception: { agents: x.agents, until: new Date(x.until).toISOString(), reason: x.reason, ...(x.readsNothingElse ? { readsNothingElse: true as const } : {}) } } : {}) };
+  return { mode: x ? 'WEAKENED_FOR_DEVELOPMENT' : p.protectedEngine ? 'ENFORCED' : 'WATCHING_ONLY', protectedEngine: p.protectedEngine === true, roomsPossible: platform === 'linux' && p.protectedEngine === true, remoteAgents: p.remoteAgents ?? [], ...(x ? { exception: { agents: x.agents, until: new Date(x.until).toISOString(), reason: x.reason, ...(x.readsNothingElse ? { readsNothingElse: true as const } : {}) } } : {}) };
 }
