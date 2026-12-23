@@ -1,7 +1,9 @@
 {
  "note": "For commit 167e1de. The code it breaks was replaced on 2026-12-23; the current set is default-deny.json.",
  "tests": [
-  "test/agent-room/agent-room.test.ts"
+  "test/agent-room/agent-room.test.ts",
+  "test/agent-room/isolation.test.ts",
+  "test/agent-room/outbound.test.ts"
  ],
  "mutants": [
   {
@@ -13,26 +15,26 @@
   {
    "id": "AR2-strict",
    "file": "src/gateway.ts",
-   "old": "if (strict) throw new AifError('AGENT_NOT_ISOLATED'",
-   "new": "if (false) throw new AifError('AGENT_NOT_ISOLATED'"
+   "old": "    if (!x) throw new AifError('AGENT_NOT_ISOLATED'",
+   "new": "    if (false) throw new AifError('AGENT_NOT_ISOLATED'"
   },
   {
    "id": "AR3-no-alarm",
    "file": "src/gateway.ts",
-   "old": "if (place === 'same-account') this.raiseIncident",
-   "new": "if (false) this.raiseIncident"
+   "old": "this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, x\n",
+   "new": "if (false) this.raiseIncident(a.orgId, 'AGENT_NOT_ISOLATED', 'high', a.id, undefined, cid, x\n"
   },
   {
    "id": "AR4-http-not-asked",
    "file": "src/http/server.ts",
-   "old": " fw.agentCalledFrom(tok, placeOf(req.socket, ip));",
+   "old": " fw.agentCalledFrom(tok, placeOf(req.socket, ip), ip);",
    "new": ""
   },
   {
    "id": "AR5-everyone-is-a-room",
    "file": "src/owner/server.ts",
-   "old": "let place: 'room' | 'same-account' = 'same-account';",
-   "new": "let place: 'room' | 'same-account' = 'room';"
+   "old": "return room ? 'room' as const : was",
+   "new": "return true ? 'room' as const : was"
   },
   {
    "id": "AR6-reconnect",
@@ -43,14 +45,14 @@
   {
    "id": "AR7-any-host",
    "file": "src/agent-room/filter.ts",
-   "old": "if (net.isIP(host) || !rules.some(",
-   "new": "if (false && !rules.some("
+   "old": "h.host === m[1].toLowerCase().replace(/\\.+$/, '') && h.port",
+   "new": "h.port"
   },
   {
    "id": "AR8-private-address",
    "file": "src/agent-room/filter.ts",
-   "old": "addressAllowed: o.addressAllowed }",
-   "new": "addressAllowed: () => true }"
+   "old": "!linkLocal(a) : publicAddress(a, f)",
+   "new": "!linkLocal(a) : true"
   },
   {
    "id": "AR9-network",
@@ -115,8 +117,8 @@
   {
    "id": "AR19-gateway-with-keys",
    "file": "src/mcp/server-main.ts",
-   "old": "try { fw.agentCalledFrom(env('AIF_AGENT_KEY'), 'same-account'); }",
-   "new": "try { /* nothing */ }"
+   "old": "  try { fw.agentCalledFrom(env('AIF_AGENT_KEY'), 'same-account'); } catch",
+   "new": "  try { /* nothing */ } catch"
   },
   {
    "id": "AR20-launcher-variables",
@@ -127,8 +129,8 @@
   {
    "id": "AR21-report-without-room",
    "file": "src/owner/server.ts",
-   "old": "f.m === 'refused' && place === 'room'",
-   "new": "f.m === 'refused'"
+   "old": " || f.m === 'outbound-record') { if",
+   "new": " ) { if"
   }
  ]
 }

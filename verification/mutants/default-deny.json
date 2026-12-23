@@ -188,8 +188,8 @@
   {
    "id": "DD31-permit-not-asked",
    "file": "src/agent-room/filter.ts",
-   "old": "const { terms } = await o.permit();",
-   "new": "const { terms } = await o.permit().catch(() => ({ terms: [] as string[] }));"
+   "old": "const terms = termsOf(await o.permit());",
+   "new": "const terms = termsOf(await o.permit().catch(() => ({ terms: [] as string[] })));"
   },
   {
    "id": "DD32-other-host-name",
