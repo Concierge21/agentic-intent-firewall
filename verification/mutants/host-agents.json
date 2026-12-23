@@ -1,0 +1,73 @@
+{
+ "tests": [
+  "test/ops/independence.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "HA1-crash-stops-all",
+   "file": "src/ops/run-cycle.ts",
+   "old": "failed.push(`${role}: did not finish: ${why}`); said(`FAILED: ${why}`); }",
+   "new": "throw e; }"
+  },
+  {
+   "id": "HA2-crash-is-quiet",
+   "file": "src/ops/run-cycle.ts",
+   "old": "failed.push(`${role}: did not finish: ${why}`);",
+   "new": ""
+  },
+  {
+   "id": "HA3-with-network",
+   "file": "src/ops/spawn.ts",
+   "old": "return [UNSHARE!, '-rn'];",
+   "new": "return [UNSHARE!, '-r'];"
+  },
+  {
+   "id": "HA4-lost-connection-hangs",
+   "file": "src/ops/client.ts",
+   "old": "if (gone) return r(lost);",
+   "new": ""
+  },
+  {
+   "id": "HA5-readable-points",
+   "file": "src/ops/broker.ts",
+   "old": "this.o.targetKeyring, this.o.backupKey); log('recovery.point'",
+   "new": "this.o.targetKeyring); log('recovery.point'"
+  },
+  {
+   "id": "HA6-plain-copy-stays",
+   "file": "src/ops/recovery.ts",
+   "old": "finally { if (seal) fs.rmSync(work, { recursive: true, force: true }); }",
+   "new": "finally { /* */ }"
+  },
+  {
+   "id": "HA7-opened-copy-stays",
+   "file": "src/ops/independent.ts",
+   "old": "finally { if (work) fs.rmSync(work, { recursive: true, force: true }); }",
+   "new": "finally { /* */ }"
+  },
+  {
+   "id": "HA8-off-is-ignored",
+   "file": "src/host/manager.ts",
+   "old": "this.cfg.agents.everyHours > 0 && now >=",
+   "new": "now >="
+  },
+  {
+   "id": "HA9-never-started",
+   "file": "src/host/manager.ts",
+   "old": "void this.runAgents();",
+   "new": ""
+  },
+  {
+   "id": "HA10-left-running",
+   "file": "src/host/manager.ts",
+   "old": "if (this.cycle?.connected) this.cycle.send('stop'); await this.cycling;",
+   "new": ""
+  },
+  {
+   "id": "HA11-defense-not-first",
+   "file": "src/ops/run-cycle.ts",
+   "old": "await go('defense'); await go('maintenance',",
+   "new": "await go('maintenance',"
+  }
+ ]
+}

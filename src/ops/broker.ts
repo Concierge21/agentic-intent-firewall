@@ -19,7 +19,7 @@ import { changeHash, changeViews, classify, parsePatch, validateChange } from '.
 import type { ChangeRequest, GateView } from './changes.ts';
 import { runChecks, configHash, sourceHashes } from './checks.ts';
 import type { Target } from './checks.ts';
-import { TARGETS, createPoint, readPoint, testRestore } from './recovery.ts';
+import { TARGETS, createPoint, openPoint, readPoint, testRestore } from './recovery.ts';
 import { checkPoint, compareWithEarlier, recomputeChains } from './independent.ts';
 import { impactedTests, networkIsolation, runTests, typecheck, withPatchedClone } from './isolate.ts';
 import { VERIFIER_SUITE, challenge } from './challenge.ts';
@@ -27,7 +27,7 @@ import { rank } from './opportunities.ts';
 import type { SecEvent } from './detect.ts';
 
 export interface Credentials { role: OpsRole; agentId: string; apiKey: string; sessionId: string; privatePem: string }
-export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: { from: string; code: string; severity: string }) => void }
+export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: { from: string; code: string; severity: string }) => void }
 const CODE = /^[A-Z][A-Z0-9_]{2,60}$/;
 const need = (ok: unknown, why: string) => { if (!ok) throw new AdapterRejected(why); };           // thrown before any effect
 const HUMANS = { owner: 'ops-owner', approver: 'ops-approver', releaser: 'ops-releaser' };
@@ -122,7 +122,7 @@ export class OpsBroker {
         const mine = recomputeChains(T.dbPath); const earlier = this.journal.list('verifier.heads').at(-1)?.body.heads ?? []; const problems = [...mine.filter((c) => !c.ok).map((c) => `${c.org}: ${c.problem}`), ...compareWithEarlier(mine, earlier, T.dbPath)];
         log('verifier.audit', { ok: !problems.length, problems }); if (!problems.length) log('verifier.heads', { heads: mine.map((c) => ({ org: c.org, entries: c.entries, head: c.head })) });
         return { ok: !problems.length, problems, entries: mine.reduce((n, c) => n + c.entries, 0), comparedWithEarlier: earlier.length, engineSays: T.fw.verifyAudit(T.reader, T.orgId).ok }; }
-      case 'verify_recovery_independently': { const r = checkPoint(path.join(this.o.dir, 'recovery'), a.point, T.dbPath); log('verifier.recovery', { point: a.point, ...r }); return r; }
+      case 'verify_recovery_independently': { const r = checkPoint(path.join(this.o.dir, 'recovery'), a.point, T.dbPath, (from, to) => openPoint(from, to, this.o.backupKey)); log('verifier.recovery', { point: a.point, ...r }); return r; }
       case 'challenge_change': { const { v, c } = this.view(a.change); const r = await challenge(T.repo, c, v.cls, this.o.verifierSuite ?? VERIFIER_SUITE); log('change.challenged', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r }; }
       case 'record_verdict': {
         const { v, author } = this.view(a.change, a.hash); need(author !== actor, 'SELF_VERIFICATION'); need(['PASS', 'FAIL'].includes(a.verdict), 'VERDICT');
@@ -139,8 +139,8 @@ export class OpsBroker {
         try { r = await withPatchedClone(T.repo, c.baseCommit, c.patch, async (d) => { const tests = impactedTests(d, files.filter((f) => !f.isDelete).map((f) => f.path)); const tc = await typecheck(d); const t = await runTests(d, tests, 12 * 60_000); return { ok: tc && t.ok, typecheck: tc, impacted: tests.length, tests: t.tests, fail: t.fail, failing: t.failing, networkIsolated: networkIsolation() }; }); }
         catch (e) { r = { ok: false, error: (e as Error).message.slice(0, 80) }; }
         log('change.tested', { change: v.id, hash: v.hash, ...r }); return { change: v.id, hash: v.hash, ...r }; }
-      case 'create_recovery_point': { const m = await createPoint(T.backend, this.o.targetKey, path.join(this.o.dir, 'recovery'), now, this.o.targetKeyring); log('recovery.point', m); return { point: m.id, bytes: m.bytes, state: 'UNVERIFIED' }; }
-      case 'test_restore': { need(this.points().some((p) => p.id === a.point), 'NO_SUCH_POINT'); const r = await testRestore(path.join(this.o.dir, 'recovery'), a.point, this.o.targetKey, now, this.o.targetKeyring); log('recovery.tested', r); return r; }
+      case 'create_recovery_point': { const m = await createPoint(T.backend, this.o.targetKey, path.join(this.o.dir, 'recovery'), now, this.o.targetKeyring, this.o.backupKey); log('recovery.point', m); return { point: m.id, bytes: m.bytes, state: 'UNVERIFIED' }; }
+      case 'test_restore': { need(this.points().some((p) => p.id === a.point), 'NO_SUCH_POINT'); const r = await testRestore(path.join(this.o.dir, 'recovery'), a.point, this.o.targetKey, now, this.o.targetKeyring, this.o.backupKey); log('recovery.tested', r); return r; }
       case 'record_recovery_readiness': {
         const { v } = this.view(a.change, a.hash); const p = this.points().find((x) => x.id === a.point); need(p?.state === 'VERIFIED', 'POINT_NOT_VERIFIED'); need(now - p!.at <= TARGETS.rpoMs, 'POINT_TOO_OLD');
         need(this.journal.list('verifier.recovery').some((e) => e.body.point === a.point && e.body.ok), 'POINT_NOT_CONFIRMED_BY_VERIFIER'); readPoint(path.join(this.o.dir, 'recovery'), a.point);

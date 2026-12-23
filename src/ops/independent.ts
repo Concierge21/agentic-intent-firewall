@@ -40,15 +40,17 @@ export function compareWithEarlier(now: ChainFact[], earlier: Array<{ org: strin
   return out;
 }
 /** Own check of a recovery point: bytes, chains, and that its history is a true prefix of the live history. */
-export function checkPoint(dir: string, id: string, livePath: string): { ok: boolean; problems: string[]; entries: number } {
-  const problems: string[] = []; let entries = 0;
+export function checkPoint(dir: string, id: string, livePath: string, open?: (sealed: string, to: string) => void): { ok: boolean; problems: string[]; entries: number } {
+  const problems: string[] = []; let entries = 0, work = '';
   if (!/^rp-\d{8}t\d{9}z$/.test(id)) return { ok: false, problems: ['invalid id'], entries };
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')); const f = path.join(dir, `${id}.db`);
-    if (h(fs.readFileSync(f)) !== m.sha256) problems.push('file bytes differ from the manifest');
+    const m = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')); const stored = path.join(dir, path.basename(String(m.file)));
+    if (h(fs.readFileSync(stored)) !== m.sha256) problems.push('file bytes differ from the manifest');
+    let f = stored; if (open && stored.endsWith('.aifbak')) { work = fs.mkdtempSync(path.join(dir, 'work-')); f = path.join(work, 'opened.db'); open(stored, f); }   // opening is not judging: every check below is this file's own
     const db = new DatabaseSync(f, { readOnly: true }); const q = String(Object.values(db.prepare('PRAGMA integrity_check').get() as object)[0]); db.close(); if (q !== 'ok') problems.push('storage integrity check failed');
     const mine = recomputeChains(f); for (const c of mine) { entries += c.entries; if (!c.ok) problems.push(`${c.org}: ${c.problem}`); }
     problems.push(...compareWithEarlier(recomputeChains(livePath), mine.map((c) => ({ org: c.org, entries: c.entries, head: c.head })), livePath).map((p) => `live history diverges from the point: ${p}`));
   } catch (e) { problems.push(`unreadable: ${(e as Error).name}`); }
+  finally { if (work) fs.rmSync(work, { recursive: true, force: true }); }
   return { ok: !problems.length, problems, entries };
 }

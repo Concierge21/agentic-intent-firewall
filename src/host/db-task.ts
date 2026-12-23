@@ -3,6 +3,7 @@
  *   db-task.ts check full|quick   health check before the backend may start (prints one JSON line)
  *   db-task.ts setup              first run: keys, database, first organization and its administrator (reads JSON on stdin)
  *   db-task.ts backup <folder>    encrypted copy, opened again and verified before it counts (safe while AIF runs)
+ *   db-task.ts agents             prepares the internal agents: two engine users without a password, their own key, their settings file
  * Paths come from AIF_HOME. The password is read from stdin, used once and never written anywhere.
  */
 import fs from 'node:fs';
@@ -75,8 +76,19 @@ async function setup(): Promise<void> {
   writePrivate(p.at('setup-complete'), JSON.stringify({ at: new Date().toISOString(), orgId: q.orgId, userId: q.userId }) + '\n');
 }
 
+/** The agents read the protected organization as an analyst; the kill switch uses its own user, and only after a person approved. Neither can sign in. */
+function agents(): DbHealth & { file: string } {
+  const dir = p.at('agents'), file = path.join(dir, 'cycle.json'), key = path.join(dir, 'ops.key'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); if (!fs.existsSync(p.backupKey)) createBackupKey(p.backupKey);
+  const { orgId } = JSON.parse(fs.readFileSync(p.at('setup-complete'), 'utf8')); const signingKey = loadSigningKey(env), keyring = Keyring.load(p.keyring); const backend = openSqliteBackend({ path: p.db, key: signingKey, keyring, anchorDir: p.anchors });
+  try { const r = new Firewall({ signingKey, keyring, backend }).registry; for (const [u, role] of [['svc-aif-ops', 'SECURITY_ANALYST'], ['svc-aif-breaker', 'SECURITY_ENGINEER']] as const) { const x = r.users.get(u); if (!x) r.addUser(orgId, u, role); else if (x.orgId !== orgId || x.role !== role) throw new Error(`the user name ${u} is reserved for AIF's own agents but is used otherwise`); } } finally { backend.close(); }
+  if (!fs.existsSync(key)) writePrivate(key, randomBytes(32).toString('hex'));
+  writePrivate(file, JSON.stringify({ dbPath: p.db, anchorDir: p.anchors, targetKeyFile: p.signingKey, keyringDir: p.keyring, backupKeyFile: p.backupKey, opsKeyFile: key, opsDir: path.join(dir, 'state'), orgId, reader: 'svc-aif-ops', breaker: 'svc-aif-breaker' }, null, 1) + '\n');
+  return { ok: true, mode: 'agents', detail: 'ready', file };
+}
+
 try {
-  if (process.argv[2] === 'check') out(check(process.argv[3] === 'full' ? 'full' : 'quick'));
+  if (process.argv[2] === 'agents') out(agents());
+  else if (process.argv[2] === 'check') out(check(process.argv[3] === 'full' ? 'full' : 'quick'));
   else if (process.argv[2] === 'setup') { await setup(); out({ ok: true }); }
   else if (process.argv[2] === 'backup' && process.argv[3]) out(await backupTo(process.argv[3]));
   else throw new Error('usage: db-task.ts check full|quick | setup | backup <folder>');

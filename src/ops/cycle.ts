@@ -1,16 +1,16 @@
 /**
  * Platform v1: one full operating cycle, each agent in its own process.
  *   node src/ops/cycle.ts --demo <new empty dir> [--propose change.json] [--attack]
- *   node src/ops/cycle.ts --config <json file>       an existing AIF database (see docs/platform/OPERATIONS.md)
- * Schedule it with cron or a systemd timer. It prints one JSON report, exits 1 when a human is needed and 2 on error.
+ *   node src/ops/cycle.ts --config <json file> [--approve-baseline]       an existing AIF database (see docs/platform/OPERATIONS.md)
+ * The Host Manager runs it by itself (setting `agents`); otherwise schedule it with cron or a systemd timer. It prints one JSON report, exits 1 when a human is needed and 2 on error.
  */
 import fs from 'node:fs'; import path from 'node:path'; import { randomBytes } from 'node:crypto';
 import { Firewall, SimulatedAdapter, defaultRules } from '../index.ts'; import { openSqliteBackend } from '../sqlite/index.ts';
-import { Keyring } from '../keyring.ts'; import { OpsBroker } from './broker.ts'; import { runAgentProcess } from './spawn.ts'; import type { RunReport } from './agents.ts';
+import { Keyring } from '../keyring.ts'; import { OpsBroker } from './broker.ts'; import { runCycle } from './run-cycle.ts'; import { readBackupKey } from '../sealed-backup.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const REPO = path.resolve(import.meta.dirname, '../..');
-interface Cfg { dbPath: string; anchorDir: string; targetKeyFile: string; opsKeyFile: string; opsDir: string; orgId: string; reader: string; breaker: string; /** the instance's keyring folder; without it, everything an install with a keyring signed looks altered */ keyringDir?: string }
+interface Cfg { dbPath: string; anchorDir: string; targetKeyFile: string; opsKeyFile: string; opsDir: string; orgId: string; reader: string; breaker: string; /** the instance's keyring folder; without it, everything an install with a keyring signed looks altered */ keyringDir?: string; /** encrypts the recovery points */ backupKeyFile?: string }
 
 async function demo(dir: string): Promise<Cfg> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); if (fs.readdirSync(dir).length) throw new Error('the demo directory must be empty');
@@ -29,12 +29,13 @@ async function demo(dir: string): Promise<Cfg> {
 try {
   const demoDir = arg('--demo'); const cfg: Cfg = demoDir ? await demo(path.resolve(demoDir)) : JSON.parse(fs.readFileSync(arg('--config') ?? '', 'utf8'));
   const key = fs.readFileSync(cfg.targetKeyFile, 'utf8').trim(), okey = fs.readFileSync(cfg.opsKeyFile, 'utf8').trim(); const keyring = cfg.keyringDir ? Keyring.load(cfg.keyringDir) : undefined; const backend = openSqliteBackend({ path: cfg.dbPath, key, keyring, anchorDir: cfg.anchorDir }); const fw = new Firewall({ signingKey: key, keyring, backend });
-  const b = new OpsBroker({ dir: cfg.opsDir, key: okey, targetKey: key, targetKeyring: keyring, breakerUser: cfg.breaker, target: { fw, backend, orgId: cfg.orgId, reader: cfg.reader, dbPath: cfg.dbPath, repo: REPO } });
+  const b = new OpsBroker({ dir: cfg.opsDir, key: okey, targetKey: key, targetKeyring: keyring, backupKey: cfg.backupKeyFile ? readBackupKey(cfg.backupKeyFile) : undefined, breakerUser: cfg.breaker, target: { fw, backend, orgId: cfg.orgId, reader: cfg.reader, dbPath: cfg.dbPath, repo: REPO } });
   if (demoDir) b.approveBaseline('ops-owner');                      // demo only: on a real instance a human approves the baseline
   const sock = path.join(cfg.opsDir, 'broker.sock'); if (fs.existsSync(sock)) fs.unlinkSync(sock); await b.listen(sock);
-  const reports: RunReport[] = []; const go = async (r: Parameters<typeof runAgentProcess>[2], x = {}) => { const t = performance.now(); const rep = await runAgentProcess(b, sock, r, x); reports.push(rep); process.stderr.write(`${r}: ${rep.ok ? 'ok' : 'attention'} (${Math.round(performance.now() - t)} ms)\n`); };
-  const pf = arg('--propose'); await go('maintenance', { input: pf ? { propose: JSON.parse(fs.readFileSync(pf, 'utf8')) } : undefined }); await go('backup'); await go('verifier'); await go('backup', { step: 'readiness' }); await go('defense'); await go('research');
-  const needsHuman = [...reports.flatMap((r) => r.refusedOrHeld.filter((x) => x.status === 'PENDING_APPROVAL').map((x) => `${r.role}: ${x.tool} waits for approval ${x.approvalId}`)), ...b.changes().filter((v) => v.state !== 'RELEASED').map((v) => `change ${v.id} (${v.cls}): ${v.state}; missing: ${v.missing.join(', ') || 'nothing'}${v.held.length ? `; held: ${v.held.join(', ')}` : ''}`), ...b.journal.list('notice.queued').slice(-10).map((e) => `notice: ${e.body.code} (${e.body.severity})`)];
-  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), reports, changes: b.changes(), journal: { ...b.journal.verify(), head: b.journal.head() }, controlPlaneAudit: b.fw.verifyAudit('ops-owner', 'aif-ops'), needsHuman }, null, 1) + '\n');
-  b.close(); fw.close(); process.exitCode = needsHuman.length ? 1 : 0;
+  if (process.argv.includes('--approve-baseline')) { b.approveBaseline('ops-owner'); process.stdout.write('The current settings and program files are now the approved baseline.\n'); b.close(); fw.close(); process.exit(0); }
+  const pf = arg('--propose'); const { reports, failed } = await runCycle(b, sock, { propose: pf ? JSON.parse(fs.readFileSync(pf, 'utf8')) : undefined, note: (x) => process.stderr.write(x + '\n') });
+  const needsHuman = [...failed, ...reports.flatMap((r) => r.refusedOrHeld.filter((x) => x.status === 'PENDING_APPROVAL').map((x) => `${r.role}: ${x.tool} waits for approval ${x.approvalId}`)), ...b.changes().filter((v) => v.state !== 'RELEASED').map((v) => `change ${v.id} (${v.cls}): ${v.state}; missing: ${v.missing.join(', ') || 'nothing'}${v.held.length ? `; held: ${v.held.join(', ')}` : ''}`), ...b.journal.list('notice.queued').slice(-10).map((e) => `notice: ${e.body.code} (${e.body.severity})`)];
+  process.exitCode = needsHuman.length ? 1 : 0; const report = { at: new Date().toISOString(), reports, changes: b.changes(), journal: { ...b.journal.verify(), head: b.journal.head() }, controlPlaneAudit: b.fw.verifyAudit('ops-owner', 'aif-ops'), needsHuman };
+  b.close(); fw.close();
+  process.stdout.write(JSON.stringify(report, null, 1) + '\n', () => process.exit(process.exitCode));   // ends also when a parent keeps a channel open
 } catch (e) { process.stderr.write(`cycle failed: ${(e as Error).message}\n`); process.exit(2); }

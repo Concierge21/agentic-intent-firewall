@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { HostConfigError, PROVIDER_IDS, ensureDirs, isSetUp, loadConfig, parseConfig, writePrivate } from './config.ts';
@@ -38,7 +39,7 @@ export interface HostOptions {
   paths: Paths; openBrowser?: (url: string) => void; echo?: boolean; timing?: Partial<Timing>;
   internetProbe?: () => Promise<boolean>; internetEveryMs?: number;
   /** Test hook: how the "does the public address really lead here" request is sent. Default: normal HTTPS with certificate checks. */
-  probeRemote?: (url: string) => Promise<any>; remoteProbeMs?: number; remoteStartMs?: number; onExit?: (code: number) => void;
+  probeRemote?: (url: string) => Promise<any>; remoteProbeMs?: number; remoteStartMs?: number; /** how long after the start the internal agents run for the first time */ agentsFirstMs?: number; onExit?: (code: number) => void;
 }
 interface Remote { state: RemoteState; provider: Provider | null; url: string; verifiedAt: number; expiresAt: number; detail: string; since: number; misses: number }
 const OFF = (detail = 'Remote access is off'): Remote => ({ state: 'off', provider: null, url: '', verifiedAt: 0, expiresAt: 0, detail, since: Date.now(), misses: 0 });
@@ -73,7 +74,7 @@ export class HostManager {
       const port = await this.gate.openLocal(this.cfg.port); if (port !== this.cfg.port && this.cfg.port !== 0) this.logs.note('warn', `Port ${this.cfg.port} is used by another program, so AIF opened on port ${port}`);
       writePrivate(this.p.at('control.json'), JSON.stringify({ instance: this.instance, pid: process.pid, port, secret: this.control }));
       this.net = new Connectivity({ enabled: this.cfg.connectivity.enabled, everyMs: this.o.internetEveryMs ?? 20_000, probe: this.o.internetProbe ?? (() => probeInternet(this.cfg.connectivity.probes)), onChange: (s, from) => this.onInternet(s, from) }); this.net.start();
-      this.planBackup(); this.lastTick = Date.now(); this.tick = setInterval(() => this.onTick(), 1000);
+      this.planBackup(); this.planAgents(); this.lastTick = Date.now(); this.tick = setInterval(() => this.onTick(), 1000);
     } catch (e) { await this.release(); throw e; }
     if (isSetUp(this.p)) await this.bring(); else { this.phase = 'setup'; this.logs.note('info', 'First start: create your administrator account in the browser'); this.openOwner('/host/'); }
   }
@@ -122,6 +123,30 @@ export class HostManager {
       else { this.backup = { ...this.backup, state: 'failed', detail: r.detail }; this.logs.note('error', `The automatic backup failed: ${r.detail}. AIF tries again in an hour`); this.alert('backup.failed', 'The automatic backup failed'); }
     })().catch(() => { this.backup = { ...this.backup, state: 'failed', detail: 'the result could not be recorded' }; }).finally(() => { this.backingUp = undefined; }));
   }
+  private nextAgents = 0; private cycle?: ChildProcess; private cycling?: Promise<void>;
+  internal: { state: 'never' | 'ok' | 'attention' | 'failed' | 'unavailable'; at: number; detail: string; needsYou: string[] } = { state: 'never', at: 0, detail: 'not run yet', needsYou: [] };
+  private planAgents(): void { try { const x = JSON.parse(fs.readFileSync(this.p.at('last-agents.json'), 'utf8')); if (Number.isFinite(x.at) && x.at <= Date.now()) { this.internal = { state: x.state, at: x.at, detail: String(x.detail), needsYou: x.needsYou ?? [] }; this.nextAgents = x.at + this.cfg.agents.everyHours * 3_600_000; } } catch { /* never run */ } this.nextAgents = Math.max(this.nextAgents, Date.now() + this.agentsFirstMs); }
+  private get agentsFirstMs(): number { return this.o.agentsFirstMs ?? 60_000; }
+  /** One cycle of AIF's five internal agents, each without network. One that fails does not stop the others, and none of them can stop AIF. */
+  runAgents(): Promise<void> {
+    return (this.cycling ??= (async () => {
+      this.nextAgents = Date.now() + 3_600_000;                                    // after a failure: again in an hour
+      const end = (state: typeof this.internal.state, detail: string, needsYou: string[] = []) => { this.internal = { state, at: Date.now(), detail, needsYou }; };
+      if (process.platform !== 'linux') { this.nextAgents = Infinity; return end('unavailable', 'the internal agents need Linux: only there AIF can start them without network'); }
+      const prep = (await this.dbTask(['agents'])) as DbHealth & { file?: string }; if (!prep.ok) { end('failed', prep.detail); this.logs.note('error', `The internal agents could not start: ${prep.detail}`); this.alert('agents.failed', 'The internal agents could not start'); return; }
+      if (this.phase === 'stopping') return;
+      const r = await new Promise<{ code: number | null; out: string; err: string }>((ok) => {
+        const k = (this.cycle = spawn(process.execPath, ['--no-warnings', at('src/host/child.ts'), this.p.at('agents.lock'), at('src/ops/cycle.ts'), '--config', prep.file!], { env: baseEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true })); let out = '', err = ''; const t = setTimeout(() => k.kill('SIGKILL'), 45 * 60_000);
+        k.stdout!.on('data', (d) => (out += d)); k.stderr!.on('data', (d) => (err = (err + d).slice(-2000))); k.on('error', (e) => (err += e.message)); k.on('close', (code) => { clearTimeout(t); this.cycle = undefined; ok({ code, out, err }); });
+      });
+      if ((this.phase as Phase) === 'stopping') return;
+      let v: { reports: Array<{ ok: boolean; role: string }>; needsHuman: string[] } | undefined; try { v = JSON.parse(r.out); } catch { /* reported below */ }
+      if (!v || (r.code !== 0 && r.code !== 1)) { const why = r.err.trim().split('\n').pop()?.slice(0, 200) || `ended with code ${r.code}`; end('failed', why); this.logs.note('error', `The cycle of the internal agents failed: ${why}. AIF tries again in an hour`); this.alert('agents.failed', 'The cycle of the internal agents failed'); return; }
+      const n = v.needsHuman.length; end(n ? 'attention' : 'ok', `${v.reports.filter((x) => x.ok).length} of ${v.reports.length} runs in order${n ? `; ${n} point(s) need you` : ''}`, v.needsHuman.map((x) => String(x).slice(0, 300)).slice(0, 20));
+      writePrivate(this.p.at('last-agents.json'), JSON.stringify(this.internal) + '\n'); this.nextAgents = Date.now() + this.cfg.agents.everyHours * 3_600_000;
+      this.logs.note(n ? 'warn' : 'info', `Internal agents: ${this.internal.detail}`); for (const x of this.internal.needsYou) this.logs.note('warn', `Needs you: ${x}`); if (n) this.alert('agents.attention', `${n} point(s) of the internal agents need you`);
+    })().catch((e) => { this.internal = { ...this.internal, state: 'failed', detail: (e as Error).message.slice(0, 200) }; }).finally(() => { this.cycling = undefined; }));
+  }
   private async bring(): Promise<void> {
     this.phase = 'starting'; this.blocked = ''; this.announced = false;
     await this.backend.start(); if (!(await this.until(() => this.backend.state === 'healthy' || this.backend.state === 'failed', 180_000)) || this.backend.state === 'failed') { if (this.phase === 'starting') { this.phase = 'blocked'; this.blocked = `${this.backend.spec.label}: ${this.backend.detail}`; } this.openOwnerOnce(); return; }
@@ -149,6 +174,7 @@ export class HostManager {
     for (const m of [this.launch, this.owners]) for (const [k, e] of m) if (e < now) m.delete(k);
     if (now % 30_000 < 1000) void this.drain();
     if (this.phase === 'running' && this.cfg.backup.everyHours > 0 && now >= this.nextBackup) void this.backupNow();
+    if (this.phase === 'running' && this.cfg.agents.everyHours > 0 && now >= this.nextAgents) void this.runAgents();
   }
   private onInternet(s: string, from: string): void {
     if (s === 'offline') { this.logs.note('warn', 'No internet connection. AIF keeps working on this computer; remote access and alerts wait'); if (this.remote.provider) this.setRemote('waiting-for-internet', 'No internet connection'); }
@@ -158,6 +184,7 @@ export class HostManager {
     return (this.stopped ??= (async () => {
       this.phase = 'stopping'; this.logs.note('info', `Shutting down (${why})`); clearInterval(this.tick); this.net.stop();
       const wanted = this.remote.provider?.id; await this.disableRemote('AIF is shutting down', 'host', true); if (wanted && this.cfg.remote.resumeAfterRestart) writePrivate(this.p.at('remote-wanted'), wanted);
+      if (this.cycle?.connected) this.cycle.send('stop'); await this.cycling;
       await this.backingUp; await this.dashboard.stop(); await this.backend.stop(); this.logs.note('info', 'AIF is stopped. Your data is saved');
       fs.rmSync(this.p.at('running'), { force: true }); await this.release(); this.o.onExit?.(code);
     })());
@@ -259,6 +286,7 @@ export class HostManager {
       database: { ...this.db, publiclyReachable: false }, backup: { ...this.backup, everyHours: this.cfg.backup.everyHours, encrypted: true }, internet: { state: inet, checkedAt: this.net.checkedAt || null },
       integrations: [
         { name: 'Agent isolation', state: ex ? 'weakened' : 'on', note: this.agents(ex) },
+        { name: 'Internal agents', state: !this.cfg.agents.everyHours ? 'off' : this.internal.state === 'failed' || this.internal.state === 'unavailable' ? 'unavailable' : 'on', note: !this.cfg.agents.everyHours ? 'Switched off in the settings file' : `${this.internal.detail}${this.internal.needsYou.length ? ': ' + this.internal.needsYou[0] : ''}` },
         { name: 'Remote access', state: !pr ? 'off' : inet === 'offline' ? 'unavailable' : usable ? 'working' : 'unavailable', note: !pr ? 'Turn it on below when you need it' : remote.detail },
         { name: 'Alerts to your webhook', state: !a ? 'off' : inet === 'offline' ? 'unavailable' : 'on', note: !a ? 'Not set up' : `${q.queued} waiting, ${q.sent} delivered, ${q.dropped} given up` },
         { name: 'Business tools (payments, email, CRM)', state: 'not-connected', note: 'This edition connects none by itself. When an outside system does not answer, AIF records the outcome as unknown and never repeats the operation' },

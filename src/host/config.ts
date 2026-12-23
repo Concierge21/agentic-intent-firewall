@@ -27,6 +27,8 @@ export interface HostConfig {
   alerts: { webhookUrl: string };
   /** Encrypted copies made while AIF runs. everyHours 0 = off. folder '' = <home>/backups. AIF never deletes a backup. */
   backup: { everyHours: number; folder: string };
+  /** AIF's five internal agents, run by the Host Manager on Linux, without network. everyHours 0 = off. */
+  agents: { everyHours: number };
   cost: { watts: number; hoursPerDay: number; pricePerKwh: number; currency: string; commercialUse: boolean };
 }
 export const DEFAULTS: HostConfig = {
@@ -34,7 +36,7 @@ export const DEFAULTS: HostConfig = {
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
   alerts: { webhookUrl: '' },
-  backup: { everyHours: 24, folder: '' },
+  backup: { everyHours: 24, folder: '' }, agents: { everyHours: 24 },
   cost: { watts: 0, hoursPerDay: 0, pricePerKwh: 0, currency: 'USD', commercialUse: true },
 };
 export const HOSTNAME = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -67,6 +69,7 @@ export function parseConfig(raw: unknown): HostConfig {
   if (typeof c.alerts.webhookUrl !== 'string') bad('alerts.webhookUrl must be text');
   if (c.alerts.webhookUrl) { let u: URL | undefined; try { u = new URL(c.alerts.webhookUrl); } catch { /* below */ } if (!u || u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1'))) bad('alerts.webhookUrl must be an https address without credentials'); }
   num(c.backup.everyHours, 'backup.everyHours', 0, 24 * 31); if (typeof c.backup.folder !== 'string' || (c.backup.folder !== '' && !path.isAbsolute(c.backup.folder))) bad('backup.folder must be a full folder path, or empty');
+  num(c.agents.everyHours, 'agents.everyHours', 0, 24 * 31);
   num(c.cost.watts, 'cost.watts', 0, 5000); num(c.cost.hoursPerDay, 'cost.hoursPerDay', 0, 24); num(c.cost.pricePerKwh, 'cost.pricePerKwh', 0, 100000);
   if (typeof c.cost.currency !== 'string' || !/^[A-Z]{3}$/.test(c.cost.currency)) bad('cost.currency must be a 3-letter code');
   return c;
