@@ -243,7 +243,12 @@ export class Firewall {
     const a = await this.authorize(req, from);
     const { execToken, ...outcome } = a;
     if (!execToken) return outcome;
-    return this.execute(execToken, req.args, outcome.correlationId);
+    const done = await this.execute(execToken, req.args, outcome.correlationId); if (done.status === 'DENIED') this.closeUnsent(execToken); return done;
+  }
+  /** Refused between admission and dispatch (a suspension came first). Nobody else ever held this token and nothing was sent, so the admission ends now instead of holding its place and amount until it expires. */
+  private closeUnsent(execToken: string): void {
+    const v = this.kr.verifyToken<ExecClaims>(execToken); if (!v.ok) return;
+    try { this.backend.tx(() => { const e = this.executions.get(v.claims.jti); if (e && this.executions.transition(e.id, 'FAILED', ['PENDING'], this.now(), 'refused before dispatch; nothing was sent')) this.releaseSpendFor(e); }); } catch { /* it still ends by itself when the token expires */ }
   }
 
   /** Runs the whole inspection pipeline. On ALLOW returns a short-lived single-use execution token. Fails closed on any error. */

@@ -124,6 +124,13 @@ test('a validly-signed token is useless to any firewall instance that did not is
   assert.equal(codes(await other.execute(a.execToken!, { id: 1 }))[0], 'TOKEN_UNKNOWN'); assert.equal(w.crm.calls.length, 0);
 });
 
+test('a suspension between admission and dispatch: nothing is sent, and the admission holds neither its place nor its amount', async () => {
+  const w = world({ limits: { dailySpend: 100 } }); const s = w.session(); const ex = w.fw.execute.bind(w.fw);
+  (w.fw as any).execute = async (...a: any[]) => { assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 60); w.fw.suspendAgent(w.A.analyst, 'orgA', w.agentId, 'just now'); return (ex as any)(...a); };
+  const r = await w.refund(s.id, 60, 'k1'); assert.equal(codes(r)[0], 'TOKEN_REVOKED'); assert.equal(w.pay.calls.length, 0);
+  assert.deepEqual(w.fw.executions.list('orgA').map((e) => e.state), ['FAILED']); assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 0);
+});
+
 /* ============ 5. ledger unit tests ============ */
 const rec = (id: string, over: Record<string, unknown> = {}) => ({ id, orgId: 'o', agentId: 'a', sessionId: 's', tool: 't', argsHash: 'h', sideEffecting: true, correlationId: 'c', authorizedAt: 0, expiresAt: 1000, ...over });
 test('ledger: begin() is a one-shot compare-and-set and enforces expiry atomically', () => {
@@ -165,22 +172,26 @@ async function round(rand: () => number, scenario: string) {
   const sameTick = rand() < 0.4;                                                                     // 40% of rounds: every request starts in the same tick (no jitter at all)
   const go = <T>(f: (i: number) => Promise<T>) => Promise.all(idx.map(async (i) => { if (!sameTick) await jitter(5); return f(i); }));
   const paid = () => w.pay.calls.reduce((a, c) => a + Number(c.args.amount), 0);
+  // Enough identical requests at once suspend the agent (LOOP_DETECTED). With SQLite, requests that arrive together are decided in one commit, so the suspension
+  // can come before the one admitted call starts: that call is then refused as well, and nothing is paid. Without such a suspension: exactly one, as always.
+  const one = (rs: any[]): number => { const has = (r: any, c: string) => r.findings.some((f: any) => f.code === c); const stopped = rs.filter((r) => has(r, 'TOKEN_REVOKED')).length; if (!stopped) return 1;
+    assert.equal(stopped, 1); assert.ok(rs.some((r) => has(r, 'LOOP_DETECTED')), 'refused without a suspension'); assert.equal(w.fw.registry.agents.get(w.agentId)!.status, 'suspended'); return 0; };
   switch (scenario) {
     case 'approval': {
       const p = await w.refund(s.id, 750, 'k0'); w.fw.decideApproval(w.A.approver, 'orgA', p.approvalId!, 'APPROVED', 'ok');
-      await go((i) => w.refund(s.id, 750, 'r' + i, { approvalId: p.approvalId })); assert.equal(w.pay.calls.length, 1, 'approval used more than once or not at all'); break; }
+      const rs = await go((i) => w.refund(s.id, 750, 'r' + i, { approvalId: p.approvalId })); assert.equal(w.pay.calls.length, one(rs), 'approval used more than once or not at all'); break; }
     case 'token': {
       const a = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 50 }, idempotencyKey: 'x' });
       await go(() => w.fw.execute(a.execToken!, { customer_id: 7, amount: 50 })); assert.equal(w.pay.calls.length, 1, 'token consumed more than once'); break; }
     case 'idempotency': {
-      await go(() => w.refund(s.id, 50, 'same')); assert.equal(w.pay.calls.length, 1, 'idempotency key executed more than once'); break; }
+      const rs = await go(() => w.refund(s.id, 50, 'same')); assert.equal(w.pay.calls.length, one(rs), 'idempotency key executed more than once'); break; }
     case 'spend': {
       await go((i) => w.call(s.id, 'issue_refund', { customer_id: i, amount: 60 }, { idempotencyKey: 'sp' + i })); assert.equal(w.pay.calls.length, 1); assert.equal(paid(), 60); break; }
     case 'mixed': {
       await go((i) => w.call(s.id, 'issue_refund', { customer_id: i, amount: 10 + Math.floor(rand() * 50) }, { idempotencyKey: 'm' + i }));
       assert.ok(paid() <= 100, `overspent: ${paid()}`); assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), paid(), 'reservation accounting drifted'); break; }
     case 'duplicates': {
-      await go((i) => w.refund(s.id, 50, 'dup' + i)); assert.equal(maxInflight, 1, 'identical operations overlapped in flight'); break; }
+      const rs = await go((i) => w.refund(s.id, 50, 'dup' + i)); assert.ok(maxInflight === 1 || (maxInflight === 0 && one(rs) === 0), 'identical operations overlapped in flight, or none ran without a suspension'); break; }
   }
   assert.equal(maxInflight <= 1 || scenario === 'mixed' || scenario === 'spend', true);
   assert.equal(w.fw.executions.list('orgA').filter((e) => e.state === 'EXECUTING' || e.state === 'PENDING').length, 0, 'ledger left records in flight');

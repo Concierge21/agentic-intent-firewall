@@ -1,0 +1,31 @@
+{
+ "tests": [
+  "test/concurrency.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "UN1 admission stays open",
+   "file": "src/gateway.ts",
+   "old": "if (done.status === 'DENIED') this.closeUnsent(execToken);",
+   "new": ""
+  },
+  {
+   "id": "UN2 amount stays held",
+   "file": "src/gateway.ts",
+   "old": "'refused before dispatch; nothing was sent')) this.releaseSpendFor(e);",
+   "new": "'refused before dispatch; nothing was sent')) { /* kept */ }"
+  },
+  {
+   "id": "UN3 agent state not asked at dispatch",
+   "file": "src/gateway.ts",
+   "old": "if (!agent || agent.status !== 'active' || agent.epoch !== claims.epoch) return refuse('TOKEN_REVOKED'",
+   "new": "if (!agent) return refuse('TOKEN_REVOKED'"
+  },
+  {
+   "id": "UN4 duplicates in flight allowed",
+   "file": "src/gateway.ts",
+   "old": "      if (b) return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'",
+   "new": "      if (b && b.state === 'UNKNOWN') return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'"
+  }
+ ]
+}
