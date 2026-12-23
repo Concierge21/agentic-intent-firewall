@@ -4,8 +4,8 @@
  * Every approval is PENDING and stays PENDING. Per approval id (suffix):
  *   …a0  decision never answers (the dashboard server times out: 504)    …b0  decision returns HTTP 500
  *   …c0  decision returns 200 but the record does not confirm it          …d0  decision connection is dropped (502)
- *   …e0  after the first read, the record reads as APPROVED by someone else (stale: must not be sent)
- *   …f0  after the first read, the binding hash differs (changed: must not be sent)
+ *   …e0  after GET /__change?<id's last two characters>, the record reads as APPROVED by someone else (stale: must not be sent)
+ *   …f0  after GET /__change?<id's last two characters>, the binding hash differs (changed: must not be sent)
  * GET /__posts (not under /v1, never proxied) returns how many decision POSTs each id received.
  * Synthetic values only. Usage: node fake-backend-7.4.mjs <port>
  */
@@ -16,17 +16,18 @@ const now = Date.now();
 const MODES = ['a0', 'b0', 'c0', 'd0', 'e0', 'f0'];
 const ID = (m) => `apr_00000000000000${m}`;
 const H1 = 'a'.repeat(64), H2 = 'b'.repeat(64);
-const reads = {}; const posts = {};
+const reads = {}; const posts = {}; const changed = new Set();   // changed by the script at a fixed moment; counting reads depended on when a poll came
 const rec = (m, n) => {
   const base = { id: ID(m), status: 'PENDING', effectiveStatus: 'PENDING', agentId: 'agt_0123456789ab', sessionId: 'ses_fake', requestedBy: 'fake-opener', tool: 'issue_refund',
     args: { customer_id: 7, amount: 100 + MODES.indexOf(m) }, policyVersion: 1, bindingHash: H1, createdAt: now - 60_000, expiresAt: now + 3_600_000,
     summary: { risk: 'HIGH', reasons: [`fixture mode ${m}`], impact: { known: { financialExposure: 100 + MODES.indexOf(m), connectedSystems: ['pay'] }, provenance: { financialExposure: 'tool_args', connectedSystems: 'tool_catalog' }, missing: [], notes: [] } } };
-  if (m === 'e0' && n > 1) return { ...base, status: 'APPROVED', effectiveStatus: 'APPROVED', decidedBy: 'another-approver', decidedAt: now };
-  if (m === 'f0' && n > 1) return { ...base, bindingHash: H2 };
+  if (m === 'e0' && changed.has(m)) return { ...base, status: 'APPROVED', effectiveStatus: 'APPROVED', decidedBy: 'another-approver', decidedAt: now };
+  if (m === 'f0' && changed.has(m)) return { ...base, bindingHash: H2 };
   return base;
 };
 http.createServer((req, res) => {
   const p = new URL(req.url || '/', 'http://x').pathname;
+  if (p === '/__change') { changed.add(req.url.split('?')[1]); return ok(res, {}); }
   if (p === '/__posts') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(posts));
   if (p === '/v1/health') return ok(res, { status: 'ok' });
   if (p === '/v1/auth/login') return ok(res, { token: 'aift.tok_fakefakefakefake74.syntheticTokenForTestsOnly', expiresAt: now + 3_600_000 });

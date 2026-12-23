@@ -46,7 +46,12 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Demonstration views 7.1A | 37, all pass |
 | Second factor (2026-12-23) | 23, all pass |
 
-All of these were run again with the second factor in place, with the same numbers.
+All of these were run again with the second factor required, with the same numbers, except 7.4: 49 (one check added).
+
+**A failure in between (2026-12-23).** Script 7.4 once reported that a changed approval was sent (46 of 48). Cause: the test server changed the
+record at its second read, so a poll could change it **before** the confirmation was opened. The confirmation then showed the changed record, and
+exactly that one was sent. Forced on purpose, the checkpoint `completion-checkpoint-2026-12-23` behaves the same. A record that changes **after** the confirmation opened
+is still never sent. The test server now changes it at a fixed moment; the assertions are unchanged, and the other order has its own check.
 
 The 7.4 script first stopped half-way, at a different place each time. That was finding UI-1, a real fault in the page, not a weak test.
 

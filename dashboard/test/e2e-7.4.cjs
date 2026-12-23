@@ -205,7 +205,7 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
     const id = `apr_00000000000000${m}`;
     if (await F.p.$('#afback')) await F.p.click('#afback');
     await F.p.waitForSelector(`[data-review="${id}"]`); await F.p.click(`[data-section="approvals"] [data-review="${id}"]`); await F.p.waitForSelector(`[data-approval="${id}"]`);
-    await F.p.click('[data-decide="APPROVED"]'); await F.p.fill('#afpassword', 'synthetic-password-1'); await F.p.check('#afreviewed'); await F.p.click('#afconfirm');
+    await F.p.click('[data-decide="APPROVED"]'); if (want === 'not_submitted') await fetch(`http://127.0.0.1:${FPORT}/__change?${m}`); await F.p.fill('#afpassword', 'synthetic-password-1'); await F.p.check('#afreviewed'); await F.p.click('#afconfirm');
     const got = await outcome(F.p, 30000); const txt = await F.p.textContent('[data-section="approval-detail"]');
     ok(`fixture ${m}: outcome ${want}, never shown as a success`, got === want && !/Recorded by the backend/.test(txt), got);
     if (want === 'unknown') ok(`fixture ${m}: "may or may not have been applied" and the re-read status (PENDING) shown`, /may or may not have been applied/.test(txt) && (await F.p.getAttribute('[data-current-status]', 'data-current-status')) === 'PENDING');
@@ -215,6 +215,10 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   }
   const counts = await (await fetch(`http://127.0.0.1:${FPORT}/__posts`)).json();
   ok('fixture: one request each for the failing decisions, NONE for the changed records', counts.a0 === 1 && counts.b0 === 1 && counts.c0 === 1 && counts.d0 === 1 && !counts.e0 && !counts.f0, JSON.stringify(counts));
+  // the record changed BEFORE the confirmation was opened: the confirmation shows the changed record, and exactly that one is sent
+  await F.p.click('#afback'); await F.p.click('[data-section="approvals"] [data-review="apr_00000000000000f0"]'); await F.p.waitForSelector('[data-approval="apr_00000000000000f0"]'); await F.p.click('[data-decide="APPROVED"]');
+  const shown = await F.p.textContent('[data-confirm]'); await F.p.fill('#afpassword', 'synthetic-password-1'); await F.p.check('#afreviewed'); const [sent] = await Promise.all([F.p.waitForRequest((r) => DECISION_RE.test(r.url())), F.p.click('#afconfirm')]);
+  ok('fixture: a record that changed before the confirmation is confirmed as shown there', sent.postDataJSON().expectedBindingHash.startsWith('bbbbbb') && shown.includes('bbbbbb'));
   ok('fixture: nothing was retried automatically', Object.values(counts).every((x) => x === 1));
   await F.ctx.close();
 
