@@ -1,6 +1,6 @@
 /** Host runtime v1, required checks 1-5, 8 (local part) and 10: real processes, real files, this computer only. */
 import { test, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import net from 'node:net'; import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { World, alive, freePort, send, sleep, until } from './world.ts'; import { AlreadyRunning, HostManager } from '../../src/host/manager.ts'; import { stepAt, totp } from '../../src/auth/second-factor.ts';
+import { World, alive, freePort, send, sleep, until } from './world.ts'; import { AlreadyRunning, HostManager } from '../../src/host/manager.ts';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)); const MAIN = path.join(ROOT, 'src/host/main.ts'); const worlds: World[] = []; const mk = (c?: any) => { const w = new World(c); worlds.push(w); return w; };
 after(async () => { for (const w of worlds) await w.end(); });
 /** Every process that belongs to this home folder. */
@@ -109,14 +109,6 @@ test('4: backup while running, restore (blocked until reviewed), password reset:
   assert.equal(run(['backup', b]).status, 0); assert.equal(run(['restore', b]).status, 1, 'refused while AIF runs'); assert.equal((await w.login()).status, 200); await w.h.shutdown('test');
   const r = run(['restore', b]); assert.equal(r.status, 0, r.stderr + r.stdout); await w.start(); await w.ready(); await w.owner(); const l = await w.login(); assert.equal(l.status, 200); const log = await w.local('GET', '/v1/audit?limit=20', undefined, { authorization: 'Bearer ' + l.json.data.token }); assert.match(log.body, /admin\.restore\.lockdown/, 'restored data starts locked down'); await w.h.shutdown('test');
   const pw = 'New-' + w.password; assert.equal(run(['reset-password'], 'short\n').status, 1); assert.equal(run(['reset-password'], pw + '\n').status, 0); await w.start(); await w.ready(); assert.equal((await w.login()).status, 401); assert.equal((await w.login(undefined, pw)).status, 200);
-});
-
-test('second factor on the host: the setting reaches the engine, a sign-in needs the code, and reset-second-factor helps after a lost phone', async () => {
-  const w = mk({ requireSecondFactor: true }); await w.setup(); const l = await w.login(); assert.equal(l.status, 200); const auth = { authorization: 'Bearer ' + l.json.data.token }; const own = { confirmPassword: w.password };
-  assert.equal((await w.local('GET', '/v1/auth/session', undefined, auth)).json.data.secondFactor.required, true); const s = await w.local('POST', '/v1/auth/second-factor/start', own, auth); assert.equal(s.status, 200, s.body);
-  const c = await w.local('POST', '/v1/auth/second-factor/confirm', { code: totp(s.json.data.secret, stepAt(Date.now())) }, auth); assert.equal(c.status, 200, c.body); assert.equal((await w.login()).status, 401, 'the password alone no longer signs in');
-  await w.h.shutdown('test'); const r = spawnSync(process.execPath, ['--no-warnings', MAIN, 'reset-second-factor', '--home', w.home], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr + r.stdout); assert.match(r.stdout, /second factor of owner is off/);
-  await w.start(); await w.ready(); assert.equal((await w.login()).status, 200); assert.equal((await w.local('GET', '/v1/auth/session', undefined, auth)).status, 401, 'earlier sign-ins ended');
 });
 
 test('the host controls need the launcher\'s one-time link, the right origin and the right address', async () => {

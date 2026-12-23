@@ -196,7 +196,7 @@
    "old": "(this.cfg.requireSecondFactor ?",
    "new": "(false ?",
    "tests": [
-    "test/host/local.test.ts"
+    "test/host/second-factor.test.ts"
    ]
   },
   {
@@ -204,6 +204,15 @@
    "file": "src/auth/admin-auth.ts",
    "old": "const had = this.clearFactor(orgId, userId);",
    "new": "const had = true;"
+  },
+  {
+   "id": "SF33 dashboard sends an approval without the code",
+   "file": "dashboard/src/approval-flow.ts",
+   "old": "(!me.secondFactor || state.confirm.code.trim().length >= 6)",
+   "new": "true",
+   "tests": [
+    "dashboard/test/unit-7.4.test.ts"
+   ]
   }
  ]
 }

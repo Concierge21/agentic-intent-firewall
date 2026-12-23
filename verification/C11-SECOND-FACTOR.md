@@ -36,8 +36,8 @@ Whoever had both an approver's token and the password could approve.
 - The dashboard shows the key as text and as a link, not as a QR code. It has no button to reset somebody else's.
 
 ## Evidence
-- `test/http/second-factor.test.ts` (24, on memory and SQLite, with the RFC's own test values), `dashboard/test/proxy-second-factor.test.ts`, one test in `test/host/local.test.ts`.
-- `verification/mutants/second-factor.json`: 32 deliberate breaks. SF22 survived first and led to one more check.
+- `test/http/second-factor.test.ts` (24, on memory and SQLite, with the RFC's own test values), `dashboard/test/proxy-second-factor.test.ts`, `test/host/second-factor.test.ts` (1 each), `dashboard/test/unit-7.4.test.ts` (extended).
+- `verification/mutants/second-factor.json`: 33 deliberate breaks, all noticed in the end. SF22 survived first and led to one more check.
 - `dashboard/test/e2e-second-factor.cjs`: 19 checks in a real browser, desktop and phone size.
 - Pinned lists changed on purpose: migration ids (9 added, **8 stays reserved for Q59**), routes that need a password, the self-service routes. No assertion was removed or loosened.
 

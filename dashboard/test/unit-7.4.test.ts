@@ -76,6 +76,12 @@ test('the flow sends nothing without an open, ticked confirmation, and holds pol
     AF.cancelConfirm(); AF.startConfirm('REJECTED'); AF.setReviewed(true); assert.ok(AF.ready(), 'a rejection needs no password');
     AF.cancelConfirm(); AF.startConfirm('APPROVED'); AF.setPassword('synthetic'); assert.ok(!AF.ready(), 'a password alone is not enough'); AF.setReviewed(true); assert.ok(AF.ready());
     AF.cancelConfirm(); AF.startConfirm('APPROVED'); assert.equal(AF.state.confirm!.password, '', 'a cancelled confirmation keeps no password');
+    AF.setUser({ userId: 'nw-approver', permissions: ['approval:decide'], secondFactor: true }); AF.setPassword('synthetic'); AF.setReviewed(true); assert.ok(!AF.ready(), 'with a second factor the code is needed as well'); await AF.submit(); assert.equal(sent, 0);
+    AF.setCode('123456'); const posts: any[] = []; const shown = rec({ expiresAt: Date.now() + 600_000 }); (globalThis as any).fetch = async (u: string, o?: RequestInit) => {
+      if (o?.method === 'POST') { posts.push(JSON.parse(String(o.body))); throw new Error('no network in unit tests'); }
+      return new Response(JSON.stringify({ ok: true, data: String(u).includes('/audit') ? { items: [] } : shown }), { headers: { 'content-type': 'application/json' } }); };
+    assert.ok(AF.ready()); await AF.submit(); assert.equal(posts.length, 1, 'sent once'); assert.deepEqual([posts[0].password, posts[0].code], ['synthetic', '123456']); assert.ok(!AF.state.confirm?.password && !AF.state.confirm?.code, 'password and code are forgotten after one use'); AF.reset();
+    AF.setUser({ userId: 'nw-approver', permissions: ['approval:decide'] }); AF.state.id = 'apr_0123456789abcdef';
     AF.state.record = V.approvalDetail(rec({ requestedBy: 'nw-approver', expiresAt: Date.now() + 600_000 }), Date.now()); AF.cancelConfirm(); AF.startConfirm('APPROVED');
     assert.equal(AF.state.confirm, undefined, 'a blocked record cannot even open the confirmation');
   } finally { globalThis.fetch = realFetch; AF.reset(); }

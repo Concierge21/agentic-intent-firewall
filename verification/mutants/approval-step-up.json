@@ -54,8 +54,8 @@
   {
    "id": "SU9 token revoked during the check ignored",
    "file": "src/auth/admin-auth.ts",
-   "old": "|| !this.auth.activeToken(id.tokenId, this.now()))",
-   "new": "|| false)"
+   "old": "|| !this.auth.activeToken(id.tokenId, this.now()) ||",
+   "new": "||"
   },
   {
    "id": "SU10 condition not evaluated by the engine",
@@ -90,8 +90,8 @@
   {
    "id": "SU15 dashboard sends an approval without a password",
    "file": "dashboard/src/approval-flow.ts",
-   "old": "(state.confirm.decision !== 'APPROVED' || state.confirm.password !== '')",
-   "new": "true",
+   "old": "(state.confirm.password !== '' && (",
+   "new": "((",
    "tests": [
     "dashboard/test/unit-7.4.test.ts"
    ]
