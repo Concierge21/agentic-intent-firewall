@@ -41,7 +41,8 @@ const TTL = 30_000;
   // extra synthetic traffic (more than one page of decisions) by the first agent only; NightlyReporter never acts
   const ag = st.agents['northwind-demo'][0];
   const sid = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: ag.id, instruction: 'e2e 7.3 synthetic' }) })).json()).data.sessionId;
-  for (let i = 0; i < 240; i++) await fetch(B + '/v1/agent/submit', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ag.key}` }, body: JSON.stringify({ sessionId: sid, tool: 'get_customer', args: { id: 20_000 + i } }) });
+  const as1 = await require('./agent.cjs').agent(B, tk, cred('nw-root').password, sid);
+  for (let i = 0; i < 240; i++) await as1({ sessionId: sid, tool: 'get_customer', args: { id: 20_000 + i } });
 
   const browser = await chromium.launch(); const errs = [];
   const watch = (p, reqs, resps) => { p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); }); p.on('pageerror', (e) => errs.push(e.message)); if (reqs) p.on('request', (r) => reqs.push(`${r.method()} ${r.url()}`)); if (resps) p.on('response', (r) => resps.push(`${r.status()} ${r.url()}`)); };
@@ -127,8 +128,9 @@ const TTL = 30_000;
   // 7. Approvals: effective status (the engine's expiry rule)
   await sleep(Math.max(0, seededAt + TTL + 2000 - Date.now()));
   const rb = st.agents['northwind-demo'][1];
-  const sid2 = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.3 approval', intentContract: { objective: 'e2e 7.3 approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }) })).json()).data.sessionId;
-  await fetch(B + '/v1/agent/submit', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${rb.key}` }, body: JSON.stringify({ sessionId: sid2, tool: 'issue_refund', args: { customer_id: 77, amount: 345.5 }, idempotencyKey: 'e2e73-held' }) });
+  const sid2 = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.3 approval', intentContract: { objective: 'e2e 7.3 approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'the test program is the agent and reads nothing else' } }) })).json()).data.sessionId;
+  const as2 = await require('./agent.cjs').agent(B, tk, cred('nw-root').password, sid2);
+  await as2({ sessionId: sid2, tool: 'issue_refund', args: { customer_id: 77, amount: 345.5 }, idempotencyKey: 'e2e73-held' });
   await go(p, 'approvals'); await p.click('#refreshnow'); await p.waitForTimeout(2500);
   const stored = (await apiGet(tk, '/v1/approvals')).filter((a) => a.status === 'PENDING').length;
   const eff = (await apiGet(tk, '/v1/monitor/approvals?limit=1')).counts;

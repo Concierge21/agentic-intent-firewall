@@ -36,10 +36,11 @@ const DECISION_RE = /\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
   const root = await apiLogin('nw-root');
   // approvals are requested in sessions opened by nw-root, so nw-root may NOT decide them (separation of duties) and nw-approver may
   const rb = st.agents['northwind-demo'][1];
-  const sid = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${root}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.4 refunds', intentContract: { objective: 'e2e 7.4 refunds', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }) })).json()).data.sessionId;
+  const sid = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${root}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.4 refunds', intentContract: { objective: 'e2e 7.4 refunds', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'the test program is the agent and reads nothing else' } }) })).json()).data.sessionId;
+  const as1 = await require('./agent.cjs').agent(B, root, cred('nw-root').password, sid);
   let n = 0;
   const newApproval = async () => { n++; const amount = 300 + n + 0.25;
-    const j = await (await fetch(B + '/v1/agent/submit', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${rb.key}` }, body: JSON.stringify({ sessionId: sid, tool: 'issue_refund', args: { customer_id: 700 + n, amount }, idempotencyKey: `e2e74-${n}` }) })).json();
+    const j = await as1({ sessionId: sid, tool: 'issue_refund', args: { customer_id: 700 + n, amount }, idempotencyKey: `e2e74-${n}` });
     if (!j.data?.approvalId) throw new Error('no approval: ' + JSON.stringify(j)); return { id: j.data.approvalId, amount }; };
   const record = async (id) => apiGet(root, `/v1/approvals/${id}`);
   const auditFor = async (id, type) => (await apiGet(root, `/v1/monitor/audit?approvalId=${id}${type ? `&type=${type}` : ''}&limit=50`)).items;

@@ -77,7 +77,7 @@ async function waitFor(fn, ms, step = 500) { const end = Date.now() + ms; while 
       ok('activity: decision filter narrows the live rows', n1 > 0 && n1 < n0 && n1 === cnt.BLOCK, `${n0} -> ${n1}`); }
     if (r === 'approvals') ok('approvals: approve/reject disabled (no write actions)', await p.$$eval('button', (b) => b.filter((x) => /Approve|Reject/.test(x.textContent)).every((x) => x.disabled)));
     if (r === 'audit') ok('audit: chain verification shown from /v1/audit/verify', await p.$eval('[data-verify]', (e) => e.dataset.verify === 'true'));
-    if (r === 'agents') ok('agents: real agent names shown, no key material in the page', (await p.textContent('#agtable')).includes('RefundBot-EU') && !(await p.content()).includes(st.agents['northwind-demo'][0].key));
+    if (r === 'agents') ok('agents: real agent names shown, no key material in the page', (await p.textContent('#agtable')).includes('RefundBot-EU') && !/aif[kecl]\.[A-Za-z0-9_]/.test(await p.content()));
     await p.screenshot({ path: path.join(SHOTS, f), fullPage: true });
   }
 
@@ -93,12 +93,13 @@ async function waitFor(fn, ms, step = 500) { const end = Date.now() + ms; while 
   await go(p, 'command'); const before = Number((await p.textContent('[data-section="decisions"] .v')).replace(/,/g, '')); const t1 = await p.textContent('#conn');
   await p.screenshot({ path: path.join(SHOTS, '11-refresh-before.png'), clip: { x: 0, y: 0, width: 1440, height: 420 } });
   const ag = st.agents['northwind-demo'][0]; const sid = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: ag.id, instruction: 'e2e synthetic' }) })).json()).data.sessionId;
-  for (let i = 0; i < 3; i++) await fetch(B + '/v1/agent/submit', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ag.key}` }, body: JSON.stringify({ sessionId: sid, tool: 'get_customer', args: { id: 9000 + i } }) });
+  const as1 = await require('./agent.cjs').agent(B, tk, cred('nw-root').password, sid);
+  for (let i = 0; i < 3; i++) await as1({ sessionId: sid, tool: 'get_customer', args: { id: 9000 + i } });
   const grew = await waitFor(async () => Number((await p.textContent('[data-section="decisions"] .v')).replace(/,/g, '')) === before + 3, 25000);
   ok('automatic poll picks up 3 new decisions within one interval (no reload)', grew, `before ${before}`);
   ok('last-update time advanced', (await p.textContent('#conn')) !== t1);
   await p.screenshot({ path: path.join(SHOTS, '12-refresh-after.png'), clip: { x: 0, y: 0, width: 1440, height: 420 } });
-  await fetch(B + '/v1/agent/submit', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ag.key}` }, body: JSON.stringify({ sessionId: sid, tool: 'get_customer', args: { id: 9100 } }) });
+  await as1({ sessionId: sid, tool: 'get_customer', args: { id: 9100 } });
   await p.click('#refreshnow'); ok('Refresh now fetches immediately', await waitFor(async () => Number((await p.textContent('[data-section="decisions"] .v')).replace(/,/g, '')) === before + 4, 6000));
 
   // 6. backend unreachable -> DISCONNECTED / STALE (data kept, labelled), then recovery
