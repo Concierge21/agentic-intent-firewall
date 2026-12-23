@@ -37,7 +37,8 @@ async function waitFor(fn, ms, step = 300) { const end = Date.now() + ms; while 
   const code = async () => { while (stepAt(Date.now()) <= last) await sleep(500); last = stepAt(Date.now()); return totp(secret, last); };
 
   const p = await open({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }); await signIn(p); await inside(p);
-  ok('required and not set up: the page to set it up comes first', !!(await p.waitForSelector('#sfstart', { timeout: 5000 }).catch(() => null)) && /needs it/.test(await p.textContent('#secondview')));
+  ok('required and not set up: the page to set it up comes first', !!(await p.waitForSelector('#sfstart', { timeout: 5000 }).catch(() => null)) && /AIF requires it/.test(await p.textContent('#secondview')) && !/password alone/.test(await p.textContent('#secondview')));
+  ok('the live status is shown there at once', /LIVE/.test(await p.textContent('#conn')));
   await p.click('#usermenu'); ok('the account menu says it is needed', /needed/.test(await p.textContent('#secondfactor'))); await p.click('#secondfactor'); await p.waitForSelector('#sfstart'); await snap(p, '01-off');
   await p.fill('#sfpassword', 'not-the-' + 'password'); await p.click('#sfstart button'); await p.waitForSelector('#sferror'); ok('a wrong password starts nothing', !(await p.$('#sfsecret')));
   await p.fill('#sfpassword', U.password); await p.click('#sfstart button'); await p.waitForSelector('#sfsecret'); secret = (await p.textContent('#sfsecret')).replace(/ /g, ''); ok('the key is shown for the app', /^[A-Z2-7]{32}$/.test(secret)); ok('and as a link for the phone', (await p.getAttribute('#sfuri', 'href')).startsWith('otpauth://totp/')); await snap(p, '02-key');

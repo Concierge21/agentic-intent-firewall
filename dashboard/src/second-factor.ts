@@ -27,7 +27,7 @@ export function mountSecondFactor(el: HTMLElement, start: SecondFactorState, cha
   };
   function home(error = '') {
     draw(`<h3>${s.active ? 'Your second factor is on' : 'Your second factor is off'}</h3>${error ? note(error) : ''}
-      <p class="muted">${s.active ? `Signing in, approving and changing settings ask for a code. Recovery codes left: <b id="sfleft">${s.recoveryCodesLeft}</b>.` : `${s.required ? '<b>This AIF needs it: without it you cannot approve or change anything.</b> ' : ''}Today your password alone is enough to approve. Any authenticator app works.`}</p>
+      <p class="muted">${s.active ? `Signing in, approving and changing settings ask for a code. Recovery codes left: <b id="sfleft">${s.recoveryCodesLeft}</b>.` : `${s.required ? '<b>AIF requires it. Until you set it up you can look at everything, but not approve.</b>' : 'Today your password alone is enough to approve.'} You need an authenticator app on your phone; any will do.`}</p>
       <form id="sfstart">${PASSWORD}${s.active ? code('Current code, or a recovery code') : ''}<button class="btn-primary" type="submit">${s.active ? 'Set up a new phone or new recovery codes' : 'Turn on'}</button></form>
       ${s.active && !s.required ? '<p style="margin-top:14px"><button class="chip" type="button" id="sfoff">Turn off…</button></p>' : ''}`);
     onForm('sfstart', async (p, c) => { setup(await secondFactor('start', p, c)); }, home);

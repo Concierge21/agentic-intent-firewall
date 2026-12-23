@@ -45,7 +45,7 @@ Whoever had both an approver's token and the password could approve.
 ## Evidence
 - `test/http/second-factor.test.ts` (25, on memory and SQLite, with the RFC's own test values), `dashboard/test/proxy-second-factor.test.ts`, (1), `test/host/second-factor.test.ts` (3), `dashboard/test/unit-7.4.test.ts` (extended).
 - `verification/mutants/second-factor.json`: 36 deliberate breaks, all noticed in the end. SF22 survived first and led to one more check.
-- `dashboard/test/e2e-second-factor.cjs`: 22 checks in a real browser, desktop and phone size.
+- `dashboard/test/e2e-second-factor.cjs`: 23 checks in a real browser, desktop and phone size.
 - Pinned lists changed on purpose: migration ids (9 added, **8 stays reserved for Q59**), routes that need a password, the self-service routes. No assertion was removed or loosened.
 
     node --no-warnings --test test/http/second-factor.test.ts

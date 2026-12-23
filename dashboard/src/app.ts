@@ -105,7 +105,7 @@ function navigate(route: string){
   if (route === SECOND.id) {
     const s = L.current(); if (!isLive() || !s?.session.secondFactor) { navigate('command'); return; }
     c.innerHTML = `${pageHead(n)}<div id="secondview"></div>`; const mine = s.session;
-    leaveHost = mountSecondFactor(document.getElementById('secondview')!, mine.secondFactor!, (now) => { mine.secondFactor = now; AF.setUser({ userId: mine.userId, permissions: mine.permissions, secondFactor: now.active }); const b = document.getElementById('secondfactor'); if (b) b.textContent = `Second factor: ${now.active ? 'on' : 'off'}`; }); return;
+    leaveHost = mountSecondFactor(document.getElementById('secondview')!, mine.secondFactor!, (now) => { mine.secondFactor = now; AF.setUser({ userId: mine.userId, permissions: mine.permissions, secondFactor: now.active }); const b = document.getElementById('secondfactor'); if (b) b.textContent = `Second factor: ${now.active ? 'on' : 'off'}`; }); updateLiveChrome(s); return;
   }
   if (isLive()) { renderLive(); return; }
   window.setTimeout(() => { try { c.innerHTML = view(route, n); afterRender(route); } catch (err) { c.innerHTML = errorState(String(err)); } }, 120);

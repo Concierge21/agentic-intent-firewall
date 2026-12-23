@@ -44,7 +44,7 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Live dashboard / 7.3 / 7.4 | 58 / 61 / 48, all pass |
 | Script injection 7.2 / 7.3 / 7.4 | 8 / 9 / 6, all pass |
 | Demonstration views 7.1A | 37, all pass |
-| Second factor (2026-12-23) | 22, all pass |
+| Second factor (2026-12-23) | 23, all pass |
 
 All of these were run again with the second factor in place, with the same numbers.
 
