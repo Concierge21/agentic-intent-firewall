@@ -1,5 +1,7 @@
 # C6: short-lived agent credentials (leases)
 
+**Replaced on 2026-12-23** by `docs/platform/CREDENTIALS.md`: leases no longer exist. Kept as history; its sabotage set is in `verification/mutants/retired/`.
+
 Date 2026-12-22. Branch `high/c6-agent-leases`. Class **High** (engine, HTTP). **Merged on 2026-12-22 under the owner's mandate.**
 Criterion 6 stays **PARTIAL**.
 

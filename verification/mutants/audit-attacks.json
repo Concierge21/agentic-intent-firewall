@@ -108,9 +108,9 @@
   },
   {
    "id": "AA18 pieces of a day ago count",
-   "file": "src/gateway.ts",
-   "old": "agent.id, now - KEEP_MS, KEEP)",
-   "new": "agent.id, 0, KEEP)"
+   "file": "src/outgoing.ts",
+   "old": "KEEP_MS = 86_400_000",
+   "new": "KEEP_MS = 864_000_000"
   },
   {
    "id": "AA19 nobody asks during a call",

@@ -29,7 +29,7 @@
 | 2 | Talk to 10 agencies, sign 3 to 5 pilots | every demand score in the register is 0 or 1 because there is no customer evidence |
 | 3 | MCP 2026-07-28 support | without it, newer clients will not fit; also moves criterion 14 |
 | 4 | Single-writer store | criterion 13 fails |
-| 5 | Short-lived agent keys; keys off the host | criteria 4, 6 and 15; what enterprise reviewers ask first |
+| 5 | Short-lived agent credentials: done 2026-12-23. Keys off the host: open | criteria 4, 6 and 15; what enterprise reviewers ask first |
 | 6 | Independent review | nothing can be called secure before it |
 | 7 | Attenuated delegation | useful to multi-agent customers; risky, so after review |
 

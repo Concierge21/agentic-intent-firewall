@@ -38,7 +38,7 @@ Contents: [1 Architecture](#1-architecture-and-enforcement-flow) · [2 Security 
 **How a protected call flows** (`Firewall.authorize`, then `Firewall.execute`; `submit` does both):
 ```
 agent --API key--> authorize(sessionId, tool, args, idempotencyKey?, approvalId?)
-   authenticate the agent key (SHA-256, timing-safe)       -> org kill switch, agent status
+   check the short-lived credential and its proof           -> org kill switch, agent, session status
    session binding (agent + org, expiry, owner scope)       -> tool registered? agent granted? (default deny)
    strict argument schema, amount bounds, SSRF guard        -> DLP scan, destination trust (every recipient)
    containment: rate, loop, idempotency, daily spend        -> policy engine (BLOCK wins, then priority)
@@ -145,7 +145,7 @@ Always open databases through `openSqliteBackend` (it attaches the rollback guar
 
 **Transactions.** Every claim runs in one `BEGIN IMMEDIATE` transaction with no `await` inside; winners are decided by compare-and-set updates (approval `WHERE status='APPROVED'`, token `WHERE state='PENDING'`, spend `WHERE micro + ? <= limit`, idempotency primary key). Money is stored as integer micro-units; amounts above `MAX_AMOUNT` (9,000,000,000,000 units) are refused.
 
-**Migrations** (`src/sqlite/migrations.ts`): five append-only, checksummed migrations, applied automatically when a database is opened (each in its own transaction; concurrent first opens are race-free). A database whose applied migration was edited, or that is newer than the software, is refused. Never edit a shipped migration; append a new one (and the frozen-checksum test will have to be updated with the owner's authorization).
+**Migrations** (`src/sqlite/migrations.ts`): ten append-only, checksummed migrations (number 8 is reserved), applied automatically when a database is opened (each in its own transaction; concurrent first opens are race-free). A database whose applied migration was edited, or that is newer than the software, is refused. Never edit a shipped migration; append a new one (and the frozen-checksum test will have to be updated with the owner's authorization).
 
 | # | Content | Checksum (`sha256(id|name|sql)`) |
 |---|---|---|
@@ -154,6 +154,11 @@ Always open databases through `openSqliteBackend` (it attaches the rollback guar
 | 3 | enforcement state: `idempotency`, `spend`, `executions`, `execution_events` | `62e9741a091f9d735f6e82772f02cfbf01b5db0988730faa88b8d06e972de455` |
 | 4 | administrator tokens: `admin_tokens` | `5807ded06af8b09f5abd4c7d8a3f047320a1174296dbcdbdb22dfda261000415` |
 | 5 | administrator credentials and login throttle: `admin_credentials`, `auth_throttle` | `117bbf17905b04bebf0bdcb51fb170fddd8b2531de99f116d0aaac8e622df472` |
+| 6 | intent contracts, session usage, execution journal | `b127713629be5a984acafb36e28fe51ef402f8a320179cbce1f3e91373120a56` |
+| 7 | journal outcome, containment counters, data-loss policies | `67bcef09825219e524023e71073647d1cce6a3b5d1e4fa94cffb9efd9095e89c` |
+| 9 | second factor of administrators | `87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4` |
+| 10 | index: tainted sessions of an agent | `46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa` |
+| 11 | agent tickets, credentials, used proofs, latest time seen, sent pieces | `fa2e3c92030351962e439dd74e423cd8015dac94aecc1b53b64255a3da6f0382` |
 
 (Details: HANDOFF sections 6, 2.2-C and 3-A; the rollback-lineage table `aif_lineage` is managed by `src/sqlite/anchor.ts`.) Tables are `STRICT` with CHECK constraints, composite foreign keys that include `org_id`, and triggers that make audit, policy history and execution events append-only.
 
@@ -230,7 +235,7 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 
 ## 6. HTTP API endpoints and authentication
 
-`node:http` only, 69 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents `Bearer aifk.<agent>.<secret>`, administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
+`node:http` only, 76 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents a one-time ticket `Bearer aife.…` to register, then a signed proof `Bearer aifc.…` per request (`docs/platform/CREDENTIALS.md`; the old `aifk.…` keys open no action), administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
 
 | Group | Routes |
 |---|---|
@@ -238,12 +243,13 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 | Admin self-service (8) | `GET /v1/auth/session`, `POST /v1/auth/logout`, `POST /v1/auth/password`, `POST /v1/auth/second-factor/start`, `/confirm`, `/remove` (see `verification/C11-SECOND-FACTOR.md`), `GET /v1/auth/tokens`, `POST /v1/auth/tokens/:tokenId/revoke` |
 | Admin, users (5) | `POST /v1/admin/users`, `POST /v1/admin/users/:userId/disable`, `POST /v1/admin/users/:userId/password`, `POST /v1/admin/users/:userId/second-factor/reset`, `GET /v1/admin/users/:userId/tokens` |
 | Admin, agents and tools (8) | `POST /v1/tools`, `POST /v1/agents`, `GET /v1/agents/:agentId`, `POST /v1/agents/:agentId/{suspend,reinstate,revoke,rotate-key}`, `GET /v1/agents/:agentId/scorecard` |
-| Admin, sessions (4) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `POST /v1/sessions/:sessionId/end`, `GET /v1/sessions/:sessionId/provenance` |
+| Admin, sessions (5) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `POST /v1/sessions/:sessionId/ticket` (your password), `POST /v1/sessions/:sessionId/end`, `GET /v1/sessions/:sessionId/provenance` |
+| Admin, credentials (4) | `GET /v1/credentials`, `POST /v1/credentials/:credentialId/revoke`, `POST /v1/credentials/clock-reset` (your password), `POST /v1/agents/:agentId/compromised` |
 | Admin, policy (6) | `POST /v1/policy/simulate`, `GET /v1/policies/{current,history,verify}`, `POST /v1/policies`, `PUT /v1/killswitch` |
 | Admin, approvals (5) | `GET /v1/approvals`, `GET /v1/approvals/:approvalId`, `POST /v1/approvals/:approvalId/decision`, `POST /v1/approvals/:approvalId/revoke`, `POST /v1/approvals/:approvalId/resume` (the agent's session ended first; needs `session:open` and your password) |
 | Admin, executions (3) | `GET /v1/executions`, `GET /v1/executions/:executionId`, `POST /v1/executions/:executionId/resolve` |
 | Admin, audit and status (5) | `GET /v1/status`, `GET /v1/audit`, `GET /v1/audit/verify`, `GET /v1/audit/export`, `GET /v1/incidents` |
-| Agent (7) | `POST /v1/agent/authorize`, `POST /v1/agent/execute`, `POST /v1/agent/submit`, `GET /v1/agent/executions/:executionId`, `GET /v1/agent/executions`, `GET /v1/agent/approvals/:approvalId`, `POST /v1/agent/sessions/:sessionId/content` |
+| Agent (9) | `POST /v1/agent/credential`, `POST /v1/agent/credential/renew`, `POST /v1/agent/authorize`, `POST /v1/agent/execute`, `POST /v1/agent/submit`, `GET /v1/agent/executions/:executionId`, `GET /v1/agent/executions`, `GET /v1/agent/approvals/:approvalId`, `POST /v1/agent/sessions/:sessionId/content` |
 
 The full table with the permission, the allowed roles and the body fields of every route is HANDOFF section 3-C.
 

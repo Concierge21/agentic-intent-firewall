@@ -12,6 +12,8 @@ Status on 2026-12-22: development. Nothing here has been reviewed by anyone outs
 | Declaring tools, contracts and sessions; moving an existing installation | [TOOLS.md](TOOLS.md) |
 | Agent isolation: where agents may run, moving existing agents | [AGENT_ROOM.md](AGENT_ROOM.md) |
 | Which systems enforce isolation, and which only administer | [PLATFORMS.md](PLATFORMS.md) |
+| Agent credentials: tickets, renewal, revocation, moving from old keys | [CREDENTIALS.md](CREDENTIALS.md) |
+| A user account only for AIF | [OWN_ACCOUNT.md](OWN_ACCOUNT.md) |
 | Threat model for the platform layer | [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Competitors, customers, pricing hypotheses, pilot | [COMMERCIAL.md](COMMERCIAL.md) |
 | What we may and may not claim, with evidence; framework mappings | [CLAIMS_AND_MAPPINGS.md](CLAIMS_AND_MAPPINGS.md) |

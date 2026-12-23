@@ -41,15 +41,14 @@ AIF adds the sign-in itself; the agent never holds the model key. Every request 
 
 ## Set it up (Linux)
 1. AIF must run with `AIF_ENGINE_SOCKET` set. `npm start` does this (`<home>/host/engine.sock`).
-2. Register the agent and open a session in AIF. Save key and session id in two files, `chmod 600`.
+2. Register the agent and open a session in AIF. Save the session's one-time ticket (`CREDENTIALS.md`) in a file, `chmod 600`. It is valid for ten minutes and opens the room once; for the next start get a new one.
 3. Make a workspace folder. If AIF runs as administrator, give it to an account of its own: `chown -R 60599:60599 <folder>`. Files that look like keys (`.env`, `id_rsa`, `credentials.json` …) must not be in it; AIF refuses to start.
 4. Write the agent file, `chmod 600`:
 
 ```json
 {
   "engineSocket": "/home/me/.aif-host/host/engine.sock",
-  "keyFile": "/home/me/agent-files/agent.key",
-  "sessionFile": "/home/me/agent-files/session.id",
+  "ticketFile": "/home/me/agent-files/ticket",
   "workspace": "/home/me/agent-work",
   "programs": ["/opt/my-agent"],
   "confidential": ["/home/me/lists/customers.csv"],
@@ -80,9 +79,14 @@ Many agent programs refuse to start without a key. `"MODEL_API_KEY": "set-by-aif
 |---|---|
 | `upstreamProxy` | `"env"` or an address, if your network needs a proxy. That proxy then resolves the names |
 | `passEnv`, `env` | variables for the agent. **It can read them:** no keys |
-| `leases` | `true`: use short-lived keys |
+| `keyFile`, `sessionFile` | the old long-lived key and its session. Only during a migration (`CREDENTIALS.md`) |
+
+## What the agent may change
+AIF does not see what the agent reads in its workspace, or what the model answers. So by default a person approves each change it asks for. See "What an agent reads without AIF" in `CREDENTIALS.md`.
 
 ## Moving existing agents
+Since 2026-12-23 also: from old keys to tickets, `CREDENTIALS.md`. A room file with `leases` is refused with an explanation.
+
 **Affected:** every agent that called AIF directly: MCP gateways started by the agent program (`src/mcp/server-main.ts`, `src/mcp/socket-main.ts`), agents that call the HTTP address, and rooms with the old `hosts` list.
 
 1. See which agents are affected: `node src/cli.ts agent-report`. It changes nothing.

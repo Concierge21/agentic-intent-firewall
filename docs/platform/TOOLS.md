@@ -11,9 +11,13 @@ Since 2026-12-23. AIF used to assume the harmless case when something was not sa
 | A tool of kind `network` or `export` whose arguments name no address | `fixedDestination`: the one place it sends to. It must be on the organization's list too | Registration refused |
 | A `read` tool on a system of **your own** | `argumentsStayInside: true` | Its arguments count as leaving: personal data needs approval, organization terms are refused |
 
+| A tool of a trusted system (`outputTrust: "TRUSTED_SYSTEM"`) | `trustedText`: the fields in which only you write sentences | Sentences in its answers count as written by a stranger, as in a customer's note; changes then wait for a person. Names, numbers and dates do not count |
+
 Credentials in the arguments of a read are always refused.
 
-Setting `argumentsStayInside` or `notDestinations`, dropping an address field, or changing `fixedDestination` on an existing tool loosens it. That needs a second administrator.
+**Credentials in pieces.** AIF remembers for a day the short, wordless pieces an agent has sent (encrypted, at most 60 calls) and stops the one that completes a known kind of credential, forwards or backwards. Earlier pieces have left by then. Pieces sent by different agents, disguised one by one or mixed with other codes are not recognized.
+
+Setting `argumentsStayInside`, `notDestinations` or `trustedText`, dropping an address field, or changing `fixedDestination` on an existing tool loosens it. That needs a second administrator.
 
 ```json
 { "name": "set_callback", "kind": "write", "adapter": "crm", "params": { "url": "string" }, "urlFields": ["url"] }

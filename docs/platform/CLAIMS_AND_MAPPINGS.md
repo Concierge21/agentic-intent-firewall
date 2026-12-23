@@ -23,7 +23,7 @@ Our reading; not reviewed by OWASP. ASI01 to ASI03 are confirmed by the sources 
 |---|---|---|
 | ASI01 Agent goal hijack | taint boundary, contracts, quarantine | no test with a strong model |
 | ASI02 Tool misuse | grants, caps, DLP, destinations, approvals | tools outside AIF |
-| ASI03 Identity and privilege abuse | keys, epochs, floors, second administrator | 90-day agent keys; no delegation |
+| ASI03 Identity and privilege abuse | five-minute credentials, epochs, floors, second administrator | no delegation; one computer only |
 
 ## NIST
 NIST published ten **design tenets** for agent identity on 27 October 2026. They are a starting blueprint, not a standard. From the summary we read:

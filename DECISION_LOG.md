@@ -56,3 +56,17 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1250 | 2026-12-23 | Two tests got more time: password deadline 150 ms to 1 s, provider memory 30 to 400 ms | They failed under load, in the safe direction. Their assertions are unchanged | Done |
 | DEC-1251 | 2026-12-23 | Organizations describe their numbers as shapes (`KD-######`), not as regular expressions | A regular expression can be written so that it stops AIF | Done |
 | DEC-1252 | 2026-12-23 | The audit hides the organization's own words and keeps the hash of the arguments | A record that spreads secrets is a leak of its own | Done |
+| DEC-1253 | 2026-12-23 | Agents get a one-time ticket and make their own key; AIF stores no secret that acts | The owner required short-lived credentials that are more than a shorter key. A copied database, log or request is worth nothing | Done |
+| DEC-1254 | 2026-12-23 | No setting to switch it off. The leases and their setting are removed | An option would be the bypass | Done |
+| DEC-1255 | 2026-12-23 | Old keys may register, not act, inside a period of at most 30 days that the owner sets | Existing installations must be movable without a silent hole | Done |
+| DEC-1256 | 2026-12-23 | Every request reads agent, session and credential from the database | Revocation must hold in all processes. It costs about half the throughput; criterion 13 stays FAIL and says so | Done |
+| DEC-1257 | 2026-12-23 | Admission joins the shared commit; two caches were tried, brought nothing and were removed | Measured, not assumed | Done |
+| DEC-1258 | 2026-12-23 | Agents outside AIF's process start as tainted. The owner can vouch per session, with a reason | AIF cannot know what they read. The unsaid case is the unsafe one, as with DEC-1242. Price: ordinary changes wait for a person until the owner says otherwise | Done |
+| DEC-1259 | 2026-12-23 | Sentences in answers of trusted systems count as untrusted; fields can be named as the owner's own | A trusted system repeats what strangers wrote into it | Done |
+| DEC-1260 | 2026-12-23 | The internal agents no longer see titles, file names and test names of proposed changes | Whoever writes a change writes those. People still see them | Done |
+| DEC-1261 | 2026-12-23 | Pieces of possible credentials are kept for a day, encrypted, 60 calls at most | Needed to recognize D6. Only short wordless pieces, never whole messages | Done |
+| DEC-1262 | 2026-12-23 | A stop cuts running calls; the outcome is recorded as unknown, never as failed | The provider may have acted | Done |
+| DEC-1263 | 2026-12-23 | AIF having its own account is checked and can be required; it is not required by default | Refusing would stop every existing installation, also on a developer's computer. The start message says what is missing | Done |
+| DEC-1264 | 2026-12-23 | Three tests changed what they expect: hostile text in a trusted system is now caught (was a documented limitation); calls cut by the kill switch count as unknown; the spending-limit race uses 5, then 8 requests | The first two are stricter. In the third, five refusals suspended the agent before its one allowed payment: safe, but not what the test is about | Done |
+| DEC-1265 | 2026-12-23 | Database step 11. No released version contains an earlier form of it | New tables only | Done |
+| DEC-1266 | 2026-12-23 | No criterion changes its status | The feature passed its author's tests only | Done |

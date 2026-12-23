@@ -43,15 +43,15 @@ Targets are proposals for you to confirm.
 3. An encrypted point (`.aifbak`) needs the backup key: `node src/host/main.ts restore <file>` opens it and does steps 3 and 4. A plain one: copy it to a **new** path, with a new anchor directory.
 4. Open it in recovery mode and run `postRestoreLockdown`. The kill switch goes on and every old credential dies.
 5. Reconcile every UNKNOWN execution with the provider. **Do not send any of them again first.**
-6. Reissue agent keys, then lift the kill switch.
+6. Lift the kill switch, then give each agent a new ticket (`CREDENTIALS.md`). Old credentials and tickets do not come back.
 
 ## Incident playbooks
 | Pattern | The agent does now | You do next |
 |---|---|---|
 | Prompt injection | quarantines the session | read the source message; open a new session |
 | Data leaving (2 or more attempts) | quarantines the session | check what the agent had read |
-| Privilege probing (3 in 10 minutes) | suspends the agent | rotate its key, find the cause, reinstate |
-| Token abuse (2 or more) | suspends the agent | treat the key as stolen |
+| Privilege probing (3 in 10 minutes) | suspends the agent | find the cause, reinstate, new ticket |
+| Token abuse (2 or more) | suspends the agent | `POST /v1/agents/<id>/compromised`; find out who had the ticket |
 | Audit altered | **asks you** for the kill switch | approve or refuse; preserve the database; compare off-host checkpoints |
 | Approval abuse, loops, administrator probing, credential guessing | notifies | investigate |
 

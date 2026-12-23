@@ -18,6 +18,9 @@ owner's browser ─► front door ─► dashboard server ─► HTTP API
 | Storage | `src/sqlite/` | Seven migrations; detects an older database being put back; backup and restore with lockdown |
 | Execution journal | `src/eij.ts`, `src/sqlite/` | Records intent before an outside call. An unknown outcome is held for a person, never repeated |
 | Keys | `src/keys.ts`, `src/keyring.ts` | Separate keys per purpose, rotation. Stored on the same host |
+| Agent credentials | `src/credentials.ts`, `src/agent-proof.ts` | One-time ticket, five-minute credential on the agent's own key, a signed proof per request. Every way in goes through `Firewall.admitted` (`docs/platform/CREDENTIALS.md`) |
+| Pieces sent over several calls | `src/outgoing.ts` | Encrypted, one day |
+| AIF's own account | `src/account.ts`, `deploy/linux/aif.service` | Watches and can insist; the account itself protects |
 | HTTP API and sign-in | `src/http/`, `src/auth/` | Roles, rate limits, tenant isolation |
 | MCP gateway, egress client | `src/mcp/`, `src/egress.ts` | Agent access through MCP; outbound connection checks |
 | Witness (prototype) | `src/witness/` | Outside record of audit checkpoints; so far on the same host |

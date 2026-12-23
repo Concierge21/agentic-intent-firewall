@@ -27,4 +27,27 @@ Rule: an agent acts only from a room AIF has examined. Everything else is refuse
 | The provider is told to open a connection for the agent | hosted tools, MCP servers and files by address refused by name | a new provider feature with an unknown name; review when the provider changes |
 | A program inside the room attacks the kernel | system-call filter, no new namespaces, no privileges | an unknown flaw in what remains; a virtual machine would be stronger |
 | A development exception stays on by accident | named agents, 24 hours, not with real providers, production or a network address; visible in five places | – |
-| An agent on a listed remote computer | exact address; agent key | AIF cannot see that computer. Its isolation is the owner's word |
+| An agent on a listed remote computer | exact address; short-lived credential bound to that address | AIF cannot see that computer. Its isolation is the owner's word |
+
+## Stolen agent credentials (2026-12-23)
+Rule: no long-lived secret acts for an agent (`CREDENTIALS.md`).
+
+| Threat | Control | What remains |
+|---|---|---|
+| Copies a request, a log or the database | proofs count once, for one request, 30 seconds; only hashes and public keys are stored | – |
+| Steals the ticket before the agent uses it | ten minutes, one use; the second user ends both and raises an incident | the thief acts until the real agent tries |
+| Copies the private key from the launcher | bound to place and session; new key at each renewal; two renewals end both | **from the same place: the agent, until noticed; if the real one is gone, until the session ends (1 hour)** |
+| Uses an old key | refused everywhere, recorded | during a migration period of at most 30 days it can register one session at a time |
+| Renews to get lost rights back | a renewal reads everything again and only narrows | – |
+| Sets the clock back | latest time seen is stored; refused | a clock wrong from the very start is not noticed |
+| Puts an old database back | anchor; recovery ends all credentials | whoever has the signing key and all files |
+| Acts through a second AIF process or an old main process | every decision reads the shared database | **several computers: not supported, not tested (EB-1)** |
+
+## Content AIF does not see (2026-12-23)
+| Threat | Control | What remains |
+|---|---|---|
+| Instructions in a file or page the agent reads by itself | its session counts as tainted from the start | the owner vouches with `outsideContentTrusted` and is wrong |
+| Instructions in a trusted system | sentences in answers count as a stranger's | an instruction of four words or fewer that the detector does not know |
+| A credential sent in pieces | pieces of one day are put together | the first pieces have left; several agents; disguised pieces |
+| The kill switch comes while a call is under way | the connection is cut within about 0.1 s, the result is withheld, the outcome is "unknown" | **the provider may already have acted** |
+| A program under AIF's own account | none inside AIF. A user account only for AIF: `OWN_ACCOUNT.md` | **open wherever AIF runs under a person's account** |

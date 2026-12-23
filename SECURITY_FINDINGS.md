@@ -3,22 +3,31 @@
 Updated 2026-12-22 (completion work). First collected from the Session 1-3, platform and host runtime reports, plus the migration check. All found by the author of the code; no outside assessment has been done. Older detail: `completion/AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`, `completion/aif_blocker_register.json` (the register is newer where they differ).
 
 ## Open, from the functional audit of 2026-12-23
-Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 to AUD-6 and AUD-8 are repaired (AUD-1 and AUD-2 on Linux), AUD-9 and AUD-11 in part, AUD-7 and AUD-10 are open. All by the author's own tests: `audit/2026-12-23-findings/README.md`.
+Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 to AUD-8 are repaired (AUD-1 and AUD-2 on Linux), AUD-9 and AUD-11 in part, AUD-10 is open. All by the author's own tests: `audit/2026-12-23-findings/README.md`.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
 | AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | **Repaired 2026-12-23 on Linux**: connector host (`docs/platform/CONNECTORS.md`), case B5 held. On Windows and Mac modules are refused. Not independently reviewed |
-| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23, by default:** AIF accepts agents only from a room it examined itself; AIF's own account, administrator, other accounts, unlisted computers, Windows and Mac are refused (`docs/platform/AGENT_ROOM.md`, `PLATFORMS.md`). What remains: a program the owner starts under AIF's account can still read AIF's files (case B2), it just is no agent of AIF any more. Not independently reviewed |
+| AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | **Repaired 2026-12-23, by default:** AIF accepts agents only from a room it examined itself; AIF's own account, administrator, other accounts, unlisted computers, Windows and Mac are refused (`docs/platform/AGENT_ROOM.md`, `PLATFORMS.md`). What remains: a program the owner starts under AIF's account can still read AIF's files (case B2), it just is no agent of AIF any more. Not independently reviewed New 2026-12-23: AIF reports whether it has an account of its own and can be made to insist (`docs/platform/OWN_ACCOUNT.md`). **B2 stays open where it has none** |
 | AUD-11 | A listed model host could receive anything the agent had seen | High | **Repaired in part 2026-12-23:** AIF opens the connection and inspects every request. Own words, tiny pieces and unusual codes still get through |
 | AUD-3 | Secrets leave in the arguments of "read" tools | High | **Repaired 2026-12-23:** arguments of reads count as leaving unless the owner declares the system internal. Cases D4, D5, D7 held |
 | AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | **Repaired 2026-12-23:** taint, suspected injection and quarantine follow the agent into every session open at the same time. P3, Q5 held. An agent program that keeps running keeps its own memory |
 | AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | **Repaired 2026-12-23:** undeclared addresses are refused at registration and at every call. E5, E7 held. An address in an unusual form in an ordinary field is not recognized |
 | AUD-6 | A contract with its limit only in words enforces nothing | High | **Repaired 2026-12-23:** a contract without named tools or kinds allows reading only. I6 held |
-| AUD-7 | Hostile text read outside AIF or from a "trusted" system leaves no taint | High | Partly unavoidable; isolation, stricter trust labels |
+| AUD-7 | Hostile text read outside AIF or from a "trusted" system leaves no taint | High | **Repaired 2026-12-23, by default:** agents outside AIF's process start as tainted; sentences from trusted systems count as a stranger's. P4, P5 held. Remains: the owner can vouch wrongly; very short instructions |
 | AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | **Repaired 2026-12-23:** connectors by configuration; the identical call finds its approval and runs once (R3b, two real models) |
 | AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | **Repaired in part 2026-12-23:** the Host Manager starts them, independent, without network, on Linux. Open: Defense does not read a proposed change; its record says so |
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
+
+## New on 2026-12-23, with the short-lived credentials
+
+| ID | Finding | Severity | State |
+|---|---|---|---|
+| CR-1 | The audit hid the number of the credential, so nobody could tell which one had acted | Medium | Repaired before release |
+| CR-2 | The compromise response left sessions open that had no credential at that moment | Medium | Repaired before release |
+| CR-3 | **AIF became slower:** 82 instead of 48 database statements per request, about half the throughput. Each request asks the database whether agent, session and credential still count | Medium (criterion 13) | Open. One saving found (shared commit, +60%); the checks themselves stay |
+| CR-4 | A credential sent in five e-mails (D6) is stopped at the piece that completes the credential, 3 of 5 pieces had left | Medium | Open by design |
 
 ## Open
 
@@ -28,8 +37,8 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | EB-8 | Keys live on the AIF host. Whoever controls the host controls them | High | Key custody elsewhere. Every signing purpose now has its own key that can be rotated; changing the remaining root key only signs administrators out and voids decoys |
 | EB-7 | The checkpoint witness runs on the same host, so it does not prove immutability | High | Separate host and authority |
 | OR-2, OR-13 | Execution journal and stored outcomes are in the same database: not safe across a restore | High | Independent journal. A restore currently locks everything down |
-| OR-3 | An outside effect already under way cannot be recalled by the kill switch | High | Inherent without provider support |
-| C6 | Agent keys last 90 days; a stolen key looks like its owner | High | Leases are merged and work through HTTP, MCP and the engine socket. They protect fully only with `AIF_REQUIRE_AGENT_LEASE=1`, which is off by default so that existing clients keep working |
+| OR-3 | An outside effect already under way cannot be recalled by the kill switch | High | **Reduced 2026-12-23:** AIF cuts the connection within about 0.1 s and withholds the result (Q6 held in the lab). What the provider accepted before stays; inherent without its support |
+| C6 | Agent keys last 90 days; a stolen key looks like its owner | High | **Repaired 2026-12-23, by default:** `docs/platform/CREDENTIALS.md`. Old keys act nowhere. Remains: a private key copied from the launcher's memory; several computers. Not independently reviewed |
 | C11 | The second factor is required, but its codes can be passed on by a fake sign-in page, and an account that has none yet can be claimed first by somebody with its token and password; notifications go only to a webhook of your own; reopening a session for an approval is possible over the API, not in the dashboard | High | Passkeys; a real channel (EB-2); a button |
 | SU-2 | An administrator who uses their **own** password can create an approver account and then approve alone | High | Needs two real people (EB-5). Audited, not prevented |
 | C7, C8 | Data split across fields can still pass: reordered, interleaved, more than 4 parts, digits spread over number fields. No own patterns per organization, only terms | Medium | Extend the detector; the taint boundary does not depend on it |

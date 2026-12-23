@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-Updated 2026-12-22. Order: what blocks trust first, then the criteria, then features. No dates are promised.
+Updated 2026-12-23. Order: what blocks trust first, then the criteria, then features. No dates are promised.
 
 ## Done on 2026-12-22
 Items 1 to 10 of the previous list are built and merged, except for the parts named below. The owner's mandate of that day replaced the approval per High branch.
@@ -19,6 +19,9 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 | A6 | Contracts need an enforceable limit | AUD-6 | **Done 2026-12-23**: I6 held. `audit/2026-12-23-findings/README.md` |
 | A7 | Approvals an ordinary MCP agent can finish | AUD-8 | **Done 2026-12-23**: R3b: exactly one refund. `audit/2026-12-23-findings/README.md` |
 | A8 | Agents started by the Host Manager, independent, without network | AUD-9 | **Done 2026-12-23**: the crash test still runs Defense. `audit/2026-12-23-findings/README.md` |
+| A9 | Short-lived credentials as the only way in; no long-lived bypass | C6, item 7 | **Done 2026-12-23**: `docs/platform/CREDENTIALS.md` |
+| A10 | Content AIF does not see; sentences in trusted systems; credentials in pieces; stop during a call | AUD-7, OR-3 | **Done 2026-12-23**: P4, P5, Q6 held; D6 stopped after 3 of 5 pieces. `audit/2026-12-23-short-lived-credentials/README.md` |
+| A11 | An account only for AIF | B2 | **Prepared**: unit file, guide, start check. Open until used (EB-14) |
 
 ## Then, no owner needed
 Item 3 is now A1; the agent half of item 5 is A8.
@@ -27,10 +30,10 @@ Item 3 is now A1; the agent half of item 5 is A8.
 |---|---|---|---|
 | 2 | Passkeys as second factor | 11 | A fake sign-in page gets nothing it can use |
 | 3 | Done with A1: adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
-| 4 | **Done 2026-12-23** in part: patterns per organization, credentials in more than 4 pieces (`docs/platform/TOOLS.md`). Open: values cut into number fields (30 to 100% false alarms in the corpus), and pieces spread over several calls (case D6) | 7, 8 | Measured on the existing corpus, false alarms not worse |
+| 4 | **Done 2026-12-23** in part: patterns per organization, credentials in more than 4 pieces (`docs/platform/TOOLS.md`). Open: values cut into number fields (30 to 100% false alarms in the corpus) | 7, 8 | Measured on the existing corpus, false alarms not worse |
 | 5 | Done with A8: encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
-| 6 | Faster engine: tail caused by single slow disk syncs, median by one busy thread | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
-| 7 | Leases required by default, after existing clients had time to change | 6 | Old clients get a clear message |
+| 6 | **Next.** Faster engine: fewer database reads per request (82 now, 48 before the credentials), without asking less often whether something was revoked | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
+| 7 | Done with A9 | 6 | – |
 
 ## Waiting for the owner
 

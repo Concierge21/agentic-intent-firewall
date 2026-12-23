@@ -5,6 +5,8 @@
 **Rule from the owner:** work in numbered batches; do exactly the current batch; no dashboard or external integrations until a batch says so.
 **Integration with the owner's own repository has never been possible**: no repository was ever uploaded (`/mnt/user-data/uploads` held only the directive text). This package is standalone. Do not claim to have mapped or integrated an existing application.
 
+**Newer than this document (2026-12-23):** agents no longer use long-lived keys. Where a chapter below says "agent key" or `aifk.`, read `docs/platform/CREDENTIALS.md`: a one-time ticket, a five-minute credential, a signed proof per request. The chapters are kept as history. Current state: `PROJECT_STATE.md`.
+
 ---------------------------------------------------------------------------------------------------
 
 ## Batch 5 record (final validation, documentation and release packaging). Every earlier chapter below still applies; Batch 5 changed no source code, test, migration or dependency.
