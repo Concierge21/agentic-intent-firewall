@@ -1,0 +1,133 @@
+{
+ "tests": [
+  "test/connectors/connector-host.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "CH1-send-twice",
+   "file": "src/connectors/host.ts",
+   "old": "if (used >= rule.times!)",
+   "new": "if (false)"
+  },
+  {
+   "id": "CH2-send-after-end",
+   "file": "src/connectors/host.ts",
+   "old": "this.calls.delete(m.id); x.ac.abort();",
+   "new": "x.ac = new AbortController();"
+  },
+  {
+   "id": "CH3-believe-nothing-happened",
+   "file": "src/connectors/host.ts",
+   "old": "return x.maybe ? new Error(why) : new AdapterRejected(why); }",
+   "new": "return new AdapterRejected(why); }"
+  },
+  {
+   "id": "CH4-echoed-credential",
+   "file": "src/connectors/host.ts",
+   "old": "s.replaceAll(this.secret, '[credential]')",
+   "new": "s"
+  },
+  {
+   "id": "CH5-connector-chooses-values",
+   "file": "src/connectors/host.ts",
+   "old": "buildRequest(this.c, rule, x.args, m.body)",
+   "new": "buildRequest(this.c, rule, { ...x.args, ...m.body }, m.body)"
+  },
+  {
+   "id": "CH6-redirects",
+   "file": "src/connectors/host.ts",
+   "old": "maxRedirects: 0",
+   "new": "maxRedirects: 3"
+  },
+  {
+   "id": "CH7-metadata-address",
+   "file": "src/connectors/host.ts",
+   "old": " && !linkLocal(ip)",
+   "new": ""
+  },
+  {
+   "id": "CH8-no-record",
+   "file": "src/netguard.ts",
+   "old": "if (c && c.refused.length < 100) c.refused.push(what.slice(0, 200));",
+   "new": ""
+  },
+  {
+   "id": "CH9-no-alarm",
+   "file": "src/gateway.ts",
+   "old": "this.raiseIncident(org, 'CONNECTOR_VIOLATION'",
+   "new": "if (false) this.raiseIncident(org, 'CONNECTOR_VIOLATION'"
+  },
+  {
+   "id": "CH10-network",
+   "file": "src/connectors/sandbox.ts",
+   "old": "'--net', ",
+   "new": ""
+  },
+  {
+   "id": "CH11-host-files",
+   "file": "src/connectors/sandbox.ts",
+   "old": "; umount -l /old",
+   "new": ""
+  },
+  {
+   "id": "CH12-privileges",
+   "file": "src/connectors/sandbox.ts",
+   "old": " --bounding-set=-all --inh-caps=-all",
+   "new": ""
+  },
+  {
+   "id": "CH13-new-privileges",
+   "file": "src/connectors/sandbox.ts",
+   "old": " --no-new-privs",
+   "new": ""
+  },
+  {
+   "id": "CH14-own-account",
+   "file": "src/connectors/sandbox.ts",
+   "old": "--reuid=$ACCOUNT ",
+   "new": ""
+  },
+  {
+   "id": "CH15-room-not-judged",
+   "file": "src/connectors/sandbox.ts",
+   "old": "|| f.interfaces.some((x: string) => x !== 'lo')",
+   "new": ""
+  },
+  {
+   "id": "CH16-outlives-aif",
+   "file": "src/connectors/sandbox.ts",
+   "old": "['--pdeathsig', 'KILL', 'unshare'",
+   "new": "['unshare'"
+  },
+  {
+   "id": "CH17-keys-near-module",
+   "file": "src/connectors/config.ts",
+   "old": "if (inside(dir, s) ||",
+   "new": "if (false && inside(dir, s) ||"
+  },
+  {
+   "id": "CH18-open-credential-file",
+   "file": "src/connectors/config.ts",
+   "old": "if (modeTooOpen(st.mode, 0o077))",
+   "new": "if (false)"
+  },
+  {
+   "id": "CH19-plain-http",
+   "file": "src/connectors/config.ts",
+   "old": "if (u.protocol === 'http:' && !(loop && priv))",
+   "new": "if (false)"
+  },
+  {
+   "id": "CH20-path-escape",
+   "file": "src/connectors/config.ts",
+   "old": "return encodeURIComponent(v); });",
+   "new": "return v; });"
+  },
+  {
+   "id": "CH21-room-outlives-host",
+   "file": "src/connectors/sandbox.ts",
+   "old": "\n$L setpriv $A",
+   "new": "\nexec $L setpriv $A"
+  }
+ ]
+}

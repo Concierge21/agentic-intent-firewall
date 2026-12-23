@@ -226,6 +226,13 @@ export function privateV6(h: string): boolean {
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true;                 // documentation prefix
   return false;
 }
+/** Link-local, cloud metadata, multicast and "this host" addresses: refused even where the owner allows a private network. */
+export function linkLocal(h: string): boolean {
+  if (!h.includes(':')) { const o = h.split('.').map(Number); if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true; return o[0] === 0 || o[0] >= 224 || (o[0] === 169 && o[1] === 254) || h === '100.100.100.200'; }
+  const g = groups6(h); if (!g) return true; const zero = (to: number) => g.slice(0, to).every((x) => x === 0);
+  if (g.every((x) => x === 0) || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00 || (g[0] === 0xfd00 && g[1] === 0x0ec2)) return true;
+  return (zero(5) && g[5] === 0xffff) || (zero(6) && g[6] !== 0) || g[0] === 0x64 || g[0] === 0x2002 || (g[0] === 0x2001 && g[1] === 0);   // forms that carry an IPv4 address
+}
 export function isSafeUrl(raw: string, allowHosts?: string[]): { ok: boolean; reason?: string } {
   let u: URL;
   try { u = new URL(raw); } catch { return { ok: false, reason: 'unparseable URL' }; }

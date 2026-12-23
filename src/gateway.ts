@@ -357,7 +357,10 @@ export class Firewall {
       } catch (e) { failure = e as Error; }
 
       if (failure) {
-        if (net?.refused.length) this.audit.append(org, 'egress.refused', correlationId, { agentId: agent.id, tool: spec.name, adapter: adapter.name, executionId: claims.jti, targets: net.refused.slice(0, 10) }, this.now());
+        if (net?.refused.length) {
+          this.audit.append(org, 'egress.refused', correlationId, { agentId: agent.id, tool: spec.name, adapter: adapter.name, executionId: claims.jti, targets: net.refused.slice(0, 10) }, this.now());
+          this.raiseIncident(org, 'CONNECTOR_VIOLATION', 'high', undefined, claims.session, correlationId, `Integration '${adapter.name}' tried something it is not allowed to do during '${spec.name}': ${net.refused[0]}. It was refused. Check the integration; the agent (${agent.id}) is not suspended for it.`);;
+        }
         // Only a read (no side effects by definition) or an explicit AdapterRejected PROVES nothing happened.
         // A timeout, a dropped connection or an unparseable reply does NOT: the operation may have completed.
         const definitive = failure instanceof AdapterRejected || !rec.sideEffecting;

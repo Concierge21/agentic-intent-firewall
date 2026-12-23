@@ -42,6 +42,8 @@ export function withPermit<T>(host: string, port: number, fn: () => T): T {
   const c = als.getStore(); if (!c) return fn();
   return als.run({ ...c, allow: new Set([key(host, port)]) }, fn);
 }
+/** For the connector host: a connector asked for something it may not have. Recorded like a refused connection, so the engine reports it. */
+export function refusalNote(): (what: string) => void { const c = als.getStore(); return (what) => { if (c && c.refused.length < 100) c.refused.push(what.slice(0, 200)); }; }
 function refusal(target: string): UndeclaredConnection | undefined {
   const c = als.getStore(); if (!c || c.allow.has(target)) return undefined;
   c.refused.push(target.slice(0, 200)); return new UndeclaredConnection(`adapter '${c.adapter}' tried to reach ${target.slice(0, 200)}, which it did not declare`);

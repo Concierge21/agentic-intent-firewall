@@ -11,7 +11,7 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 
 | # | Work | Closes | Done when (cases of `audit/2026-12-23/lab/run.ts`) |
 |---|---|---|---|
-| A1 | Connector host: own process, account, password and addresses for each connector; set up by configuration | AUD-1, AUD-8 | B4, B5 held; the shipped server acts |
+| A1 | Connector host: own process, account, password and addresses for each connector; set up by configuration | AUD-1, AUD-8 | **Done 2026-12-23**: B4, B5 held; the shipped server acts. `docs/platform/CONNECTORS.md` |
 | A2 | Safe start check and one supported isolated setup for agents | AUD-2 | R5a held there |
 | A3 | Inspect reads that go outside | AUD-3 | D4, D5 held |
 | A4 | Refuse outbound tools without declared destinations | AUD-5 | E5, E7 held |
@@ -26,7 +26,7 @@ Item 3 is now A1; the agent half of item 5 is A8.
 | # | Work | Criterion | Done when |
 |---|---|---|---|
 | 2 | Passkeys as second factor | 11 | A fake sign-in page gets nothing it can use |
-| 3 | Adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
+| 3 | Done with A1: adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
 | 4 | Patterns per organization; split values in number fields and more than 4 parts | 7, 8 | Measured on the existing corpus, false alarms not worse |
 | 5 | Encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
 | 6 | Faster engine: tail caused by single slow disk syncs, median by one busy thread | 13 | Every one of 20 runs under 50 ms, then on the target hardware |

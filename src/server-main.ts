@@ -24,6 +24,7 @@ import { openSqliteBackend } from './sqlite/index.ts';
 import { Keyring, keyringFromEnv } from './keyring.ts';
 import { AdminAuth, PasswordHasher, createApi } from './http/index.ts';
 import { serveEngine } from './owner/server.ts';
+import { startConnectors } from './connectors/host.ts';
 
 const env = process.env;
 const need = (k: string) => { const v = env[k]; if (!v) { console.error(`error: set ${k}`); process.exit(1); } return v; };
@@ -43,6 +44,13 @@ try {
   console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2);
 }
 const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1' });
+// Connector host: the integrations named in the owner's connector file, each in a closed room without its credential. All start, or AIF does not.
+const note = (e: Record<string, unknown>) => { process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n'); };
+let connectors: Awaited<ReturnType<typeof startConnectors>> | undefined;
+if (env.AIF_CONNECTORS_FILE) try {
+  connectors = await startConnectors(path.resolve(env.AIF_CONNECTORS_FILE), { log: note, secret: [path.dirname(path.resolve(dbPath)), anchorDir, env.AIF_SIGNING_KEY_FILE, env.AIF_KEYRING_DIR].filter((x): x is string => !!x).map((x) => path.resolve(x)) });
+  for (const a of connectors.adapters) fw.registerAdapter(a);
+} catch (e) { console.error(`error: refusing to start: ${(e as Error).message}`); process.exit(2); }
 const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
 const secondFactor = env.AIF_REQUIRE_SECOND_FACTOR !== '0';            // only an exact 0 switches the duty off, and every start says so
 if (!secondFactor) process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), warn: 'SECOND_FACTOR_OPTIONAL: AIF_REQUIRE_SECOND_FACTOR=0; an account without a second factor can approve with its password alone' }) + '\n');
@@ -58,5 +66,5 @@ let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => {
   if (stopping) return; stopping = true;
   process.stderr.write(JSON.stringify({ event: 'shutdown', signal: sig }) + '\n');
-  Promise.all([api.close({ drainMs: 30_000 }), owner?.close({ drainMs: 30_000 })]).then(() => process.exit(0), () => process.exit(1));
+  Promise.all([api.close({ drainMs: 30_000 }), owner?.close({ drainMs: 30_000 })]).then(() => connectors?.close()).then(() => process.exit(0), () => process.exit(1));
 });

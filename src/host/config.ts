@@ -68,11 +68,11 @@ export function parseConfig(raw: unknown): HostConfig {
   return c;
 }
 
-export interface Paths { home: string; db: string; anchors: string; signingKey: string; keyring: string; host: string; config: string; tunnelToken: string; alertSecret: string; backupKey: string; backups: string; at: (name: string) => string }
+export interface Paths { home: string; db: string; anchors: string; signingKey: string; keyring: string; host: string; config: string; tunnelToken: string; alertSecret: string; connectors: string; backupKey: string; backups: string; at: (name: string) => string }
 export function pathsFor(home = process.env.AIF_HOME || path.join(os.homedir(), '.aif-host')): Paths {
   const h = path.resolve(home); const host = path.join(h, 'host');
   return { home: h, db: path.join(h, 'data', 'aif.db'), anchors: path.join(h, 'anchors'), signingKey: path.join(h, 'keys', 'signing.key'), keyring: path.join(h, 'keys', 'ring'), host,
-    config: path.join(host, 'config.json'), tunnelToken: path.join(h, 'secrets', 'tunnel.token'), alertSecret: path.join(h, 'secrets', 'alerts.key'), backupKey: path.join(h, 'keys', 'backup.key'), backups: path.join(h, 'backups'), at: (n) => path.join(host, n) };
+    config: path.join(host, 'config.json'), tunnelToken: path.join(h, 'secrets', 'tunnel.token'), alertSecret: path.join(h, 'secrets', 'alerts.key'), connectors: path.join(host, 'connectors.json'), backupKey: path.join(h, 'keys', 'backup.key'), backups: path.join(h, 'backups'), at: (n) => path.join(host, n) };
 }
 export function ensureDirs(p: Paths): void {
   for (const d of [p.home, path.dirname(p.db), p.anchors, path.dirname(p.signingKey), p.host, path.dirname(p.tunnelToken)]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.chmodSync(d, 0o700); }

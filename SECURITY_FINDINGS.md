@@ -3,18 +3,18 @@
 Updated 2026-12-22 (completion work). First collected from the Session 1-3, platform and host runtime reports, plus the migration check. All found by the author of the code; no outside assessment has been done. Older detail: `completion/AIF_OPEN_RISKS_AND_EXTERNAL_BLOCKERS.md`, `completion/aif_blocker_register.json` (the register is newer where they differ).
 
 ## Open, from the functional audit of 2026-12-23
-Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. Nothing is fixed yet.
+Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 is repaired, AUD-8 in half; the others are open.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
-| AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | Each connector in its own process and account |
+| AUD-1 | A compromised connector reads AIF's keys and every provider password and acts without AIF noticing | Critical | **Repaired 2026-12-23 on Linux**: connector host (`docs/platform/CONNECTORS.md`), case B5 held. On Windows and Mac modules are refused. Not independently reviewed |
 | AUD-2 | An agent under AIF's user account reads a provider password and goes around AIF; AIF does not warn | Critical | Safe start check; a supported isolated setup |
 | AUD-3 | Secrets leave in the arguments of "read" tools | High | Inspect reads that go outside |
 | AUD-4 | Taint and quarantine do not follow the agent into its other sessions | High | Bind both to the agent |
 | AUD-5 | Undeclared destination fields are not checked, and AIF does not say so | High | Refuse such registrations |
 | AUD-6 | A contract with its limit only in words enforces nothing | High | Require an enforceable limit |
 | AUD-7 | Hostile text read outside AIF or from a "trusted" system leaves no taint | High | Partly unavoidable; isolation, stricter trust labels |
-| AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | Connectors by configuration; match the identical call to its approval |
+| AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | First half **repaired 2026-12-23**: connectors by configuration. Open: match the identical call to its approval (A7) |
 | AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | Host Manager, isolation |
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 

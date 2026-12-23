@@ -86,7 +86,7 @@ The audit of 2026-12-23 lowered 1 and 2 (`audit/2026-12-23/REPORT.md`); the othe
 | 6 | Just-in-time scopes | PARTIAL | `test/http/agent-lease.test.ts` | leases required by default; review |
 | 7 | Outbound payload inspection | PARTIAL | `test/completion/dlp-corpus.test.ts`, `test/session3/dlp-split-corpus.test.ts`, `test/security/inspection-limits.test.ts` | known split gaps; patterns per organization |
 | 8 | Dynamic redaction | PARTIAL | `test/session3/replay-redaction.test.ts`, `test/security/inspection-limits.test.ts` | patterns per organization |
-| 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts`, `test/security/completion-controls.test.ts` | adapters isolated by the operating system |
+| 9 | Destination allowlisting | PARTIAL | `test/session3/egress.test.ts`, `test/security/completion-controls.test.ts` | `test/connectors/connector-host.test.ts` isolates connectors on Linux; storage destinations; review |
 | 10 | High-impact circuit breakers | PARTIAL | `test/completion/provider-boundary.test.ts` | tool kinds, real providers (EB-2) |
 | 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts`, `authority-step-up.test.ts`, `approval-resume.test.ts`, `second-factor.test.ts` | real notification channel; passkeys |
 | 12 | Hallucination blast-radius limits | PARTIAL | `test/advanced.test.ts`, `test/http/multiprocess.test.ts`, `test/security/completion-controls.test.ts` | several computers (EB-1); review |

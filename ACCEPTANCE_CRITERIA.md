@@ -21,7 +21,7 @@ If a hash differs, stop: the criteria were changed.
 | 6 | Just-in-time scopes | PARTIAL | no short-lived agent credentials or leases (keys live 90 days) |
 | 7 | Outbound payload inspection | PARTIAL | headers/attachments are not tool concepts; measured split false negatives (reordered, interleaved, >4 fragments, integers, escaped) |
 | 8 | Dynamic redaction | PARTIAL | built-in pattern types not per-org configurable; split false negatives as above |
-| 9 | Destination allowlisting | PARTIAL | covers only adapters that use the egress client; storage destinations/buckets missing |
+| 9 | Destination allowlisting | PARTIAL | connectors from the connector file reach only their configured address (Linux: enforced by the system); adapters built into a program are only guarded inside the process; storage destinations/buckets missing |
 | 10 | High-impact circuit breakers | PARTIAL | IAM/infrastructure recognised only by name heuristics; no real providers |
 | 11 | Asynchronous approval routing | PARTIAL | no step-up/re-authentication; no resume API for approvals after session expiry |
 | 12 | Hallucination blast-radius limits | PARTIAL | limits not configurable per tool or per risk class; external costs documented only |
