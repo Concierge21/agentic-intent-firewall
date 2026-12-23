@@ -12,3 +12,5 @@
 No other case changed. Repeat (Linux, root, ports 443, 18600, 18601): `bash audit/2026-12-23-connector-host/rerun.sh`
 
 Two defects of the first version were found by its own tests and repaired before the first commit: two AIFs on one computer could block each other's connectors, and a hostile connector could keep running after AIF had ended.
+
+Checks on commit `c658e11`: complete suite 707 of 707 and SQLite 67 of 67 in a clean clone; the lab gave the same 60 verdicts there. 21 of 21 deliberate breaks of the connector host are noticed (one only after its test was made stricter), and 28 of 28 of the older set. Added time per action, measured locally: median 0.4 ms.
