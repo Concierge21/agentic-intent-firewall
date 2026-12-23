@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Operational tooling for the SQLite backend: migrate | status | verify | backup | restore | lockdown | anchor-status,
- * and (Batch 3) administrator provisioning: bootstrap | add-admin | set-password | issue-token | revoke-tokens.
+ * and (Batch 3) administrator provisioning: bootstrap | add-admin | set-password | issue-token | revoke-tokens | reset-second-factor.
  * Passwords are read from --password-file (mode 0600) or stdin, NEVER from the command line; a token is printed once.
  * AIF_BACKUP_KEY_FILE (or --backup-key-file): `backup` then writes an ENCRYPTED file, and `restore` opens one.
  * (The HTTP server is src/server-main.ts.) Config: AIF_DB_PATH, AIF_ANCHOR_DIR (REQUIRED here: the rollback anchor directory, outside the
@@ -92,7 +92,7 @@ async function main() {
       const b = open(true); const before = b.restoreState();
       out({ freshnessBefore: before, lockdown: postRestoreLockdown(b, Date.now()), freshnessAfter: b.restoreState().status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' }); b.close(); break;
     }
-    case 'bootstrap': case 'add-admin': case 'set-password': case 'issue-token': case 'revoke-tokens': {
+    case 'bootstrap': case 'add-admin': case 'set-password': case 'issue-token': case 'revoke-tokens': case 'reset-second-factor': {
       const b = open(); const key = loadSigningKey(); const fw = new Firewall({ signingKey: key, keyring: kr(), backend: b });
       const hasher = new PasswordHasher(); const auth = new AdminAuth(fw, key, { hasher });
       try {
@@ -103,7 +103,8 @@ async function main() {
         else if (cmd === 'issue-token') {
           const days = Number(flag('ttl-days') ?? '30'); const t = auth.issueApiToken(org, user, flag('label') ?? 'cli', days * 86_400_000);
           out({ token: t.token, tokenId: t.tokenId, expiresAt: new Date(t.expiresAt).toISOString(), warning: 'shown ONCE; only its hash is stored. Keep it in a secret manager; revoke with revoke-tokens or POST /v1/auth/tokens/<id>/revoke' });
-        } else out({ revoked: auth.revokeAllCli(org, user), user, org });
+        } else if (cmd === 'reset-second-factor') out({ secondFactorRemoved: auth.resetSecondFactorCli(org, user), user, org, note: 'every sign-in of this user has ended; the password stays' });
+        else out({ revoked: auth.revokeAllCli(org, user), user, org });
       } finally { await hasher.close(); fw.close(); }
       break;
     }
@@ -120,7 +121,7 @@ async function main() {
       else throw new Error('usage: cli.ts keys <init [--include-legacy-key]|status|add --purpose approval|rotate --purpose P|revoke --kid K --reason R|compromise --purpose P --reason R [--since ISO]|repair --purpose P --keep KID> [--dir D]');
       break;
     }
-    default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;
+    default: console.error('usage: cli.ts <migrate|status|verify [--allow-stale]|anchor-status|backup --to FILE|restore --from FILE|lockdown|bootstrap --org O --user U [--org-name N]|add-admin --org O --user U --role R|set-password --org O --user U|issue-token --org O --user U [--label L] [--ttl-days N]|revoke-tokens --org O --user U|reset-second-factor --org O --user U> [--db FILE] [--password-file F]'); process.exitCode = 1;
   }
 }
 main().catch((e) => { console.error('error:', e.message); process.exit(1); });

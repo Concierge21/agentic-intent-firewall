@@ -9,6 +9,7 @@
  *   AIF_TRUST_PROXY        comma-separated proxy peer addresses whose X-Forwarded-For is used (default: none)
  *   AIF_CORS_ORIGINS       comma-separated exact origins (default: none)
  *   AIF_HSTS=1             send Strict-Transport-Security (only if every client reaches the API over HTTPS)
+ *   AIF_REQUIRE_SECOND_FACTOR=1  approving and widening authority need an account with a second factor (default: each account decides)
  *   AIF_REQUIRE_AGENT_LEASE=1  the long-lived agent key only buys leases; every other agent call needs a lease (default: both accepted)
  *   AIF_DB_SYNC            FULL (default) | NORMAL
  *   AIF_ENGINE_SOCKET      optional: also serve agent requests to other local processes on this Unix socket (src/owner);
@@ -43,7 +44,7 @@ try {
 }
 const fw = new Firewall({ signingKey: key, keyring, backend, requireAgentLease: env.AIF_REQUIRE_AGENT_LEASE === '1' });
 const hasher = new PasswordHasher();                                   // OWASP minimum Argon2id parameters; no override from the environment
-const auth = new AdminAuth(fw, key, { hasher });
+const auth = new AdminAuth(fw, key, { hasher, requireSecondFactor: env.AIF_REQUIRE_SECOND_FACTOR === '1' });
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
 const api = createApi({ fw, auth, trustProxy: list(env.AIF_TRUST_PROXY), corsOrigins: list(env.AIF_CORS_ORIGINS), hsts: env.AIF_HSTS === '1',
   log: (e) => process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n') });

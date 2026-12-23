@@ -12,8 +12,8 @@ import type { CounterPort, DlpPolicyPort, IntentPort } from '../ports.ts';
 import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
-import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
-import { checkPasswordHash, checkTokenRecord } from '../auth-store.ts';
+import type { AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, SecondFactor, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
+import { checkPasswordHash, checkTokenRecord, checkSecondFactor } from '../auth-store.ts';
 import { PERMISSIONS, buildOrg, mintAgent, normalizeTool, parseAgentKey } from '../registry.ts';
 import { AifError } from '../types.ts';
 import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, SessionRecord, ToolSpec, UserRecord } from '../types.ts';
@@ -435,6 +435,20 @@ export class SqliteAuth implements AuthPort {
   throttleClear(scope: string, _now: number): void { this.db.run('DELETE FROM auth_throttle WHERE scope=?', scope); }
   throttleRefund(scope: string, now: number): void { this.db.run('UPDATE auth_throttle SET attempts=attempts-1, updated_at=? WHERE scope=? AND attempts > 0', now, scope); }
   throttlePrune(now: number, windowMs: number): number { return this.db.run('DELETE FROM auth_throttle WHERE window_start <= ?', now - windowMs); }
+  secondFactor(userId: string): SecondFactor | undefined {
+    const r = this.db.get<Row>('SELECT * FROM admin_second_factors WHERE user_id=?', String(userId));
+    return r ? { userId: r.user_id, orgId: r.org_id, secret: r.secret ?? undefined, pending: r.pending ?? undefined, pendingAt: r.pending_at === null ? undefined : Number(r.pending_at), lastStep: Number(r.last_step), recovery: P(r.recovery) } : undefined;
+  }
+  putSecondFactor(orgId: string, userId: string, f: Omit<SecondFactor, 'userId' | 'orgId'>, now: number): void {
+    checkSecondFactor(f); const u = this.db.get<Row>('SELECT org_id FROM users WHERE id=?', userId); if (!u || u.org_id !== orgId) throw new AifError('NOT_FOUND', 'user');
+    this.db.run(`INSERT INTO admin_second_factors (user_id,org_id,secret,pending,pending_at,last_step,recovery,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET secret=excluded.secret, pending=excluded.pending, pending_at=excluded.pending_at, last_step=excluded.last_step, recovery=excluded.recovery, updated_at=excluded.updated_at`,
+      userId, orgId, f.secret ?? null, f.pending ?? null, f.pendingAt ?? null, f.lastStep, J(f.recovery), now, now);
+  }
+  useCodeStep(userId: string, secret: string, step: number, now: number): boolean { return this.db.run('UPDATE admin_second_factors SET last_step=?, updated_at=? WHERE user_id=? AND secret=? AND last_step < ?', step, now, userId, secret, step) === 1; }
+  useRecoveryCode(userId: string, hash: string, now: number): boolean {
+    return this.db.run(`UPDATE admin_second_factors SET recovery=(SELECT json_group_array(value) FROM json_each(recovery) WHERE value<>?1), updated_at=?2 WHERE user_id=?3 AND secret IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(recovery) WHERE value=?1)`, hash, now, userId) === 1;
+  }
 }
 
 /* ------------------------------------------------------------------ completion C3/C4: intents (migration 6) */

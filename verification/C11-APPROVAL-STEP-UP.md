@@ -19,7 +19,7 @@ A script that approves with an API token alone stops working. An account that ne
 Code that calls `Firewall.decideApproval` inside the AIF process is not affected: that caller is already trusted.
 
 ## What it does not do
-- It is not a second factor. Someone who has both the token and the password can still approve.
+- It is not a second factor. Someone who has both the token and the password can still approve. (Since 2026-12-23 there is one: `C11-SECOND-FACTOR.md`.)
 - It does not protect against a compromised browser or a compromised AIF host.
 - Five wrong passwords lock the account for up to 15 minutes, as with sign-in. A token thief can cause that lock.
 

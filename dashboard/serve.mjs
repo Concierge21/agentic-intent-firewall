@@ -11,6 +11,7 @@
  *    type, 2 KiB cap, exact body shape incl. the REQUIRED expectedBindingHash, re-serialised canonical body, bearer
  *    present). Every POST must be same-origin (Origin / Sec-Fetch-Site). AIF still enforces authentication, RBAC,
  *    tenant isolation, separation of duties, state, binding and single decision; this server adds no authority.
+ *  - Second factor: three more POSTs (start, confirm, remove) that act ONLY on the signed-in account, with the same checks.
  * Usage: [AIF_API_URL=http://127.0.0.1:8787] node dashboard/serve.mjs [port]      (default port 4173, binds 127.0.0.1)
  */
 import http from 'node:http';
@@ -55,11 +56,25 @@ const ALLOW = [
   // Batch 7.3: read-only monitoring views (GET only; the AIF API enforces their permissions)
   ['GET', /^\/v1\/monitor\/(agents|decisions|finance|approvals|executions|incidents|audit)$/],
   ['POST', /^\/v1\/auth\/login$/], ['POST', /^\/v1\/auth\/logout$/],
-  // Batch 7.4: the only write route (human approval decisions), validated below before it is forwarded
+  // Batch 7.4: the only write route besides one's own second factor (human approval decisions), validated below before it is forwarded
   ['POST', /^\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/],
+  // the caller's own second factor, validated below as well
+  ['POST', /^\/v1\/auth\/second-factor\/(start|confirm|remove)$/],
 ];
 const DECISION = /^\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
+const SECOND = /^\/v1\/auth\/second-factor\/(start|confirm|remove)$/;
 const DECISION_LIMIT = 2560;
+const CODE = /^[A-Za-z0-9 -]{6,40}$/;
+const badPassword = (p) => typeof p !== 'string' || p.length < 1 || p.length > 1024;
+const parsed = (buf) => { try { const v = JSON.parse(buf.toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined; } catch { return undefined; } };
+/** Exact bodies: confirm { code }; start and remove { confirmPassword, confirmCode? }. */
+function secondBody(path, buf) {
+  const v = parsed(buf); if (!v) return { err: 'body must be a JSON object' }; const confirm = path.endsWith('/confirm'); const fields = confirm ? ['code'] : ['confirmPassword', 'confirmCode'];
+  if (Object.keys(v).some((k) => !fields.includes(k))) return { err: 'unexpected field' };
+  if (confirm ? v.code === undefined : badPassword(v.confirmPassword)) return { err: confirm ? 'code is required' : 'confirmPassword is required' };
+  const c = confirm ? v.code : v.confirmCode; if (c !== undefined && (typeof c !== 'string' || !CODE.test(c))) return { err: 'the code has a wrong form' };
+  return { body: JSON.stringify(confirm ? { code: c } : { confirmPassword: v.confirmPassword, ...(c !== undefined ? { confirmCode: c } : {}) }) };
+}
 /** Browser requests must come from this dashboard's own origin (non-browser clients send neither header). */
 function sameOrigin(req) {
   const sfs = req.headers['sec-fetch-site'];
@@ -68,16 +83,17 @@ function sameOrigin(req) {
   if (o === undefined) return true;
   try { const u = new URL(o); return (u.protocol === 'http:' || u.protocol === 'https:') && u.host === req.headers.host; } catch { return false; }
 }
-/** Exact decision body: { decision, expectedBindingHash, reason?, password? } (password: required by AIF to approve). Returns the canonical JSON to forward, or an error message. */
+/** Exact decision body: { decision, expectedBindingHash, reason?, password?, code? } (password: required by AIF to approve). Returns the canonical JSON to forward, or an error message. */
 function decisionBody(buf) {
   let v; try { v = JSON.parse(buf.toString('utf8')); } catch { return { err: 'body is not valid JSON' }; }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { err: 'body must be a JSON object' };
-  for (const k of Object.keys(v)) if (!['decision', 'expectedBindingHash', 'reason', 'password'].includes(k)) return { err: `unexpected field: ${String(k).slice(0, 40)}` };
+  for (const k of Object.keys(v)) if (!['decision', 'expectedBindingHash', 'reason', 'password', 'code'].includes(k)) return { err: `unexpected field: ${String(k).slice(0, 40)}` };
   if (v.decision !== 'APPROVED' && v.decision !== 'REJECTED') return { err: 'decision must be APPROVED or REJECTED' };
   if (typeof v.expectedBindingHash !== 'string' || !/^[0-9a-f]{64}$/.test(v.expectedBindingHash)) return { err: 'expectedBindingHash (64 lowercase hex) is required' };
   if (v.reason !== undefined && (typeof v.reason !== 'string' || v.reason.length > 1000)) return { err: 'reason must be a string of at most 1000 characters' };
   if (v.password !== undefined && (typeof v.password !== 'string' || v.password.length < 1 || v.password.length > 1024)) return { err: 'password must be a string of 1 to 1024 characters' };
-  return { body: JSON.stringify({ decision: v.decision, expectedBindingHash: v.expectedBindingHash, ...(v.reason !== undefined ? { reason: v.reason } : {}), ...(v.password !== undefined ? { password: v.password } : {}) }) };
+  if (v.code !== undefined && (typeof v.code !== 'string' || !CODE.test(v.code))) return { err: 'the code has a wrong form' };
+  return { body: JSON.stringify({ decision: v.decision, expectedBindingHash: v.expectedBindingHash, ...(v.reason !== undefined ? { reason: v.reason } : {}), ...(v.password !== undefined ? { password: v.password } : {}), ...(v.code !== undefined ? { code: v.code } : {}) }) };
 }
 const allowed = (method, path) => ALLOW.some(([m, re]) => m === method && re.test(path));
 const log = (e) => { if (process.env.AIF_DASHBOARD_LOG !== '0') console.log(JSON.stringify({ t: new Date().toISOString(), ...e })); };
@@ -92,7 +108,7 @@ async function proxy(req, res, path, search) {
   if (!API) return jsonError(res, 503, 'NO_BACKEND', 'this dashboard server has no AIF backend configured (set AIF_API_URL)');
   if (!allowed(req.method, path)) { log({ ev: 'proxy.refused', method: req.method, path }); return jsonError(res, 405, 'NOT_ALLOWED_BY_DASHBOARD', 'this API route is not forwarded by the dashboard (fixed allowlist)'); }
   if (req.method === 'POST' && !sameOrigin(req)) { log({ ev: 'proxy.refused', method: req.method, path, reason: 'cross-origin' }); return jsonError(res, 403, 'CROSS_ORIGIN_REFUSED', 'cross-origin requests are refused'); }
-  const isDecision = req.method === 'POST' && DECISION.test(path);
+  const isSecond = req.method === 'POST' && SECOND.test(path); const isDecision = isSecond || (req.method === 'POST' && DECISION.test(path));   // both: strict checks
   if (isDecision) {
     if (!/^application\/json(\s*;|$)/i.test(String(req.headers['content-type'] || ''))) return jsonError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json');
     if (typeof req.headers.authorization !== 'string' || !/^Bearer \S+$/.test(req.headers.authorization)) return jsonError(res, 401, 'UNAUTHENTICATED', 'sign in first');
@@ -103,8 +119,8 @@ async function proxy(req, res, path, search) {
     for await (const c of req) { n += c.length; if (n > limit) return jsonError(res, 413, 'PAYLOAD_TOO_LARGE', 'request body too large'); chunks.push(c); }
   } catch { return jsonError(res, 400, 'BAD_REQUEST', 'request aborted'); }
   if (isDecision) {
-    const d = decisionBody(Buffer.concat(chunks));
-    if (d.err) { log({ ev: 'proxy.refused', method: req.method, path, reason: 'decision body' }); return jsonError(res, 400, 'INVALID_DECISION_BODY', d.err); }
+    const d = isSecond ? secondBody(path, Buffer.concat(chunks)) : decisionBody(Buffer.concat(chunks));
+    if (d.err) { log({ ev: 'proxy.refused', method: req.method, path, reason: isSecond ? 'second factor body' : 'decision body' }); return jsonError(res, 400, isSecond ? 'INVALID_BODY' : 'INVALID_DECISION_BODY', d.err); }
     chunks.length = 0; chunks.push(Buffer.from(d.body)); n = chunks[0].length;        // forward the canonical body, never the raw bytes
   }
   const headers = { accept: 'application/json', 'x-forwarded-for': clientIp(req) };

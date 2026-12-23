@@ -262,7 +262,7 @@ function financeView(d: LiveData): string {
 
 /* ---------------- Audit Center ---------------- */
 /** Every audit entry type the engine writes (from the source of src/: audit.append / adminAudit / recordAuthEvent), so the server-side filter can select any of them. */
-const KNOWN_TYPES = ['admin.agent.key_rotated', 'admin.agent.registered', 'admin.agent.reinstated', 'admin.agent.revoked', 'admin.agent.suspended', 'admin.bootstrap', 'admin.denied', 'admin.execution.resolved', 'admin.killswitch', 'admin.policy.published', 'admin.restore.lockdown', 'admin.tool.registered', 'admin.user.created', 'admin.user.disabled', 'admin.user.password_reset', 'anomaly.detected', 'approval.decided', 'approval.requested', 'approval.revoked', 'auth.failed', 'auth.login.failed', 'auth.login.succeeded', 'auth.login.throttled', 'auth.logout', 'auth.password.change_failed', 'auth.password.changed', 'auth.token.issued', 'auth.token.revoked', 'decision', 'exec.rejected', 'execution', 'execution.expired', 'execution.late_result', 'execution.late_result_conflict', 'execution.recovered', 'fail_closed', 'incident.raised', 'provenance.ingest', 'session.opened', 'session.resume_refused', 'session.resumed'];
+const KNOWN_TYPES = ['admin.agent.key_rotated', 'admin.agent.registered', 'admin.agent.reinstated', 'admin.agent.revoked', 'admin.agent.suspended', 'admin.bootstrap', 'admin.denied', 'admin.execution.resolved', 'admin.killswitch', 'admin.policy.published', 'admin.restore.lockdown', 'admin.tool.registered', 'admin.user.created', 'admin.user.disabled', 'admin.user.password_reset', 'admin.user.second_factor_reset', 'anomaly.detected', 'approval.decided', 'approval.requested', 'approval.revoked', 'auth.failed', 'auth.login.failed', 'auth.login.succeeded', 'auth.login.throttled', 'auth.logout', 'auth.password.change_failed', 'auth.password.changed', 'auth.second_factor.enabled', 'auth.second_factor.removed', 'auth.second_factor.setup_failed', 'auth.second_factor.started', 'auth.token.issued', 'auth.token.revoked', 'decision', 'exec.rejected', 'execution', 'execution.expired', 'execution.late_result', 'execution.late_result_conflict', 'execution.recovered', 'fail_closed', 'incident.raised', 'provenance.ingest', 'session.opened', 'session.resume_refused', 'session.resumed'];
 function auditView(d: LiveData): string {
   const types = [...new Set([...KNOWN_TYPES, ...(d.audit.data?.items ?? []).map((e) => e.type), lists.audit.type].filter(Boolean))].sort();
   const vf = d.verify.data;
@@ -337,6 +337,7 @@ export function loginView(opts: { message?: string; error?: string; backend?: 'r
       <label class="fld"><span>Organization</span><input name="orgId" id="orgId" required maxlength="64" autocomplete="organization" spellcheck="false"></label>
       <label class="fld"><span>User</span><input name="userId" id="userId" required maxlength="64" autocomplete="username" spellcheck="false"></label>
       <label class="fld"><span>Password</span><input name="password" id="password" type="password" required maxlength="256" autocomplete="current-password"></label>
+      <label class="fld"><span>Code (only if you use a second factor)</span><input name="code" id="code" inputmode="numeric" maxlength="40" autocomplete="one-time-code" spellcheck="false"></label>
       <button class="btn-primary" type="submit" id="loginbtn">Sign in</button>
     </form>
     <div class="login-alt"><span class="muted">No backend? </span><button class="linkbtn" id="demobtn" type="button">Explore with DEMO DATA instead</button></div>
@@ -405,6 +406,7 @@ function confirmPanel(d: LiveData, r: NonNullable<typeof AF.state.record>, c: No
     ${ap ? '<p class="muted" style="font-size:11.5px">If approved, the agent may perform this operation once, with exactly these parameters, before the approval expires.</p>' : '<p class="muted" style="font-size:11.5px">If rejected, the agent cannot perform this operation with this approval.</p>'}
     <label class="fld"><span>Reason (optional, recorded in the audit log)</span><textarea id="afreason" maxlength="1000" rows="2" ${AF.state.inFlight ? 'disabled' : ''}>${esc(c.reason)}</textarea></label>
     ${ap ? `<label class="fld"><span>Your password (needed to approve; it is checked by AIF and not stored)</span><input type="password" id="afpassword" autocomplete="current-password" maxlength="1024" ${AF.state.inFlight ? 'disabled' : ''}></label>` : ''}
+    ${ap && AF.needsCode() ? `<label class="fld"><span>Code from your authenticator app (or a recovery code). Each code works once</span><input id="afcode" inputmode="numeric" autocomplete="one-time-code" maxlength="40" spellcheck="false" ${AF.state.inFlight ? 'disabled' : ''}></label>` : ''}
     <label class="checkrow"><input type="checkbox" id="afreviewed" ${c.reviewed ? 'checked' : ''} ${AF.state.inFlight ? 'disabled' : ''}> I have reviewed this exact operation and want to ${ap ? 'approve' : 'reject'} it.</label>
     <div class="decide-actions"><button type="button" id="afconfirm" class="${ap ? 'btn-approve' : 'btn-reject'}" ${!AF.ready() || AF.state.inFlight ? 'disabled' : ''} aria-busy="${AF.state.inFlight}">${AF.state.inFlight ? 'Submitting… (waiting for the backend)' : ap ? 'Confirm approval' : 'Confirm rejection'}</button><button type="button" class="chip" id="afcancel" ${AF.state.inFlight ? 'disabled' : ''}>Cancel</button></div>
   </section>`;
@@ -417,9 +419,11 @@ export function wireApprovals() {
   document.getElementById('afcancel')?.addEventListener('click', () => AF.cancelConfirm());
   const rs = document.getElementById('afreason') as HTMLTextAreaElement | null; rs?.addEventListener('input', () => AF.setReason(rs.value));
   const pw = document.getElementById('afpassword') as HTMLInputElement | null; if (pw && AF.state.confirm) pw.value = AF.state.confirm.password;
+  const code = document.getElementById('afcode') as HTMLInputElement | null; if (code && AF.state.confirm) code.value = AF.state.confirm.code;
   const cb = document.getElementById('afreviewed') as HTMLInputElement | null; const cf = document.getElementById('afconfirm') as HTMLButtonElement | null;
   const sync = () => { if (cf && !AF.state.inFlight) cf.disabled = !AF.ready(); };
   cb?.addEventListener('change', () => { AF.setReviewed(cb.checked); sync(); });
   pw?.addEventListener('input', () => { AF.setPassword(pw.value); sync(); });
+  code?.addEventListener('input', () => { AF.setCode(code.value); sync(); });
   cf?.addEventListener('click', (ev) => { if (cf.disabled || AF.state.inFlight || ev.detail > 1) return; cf.disabled = true; cf.textContent = 'Submitting… (waiting for the backend)'; void AF.submit(); });
 }

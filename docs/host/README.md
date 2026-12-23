@@ -65,6 +65,7 @@ Run `node src/host/main.ts` with one of these words, in the AIF program folder:
 | `backup <new file>` | Copies the database, also while AIF runs |
 | `restore <backup file>` | Puts a backup in place. Read [RECOVERY](RECOVERY.md) first |
 | `reset-password` | New password for the administrator |
+| `reset-second-factor` | Phone and recovery codes are lost: switches the administrator's second factor off. Stop AIF first |
 
 ## What it costs
 

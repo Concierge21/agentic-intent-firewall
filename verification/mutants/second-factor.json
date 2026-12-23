@@ -1,0 +1,209 @@
+{
+ "tests": [
+  "test/http/second-factor.test.ts",
+  "dashboard/test/proxy-second-factor.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "SF1 login ignores the code",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (second === 'missing' || second === 'wrong') { this.fw.recordAuthEvent(auditOrg,",
+   "new": "if (false) { this.fw.recordAuthEvent(auditOrg,"
+  },
+  {
+   "id": "SF2 step-up ignores a wrong code",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (second === 'missing' || second === 'wrong') { refused(",
+   "new": "if (false) { refused("
+  },
+  {
+   "id": "SF3 step-up without a code",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (factor && !cleanCode(code)) {",
+   "new": "if (false) {"
+  },
+  {
+   "id": "SF4 password change ignores the code",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (!ok || second === 'missing' || second === 'wrong')",
+   "new": "if (!ok)"
+  },
+  {
+   "id": "SF5 code reusable",
+   "file": "src/auth/admin-auth.ts",
+   "old": "step !== undefined && this.auth.useCodeStep(userId, f.secret, step, now)",
+   "new": "step !== undefined"
+  },
+  {
+   "id": "SF6 unreadable secret counts as none",
+   "file": "src/auth/admin-auth.ts",
+   "old": "catch { return 'wrong'; }",
+   "new": "catch { return 'none'; }"
+  },
+  {
+   "id": "SF7 older step sqlite",
+   "file": "src/sqlite/stores.ts",
+   "old": "WHERE user_id=? AND secret=? AND last_step < ?'",
+   "new": "WHERE user_id=? AND secret=? AND last_step <> ?'"
+  },
+  {
+   "id": "SF8 older step memory",
+   "file": "src/auth-store.ts",
+   "old": "f.lastStep >= step) return false",
+   "new": "f.lastStep === step) return false"
+  },
+  {
+   "id": "SF9 recovery reusable memory",
+   "file": "src/auth-store.ts",
+   "old": "f!.recovery.splice(i, 1);",
+   "new": ""
+  },
+  {
+   "id": "SF10 recovery reusable sqlite",
+   "file": "src/sqlite/stores.ts",
+   "old": "FROM json_each(recovery) WHERE value<>?1)",
+   "new": "FROM json_each(recovery) WHERE value<>?1 OR 1)"
+  },
+  {
+   "id": "SF11 wide window",
+   "file": "src/auth/second-factor.ts",
+   "old": "for (const x of [s + 1, s, s - 1])",
+   "new": "for (const x of [s + 2, s + 1, s, s - 1, s - 2])"
+  },
+  {
+   "id": "SF12 setup never expires",
+   "file": "src/auth/admin-auth.ts",
+   "old": "|| f.pendingAt! + SETUP_MS <= now",
+   "new": "|| false"
+  },
+  {
+   "id": "SF13 setup without proof",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (step === undefined) return undefined;\n",
+   "new": "if (step === undefined && false) return undefined;\n"
+  },
+  {
+   "id": "SF14 first code reusable",
+   "file": "src/auth/admin-auth.ts",
+   "old": "{ secret: f.pending, lastStep: step,",
+   "new": "{ secret: f.pending, lastStep: 0,"
+  },
+  {
+   "id": "SF15 other sign-ins stay",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (x.label === SESSION && x.id !== id.tokenId &&",
+   "new": "if (false &&"
+  },
+  {
+   "id": "SF16 setup guessing free",
+   "file": "src/auth/admin-auth.ts",
+   "old": "    if (!taken.ok) throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs });\n    const done",
+   "new": "    const done"
+  },
+  {
+   "id": "SF17 reset own",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (userId === id.userId) throw new AifError('INVALID_STATE', 'use the removal",
+   "new": "if (false) throw new AifError('INVALID_STATE', 'use the removal"
+  },
+  {
+   "id": "SF18 reset keeps sign-ins",
+   "file": "src/auth/admin-auth.ts",
+   "old": "const n = this.auth.revokeUserTokens(id.orgId, userId, id.userId, this.now()); this.fw.recordAuthEvent(id.orgId, 'admin.user.second_factor_reset'",
+   "new": "const n = 0; this.fw.recordAuthEvent(id.orgId, 'admin.user.second_factor_reset'"
+  },
+  {
+   "id": "SF19 required not enforced",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (!factor && this.o.requireSecondFactor && !settingUp)",
+   "new": "if (false)"
+  },
+  {
+   "id": "SF20 removable although required",
+   "file": "src/auth/admin-auth.ts",
+   "old": "if (this.o.requireSecondFactor) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "SF21 change during check",
+   "file": "src/auth/admin-auth.ts",
+   "old": " || this.auth.secondFactor(id.userId)?.secret !== factor)",
+   "new": ")"
+  },
+  {
+   "id": "SF22 recovery not bound to user",
+   "file": "src/auth/second-factor.ts",
+   "old": "aif-recovery-code|v1|${userId}|",
+   "new": "aif-recovery-code|v1|"
+  },
+  {
+   "id": "SF23 secret not bound to user",
+   "file": "src/auth/second-factor.ts",
+   "old": "d.setAAD(Buffer.from(JSON.stringify([orgId, userId])))",
+   "new": "d.setAAD(Buffer.from(JSON.stringify([orgId, 'approverA'])))"
+  },
+  {
+   "id": "SF24 answer tells the password was right",
+   "file": "src/auth/admin-auth.ts",
+   "old": "note: 'the password was correct' }); return { ok: false as const, code: 'INVALID_CREDENTIALS' as const };",
+   "new": "note: 'the password was correct' }); return { ok: false as const, code: 'THROTTLED' as const };"
+  },
+  {
+   "id": "SF25 removal without password",
+   "file": "src/http/server.ts",
+   "old": "path: '/v1/auth/second-factor/remove', access: A(null), stepUp: true,",
+   "new": "path: '/v1/auth/second-factor/remove', access: A(null),"
+  },
+  {
+   "id": "SF26 decision route drops the code",
+   "file": "src/http/server.ts",
+   "old": "decision: 'APPROVED' } }, c.body.code)",
+   "new": "decision: 'APPROVED' } })"
+  },
+  {
+   "id": "SF27 plain secret storable",
+   "file": "src/auth-store.ts",
+   "old": "for (const b of [f.secret, f.pending]) if (",
+   "new": "for (const b of [f.secret, f.pending]) if (false && "
+  },
+  {
+   "id": "SF28 attempts given back",
+   "file": "src/auth/admin-auth.ts",
+   "old": "      const second = this.useCode(orgId, userId, p.code);",
+   "new": "      this.auth.throttleClear(`acct:${orgId}:${userId}`, now); const second = this.useCode(orgId, userId, p.code);"
+  },
+  {
+   "id": "SF29 proxy forwards any field",
+   "file": "dashboard/serve.mjs",
+   "old": "if (Object.keys(v).some((k) => !fields.includes(k)))",
+   "new": "if (false)",
+   "tests": [
+    "dashboard/test/proxy-second-factor.test.ts"
+   ]
+  },
+  {
+   "id": "SF30 proxy skips the checks",
+   "file": "dashboard/serve.mjs",
+   "old": "const isSecond = req.method === 'POST' && SECOND.test(path);",
+   "new": "const isSecond = false;",
+   "tests": [
+    "dashboard/test/proxy-second-factor.test.ts"
+   ]
+  },
+  {
+   "id": "SF31 host setting not passed on",
+   "file": "src/host/manager.ts",
+   "old": "(this.cfg.requireSecondFactor ?",
+   "new": "(false ?",
+   "tests": [
+    "test/host/local.test.ts"
+   ]
+  },
+  {
+   "id": "SF32 CLI does nothing",
+   "file": "src/auth/admin-auth.ts",
+   "old": "const had = this.clearFactor(orgId, userId);",
+   "new": "const had = true;"
+  }
+ ]
+}

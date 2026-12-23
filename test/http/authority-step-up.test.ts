@@ -9,11 +9,11 @@ import { CONFIRMED, PW, apiWorld } from './harness.ts';
 import type { AW } from './harness.ts';
 
 /** REVIEWED list, independent of the route table: a new administrative write must be put on one of the two sides on purpose. */
-const WIDENS = ['POST /v1/admin/users', 'POST /v1/admin/users/:userId/password', 'POST /v1/tools', 'POST /v1/agents', 'POST /v1/agents/:agentId/reinstate', 'POST /v1/agents/:agentId/rotate-key', 'POST /v1/approvals/:approvalId/resume',
+const WIDENS = ['POST /v1/admin/users', 'POST /v1/admin/users/:userId/password', 'POST /v1/admin/users/:userId/second-factor/reset', 'POST /v1/auth/second-factor/start', 'POST /v1/auth/second-factor/remove', 'POST /v1/tools', 'POST /v1/agents', 'POST /v1/agents/:agentId/reinstate', 'POST /v1/agents/:agentId/rotate-key', 'POST /v1/approvals/:approvalId/resume',
   'PUT /v1/dlp-policy', 'POST /v1/policies', 'PUT /v1/killswitch', 'POST /v1/executions/:executionId/resolve'].sort();
 const WITHOUT = ['POST /v1/admin/users/:userId/disable', 'POST /v1/agents/:agentId/suspend', 'POST /v1/agents/:agentId/revoke', 'POST /v1/approvals/:approvalId/revoke',   // tighten only
   'POST /v1/approvals/:approvalId/decision',                                                                                                                         // its own check: approval-step-up.test.ts
-  'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/tokens/:tokenId/revoke',                                                                          // self-service (password asks for the current one)
+  'POST /v1/auth/logout', 'POST /v1/auth/password', 'POST /v1/auth/tokens/:tokenId/revoke', 'POST /v1/auth/second-factor/confirm',                                                                          // self-service (password asks for the current one)
   'POST /v1/sessions', 'POST /v1/sessions/:sessionId/content', 'PUT /v1/sessions/:sessionId/contract', 'POST /v1/audit/checkpoint', 'POST /v1/canaries', 'POST /v1/policy/simulate'].sort();   // daily work inside existing grants and policy
 const own = 'thief-picked-' + 'password-91';
 const acts = (w: AW): Array<[string, string, Record<string, unknown>]> => [

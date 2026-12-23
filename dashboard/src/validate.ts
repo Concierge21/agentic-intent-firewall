@@ -25,11 +25,13 @@ export const EXEC_STATES = ['PENDING', 'EXECUTING', 'SUCCEEDED', 'FAILED', 'UNKN
 export type ExecState = (typeof EXEC_STATES)[number];
 const SEVERITIES = ['low', 'medium', 'high', 'critical'];
 
-export interface Session { userId: string; orgId: string; role: string; tokenKind: string; expiresAt?: number; permissions: string[] }
+export interface SecondFactorState { active: boolean; required: boolean; recoveryCodesLeft: number }
+export interface Session { userId: string; orgId: string; role: string; tokenKind: string; expiresAt?: number; permissions: string[]; /** absent: this AIF does not know second factors */ secondFactor?: SecondFactorState }
 export function session(v: unknown): Session {
   if (!isObj(v)) throw new InvalidData('session is not an object');
   return { userId: need(str(v.userId, 64), 'userId'), orgId: need(str(v.orgId, 64), 'orgId'), role: need(str(v.role, 40), 'role'),
-    tokenKind: str(v.tokenKind, 20) ?? 'unknown', expiresAt: num(v.expiresAt), permissions: strList(v.permissions, 40) };
+    tokenKind: str(v.tokenKind, 20) ?? 'unknown', expiresAt: num(v.expiresAt), permissions: strList(v.permissions, 40),
+    ...(isObj(v.secondFactor) ? { secondFactor: { active: v.secondFactor.active === true, required: v.secondFactor.required === true, recoveryCodesLeft: num(v.secondFactor.recoveryCodesLeft) ?? 0 } } : {}) };
 }
 
 export interface Health { status: string }

@@ -121,6 +121,8 @@ export interface AdminTokenRecord {
   id: string; orgId: string; userId: string; tokenHash: string; label: string;
   createdAt: number; expiresAt: number; revokedAt?: number; revokedBy?: string; lastUsedAt?: number;
 }
+/** Second factor of one administrator. `secret` set = in use; `pending` = offered but not confirmed yet. Both are encrypted, recovery codes are hashes. */
+export interface SecondFactor { userId: string; orgId: string; secret?: string; pending?: string; pendingAt?: number; lastStep: number; recovery: string[] }
 export interface ThrottleScope { scope: string; max: number }
 export type ThrottleResult = { ok: true } | { ok: false; scope: string; retryAfterMs: number };
 /**
@@ -148,6 +150,13 @@ export interface AuthPort {
   throttleClear(scope: string, now: number): void;
   throttleRefund(scope: string, now: number): void;
   throttlePrune(now: number, windowMs: number): number;
+  secondFactor(userId: string): SecondFactor | undefined;
+  /** Replaces the whole record. NOT_FOUND for a user of another organization. */
+  putSecondFactor(orgId: string, userId: string, f: Omit<SecondFactor, 'userId' | 'orgId'>, now: number): void;
+  /** Compare-and-set: true for exactly ONE caller per time step, and never for an earlier step. */
+  useCodeStep(userId: string, secret: string, step: number, now: number): boolean;
+  /** Compare-and-set: true for exactly ONE caller per recovery code. */
+  useRecoveryCode(userId: string, hash: string, now: number): boolean;
 }
 
 export interface Backend {

@@ -17,7 +17,7 @@ let token: string | null = null;
 export const hasToken = () => token !== null;
 export const clearToken = () => { token = null; };
 
-const ALLOWED_POST = new Set(['/v1/auth/login', '/v1/auth/logout']);
+const ALLOWED_POST = new Set(['/v1/auth/login', '/v1/auth/logout', '/v1/auth/second-factor/start', '/v1/auth/second-factor/confirm', '/v1/auth/second-factor/remove']);
 /** Batch 7.4: the single write route (a human approval decision). */
 export const DECISION_PATH = /^\/v1\/approvals\/apr_[0-9a-f]{16}\/decision$/;
 export const postAllowed = (path: string) => ALLOWED_POST.has(path) || DECISION_PATH.test(path);
@@ -59,9 +59,9 @@ function statusKind(s: number): FailKind {
 export const get = (path: string, timeoutMs?: number) => request('GET', path, undefined, timeoutMs);
 
 /** Logs in with the existing administrator login. Returns the token's expiry; the token itself never leaves this module. */
-export async function login(orgId: string, userId: string, password: string): Promise<{ expiresAt?: number }> {
+export async function login(orgId: string, userId: string, password: string, code = ''): Promise<{ expiresAt?: number }> {
   token = null;
-  const d: any = await request('POST', '/v1/auth/login', { orgId, userId, password });
+  const d: any = await request('POST', '/v1/auth/login', { orgId, userId, password, ...(code ? { code } : {}) });
   if (!d || typeof d.token !== 'string' || !/^aift\.[A-Za-z0-9_.-]{10,300}$/.test(d.token)) throw new ApiError('invalid', 'login response did not contain a valid token');
   token = d.token;
   return { expiresAt: typeof d.expiresAt === 'number' ? d.expiresAt : undefined };
@@ -70,13 +70,16 @@ export async function login(orgId: string, userId: string, password: string): Pr
  * Batch 7.4: one approval decision, bound to the reviewed record (expectedBindingHash). Sent ONCE; never retried
  * automatically (a retry after an uncertain outcome could act on a decision the user has not seen the result of).
  */
-export async function decide(approvalId: string, decision: 'APPROVED' | 'REJECTED', expectedBindingHash: string, reason: string, password?: string): Promise<unknown> {
+export async function decide(approvalId: string, decision: 'APPROVED' | 'REJECTED', expectedBindingHash: string, reason: string, password?: string, code?: string): Promise<unknown> {
   if (!/^apr_[0-9a-f]{16}$/.test(approvalId)) throw new ApiError('invalid', 'invalid approval id');
   if (decision !== 'APPROVED' && decision !== 'REJECTED') throw new ApiError('invalid', 'invalid decision');
   if (!/^[0-9a-f]{64}$/.test(expectedBindingHash)) throw new ApiError('invalid', 'invalid binding hash');
-  const body: Record<string, string> = { decision, expectedBindingHash }; if (reason) body.reason = reason.slice(0, 1000); if (password) body.password = password;
+  const body: Record<string, string> = { decision, expectedBindingHash }; if (reason) body.reason = reason.slice(0, 1000); if (password) body.password = password; if (code) body.code = code;
   return request('POST', `/v1/approvals/${approvalId}/decision`, body, DECISION_TIMEOUT_MS);
 }
+/** The caller's own second factor. Sent once, never retried. */
+export const secondFactor = (step: 'start' | 'remove', password: string, code: string) => request('POST', `/v1/auth/second-factor/${step}`, { confirmPassword: password, ...(code ? { confirmCode: code } : {}) }, DECISION_TIMEOUT_MS);
+export const confirmSecondFactor = (code: string) => request('POST', '/v1/auth/second-factor/confirm', { code }, DECISION_TIMEOUT_MS);
 export async function logout(): Promise<void> {
   try { if (token) await request('POST', '/v1/auth/logout'); } finally { token = null; }
 }

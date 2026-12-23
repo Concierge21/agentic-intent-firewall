@@ -25,7 +25,7 @@ export interface ApiWorldOpts {
   bare?: boolean;
 }
 /** Actions that widen authority need the caller's own password (finding SU-1). The harness supplies it for a signed-in test user, unless the test sends it or asks for `unconfirmed`. */
-export const CONFIRMED = /^POST \/v1\/(admin\/users(\/[^/]+\/password)?|tools|agents|agents\/[^/]+\/(reinstate|rotate-key)|approvals\/[^/]+\/resume|policies|executions\/[^/]+\/resolve)$|^PUT \/v1\/(dlp-policy|killswitch)$/;
+export const CONFIRMED = /^POST \/v1\/(admin\/users(\/[^/]+\/(password|second-factor\/reset))?|auth\/second-factor\/(start|remove)|tools|agents|agents\/[^/]+\/(reinstate|rotate-key)|approvals\/[^/]+\/resume|policies|executions\/[^/]+\/resolve)$|^PUT \/v1\/(dlp-policy|killswitch)$/;
 export const confirmed = (method: string, p: string, user: string | undefined, body: unknown): unknown =>
   user && PW[user] && CONFIRMED.test(`${method} ${p}`) && (body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body) && !('confirmPassword' in body))) ? { ...(body as object), confirmPassword: PW[user] } : body;
 

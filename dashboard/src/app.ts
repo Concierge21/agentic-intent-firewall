@@ -12,6 +12,7 @@ import { liveView, loginView, wireLiveFilters, wireApprovals, ui as LUI } from '
 import * as AF from './approval-flow.ts';
 import type { RangeKey } from './live-metrics.ts';
 import { mountHost, hostChip } from './host.ts';
+import { mountSecondFactor } from './second-factor.ts';
 import { fmtAgo, fmtClock, fmtTime } from './format.ts';
 
 interface Nav { id: string; label: string; icon: string; desc: string; built: boolean }
@@ -25,6 +26,9 @@ const NAV: Nav[] = [
   { id: 'audit', label: 'Audit Center', icon: 'file', desc: 'Searchable, hash-chained record of every decision and administrator action.', built: true },
   { id: 'settings', label: 'Settings', icon: 'settings', desc: 'Organization, policy and account configuration.', built: false },
 ];
+
+/** Opened from the account menu, not from the navigation. */
+const SECOND: Nav = { id: 'second-factor', label: 'Second factor', icon: 'shield', desc: 'A code from an app on your phone, in addition to your password.', built: true };
 
 const state = { route: 'command', range: '7d', navOpen: false, notifOpen: false, acctOpen: false, mode: 'demo' as 'demo' | 'live' | 'login', backendConfigured: false };
 /** Host runtime v1: set when the page was opened through the Host Manager's front door. */
@@ -80,6 +84,7 @@ function shell(): void {
   document.addEventListener('click', (e) => { if (state.acctOpen && !(e.target as HTMLElement).closest('.acct-wrap')) toggleAcct(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggleAcct(false); toggleNotif(false); toggleNav(false); } });
   $('#notifclose').addEventListener('click', () => toggleNotif(false));
+  document.getElementById('secondfactor')?.addEventListener('click', () => { toggleAcct(false); navigate('second-factor'); });
   document.getElementById('signout')?.addEventListener('click', () => { void signOut(); });
   $<HTMLInputElement>('#globalsearch').addEventListener('input', (e) => onGlobalSearch((e.target as HTMLInputElement).value));
 }
@@ -92,11 +97,16 @@ function navigate(route: string){
   leaveHost?.(); leaveHost = null;
   state.route = route; toggleNav(false);
   document.querySelectorAll('[data-route]').forEach((a)=>a.classList.toggle('active',(a as HTMLElement).dataset.route===route));
-  const n = NAV.find((x)=>x.id===route)!; $('#crumb').textContent = n.label;
+  const n = route === SECOND.id ? SECOND : NAV.find((x)=>x.id===route)!; $('#crumb').textContent = n.label;
   const c = $('#content'); c.scrollTo?.(0,0); window.scrollTo(0,0);
   c.innerHTML = `<div class="state"><div class="spinner"></div><p>Loading ${esc(n.label)}…</p></div>`;
   // brief, visible loading state then render (no backend; purely presentational)
   if (route === 'host') { c.innerHTML = `${pageHead(n)}<div id="hostview"></div>`; leaveHost = mountHost(document.getElementById('hostview')!); const d = L.current(); if (d) updateLiveChrome(d); return; }
+  if (route === SECOND.id) {
+    const s = L.current(); if (!isLive() || !s?.session.secondFactor) { navigate('command'); return; }
+    c.innerHTML = `${pageHead(n)}<div id="secondview"></div>`; const mine = s.session;
+    leaveHost = mountSecondFactor(document.getElementById('secondview')!, mine.secondFactor!, (now) => { mine.secondFactor = now; AF.setUser({ userId: mine.userId, permissions: mine.permissions, secondFactor: now.active }); const b = document.getElementById('secondfactor'); if (b) b.textContent = `Second factor: ${now.active ? 'on' : 'off'}`; }); return;
+  }
   if (isLive()) { renderLive(); return; }
   window.setTimeout(() => { try { c.innerHTML = view(route, n); afterRender(route); } catch (err) { c.innerHTML = errorState(String(err)); } }, 120);
 }
@@ -361,14 +371,14 @@ function liveAccount(): string {
     <div class="acct" id="acct" role="menu" aria-label="Account"><div class="acct-h"><b>${esc(s.userId)}</b><small class="live-note">Signed in to the AIF backend</small></div>
     <div class="acct-row"><span>Role</span><b>${esc(s.role)}</b></div><div class="acct-row"><span>Organization</span><b>${esc(s.orgId)}</b></div>
     <div class="acct-row"><span>Session expires</span><b>${s.expiresAt ? esc(fmtTime(s.expiresAt)) : 'unknown'}</b></div><div class="acct-row"><span>Permissions</span><b>${s.permissions.length}</b></div>
-    <button class="acct-item live" role="menuitem" id="signout">Sign out</button></div></div>`;
+    ${s.secondFactor ? `<button class="acct-item live" role="menuitem" id="secondfactor">Second factor: ${s.secondFactor.active ? 'on' : s.secondFactor.required ? 'needed' : 'off'}</button>` : ''}<button class="acct-item live" role="menuitem" id="signout">Sign out</button></div></div>`;
 }
 /** Re-renders the current live screen, keeping filters, expanded rows and the focused search box. */
 function renderLive(force = false){
   const d = L.current(); if (!d) return;
   // Batch 7.4: polling never re-renders the Approvals screen while a confirmation is open or a decision is in flight
   if (!force && state.route === 'approvals' && AF.holding()) { updateLiveChrome(d); return; }
-  if (state.route === 'host') { updateLiveChrome(d); return; }        // the host screen refreshes itself
+  if (state.route === 'host' || state.route === SECOND.id) { updateLiveChrome(d); return; }        // the host screen refreshes itself; a poll must not empty a form
   const c = $('#content'); const n = NAV.find((x)=>x.id===state.route)!;
   const act = document.activeElement as HTMLInputElement | null; const focusId = act && c.contains(act) && act.id ? act.id : null; const caret = focusId ? act!.selectionStart : null;
   const y = window.scrollY;
@@ -414,13 +424,13 @@ function showLogin(o: { message?: string; error?: string }){
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); if (loginBusy) return;
     const org = (document.getElementById('orgId') as HTMLInputElement).value.trim(); const user = (document.getElementById('userId') as HTMLInputElement).value.trim();
-    const pwEl = document.getElementById('password') as HTMLInputElement; const pw = pwEl.value; pwEl.value = '';
+    const pwEl = document.getElementById('password') as HTMLInputElement; const pw = pwEl.value; pwEl.value = ''; const code = (document.getElementById('code') as HTMLInputElement).value.trim();
     if (!org || !user || !pw) { showLogin({ error: 'Enter organization, user and password.' }); return; }
     loginBusy = true; const btn = document.getElementById('loginbtn') as HTMLButtonElement; btn.disabled = true; btn.textContent = 'Signing in…';
-    try { await API.login(org, user, pw); await startLive(); }
+    try { await API.login(org, user, pw, code); await startLive(); }
     catch (err) {
       const k = err instanceof API.ApiError ? err.kind : 'invalid';
-      const msg = k === 'unauthorized' ? 'Sign-in failed: invalid credentials, or the account is locked or disabled.' : k === 'rate_limited' ? 'Too many sign-in attempts. Wait and try again.' : k === 'network' || k === 'timeout' || k === 'unavailable' ? 'The AIF backend cannot be reached. Check that it is running.' : 'Sign-in failed: unexpected response from the backend.';
+      const msg = k === 'unauthorized' ? 'Sign-in failed: invalid credentials, or the account is locked or disabled. If you use a second factor, enter a new code; each works once.' : k === 'rate_limited' ? 'Too many sign-in attempts. Wait and try again.' : k === 'network' || k === 'timeout' || k === 'unavailable' ? 'The AIF backend cannot be reached. Check that it is running.' : 'Sign-in failed: unexpected response from the backend.';
       API.clearToken(); showLogin({ error: msg });
     } finally { loginBusy = false; }
   });
@@ -429,7 +439,7 @@ function showLogin(o: { message?: string; error?: string }){
 async function startLive(){
   await L.start(state.range as RangeKey);
   state.mode = 'live'; L.onSessionExpired((msg)=>showLogin({ message: msg }));
-  const s = L.current()!.session; AF.setUser({ userId: s.userId, permissions: s.permissions });
+  const s = L.current()!.session; AF.setUser({ userId: s.userId, permissions: s.permissions, secondFactor: s.secondFactor?.active });
   AF.configure({ onChange: () => { if (isLive() && state.route === 'approvals') renderLive(true); }, onSessionEnded: (msg) => showLogin({ message: msg }) });
   L.subscribe(()=>{ if (isLive()) { renderLive(); if (state.route === 'approvals' && AF.isOpen()) void AF.poll(); } });
   shell(); navigate(state.route);

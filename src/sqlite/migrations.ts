@@ -230,6 +230,22 @@ export const MIGRATIONS: Migration[] = [
       WHEN NEW.org_id IS NOT OLD.org_id OR NEW.version <> OLD.version + 1
       BEGIN SELECT RAISE(ABORT, 'org DLP policy versions only increase by one'); END;
     CREATE TRIGGER org_dlp_no_delete BEFORE DELETE ON org_dlp_policies BEGIN SELECT RAISE(ABORT, 'org DLP policies are never deleted'); END;` },
+  // Number 8 is kept free on purpose: it is reserved for the Q59 decision (completion/AIF_Q59_DECISION_PACKAGE.md, option B).
+  // The database refuses a secret that is not in its encrypted form, and a time step that goes back while the secret stays the same.
+  { id: 9, name: 'second factor of administrators: encrypted secret, last used time step, hashed recovery codes', sql: `
+    CREATE TABLE admin_second_factors (
+      user_id TEXT PRIMARY KEY, org_id TEXT NOT NULL,
+      secret TEXT CHECK (secret IS NULL OR (secret GLOB 'v1.*' AND length(secret) BETWEEN 63 AND 303)),
+      pending TEXT CHECK (pending IS NULL OR (pending GLOB 'v1.*' AND length(pending) BETWEEN 63 AND 303)), pending_at INTEGER,
+      last_step INTEGER NOT NULL CHECK (last_step >= 0), recovery TEXT NOT NULL CHECK (json_valid(recovery)),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      CHECK ((pending IS NULL) = (pending_at IS NULL)),
+      FOREIGN KEY (user_id, org_id) REFERENCES users(id, org_id)
+    ) STRICT;
+    CREATE TRIGGER admin_second_factors_guard BEFORE UPDATE ON admin_second_factors
+      WHEN NEW.user_id IS NOT OLD.user_id OR NEW.org_id IS NOT OLD.org_id OR (NEW.secret IS OLD.secret AND NEW.last_step < OLD.last_step)
+      BEGIN SELECT RAISE(ABORT, 'second factor: identity is immutable and a used time step stays used'); END;
+    CREATE TRIGGER admin_second_factors_no_delete BEFORE DELETE ON admin_second_factors BEGIN SELECT RAISE(ABORT, 'second factors are switched off, never deleted'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

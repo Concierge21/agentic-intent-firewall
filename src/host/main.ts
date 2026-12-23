@@ -8,6 +8,7 @@
  *   node src/host/main.ts logs         the recovery log
  *   node src/host/main.ts backup <new file>      copy the database safely (also while AIF is running)
  *   node src/host/main.ts restore <backup file>  put a backup in place (AIF must be stopped; every agent starts blocked, see docs/host/RECOVERY.md)
+ *   node src/host/main.ts reset-second-factor    the phone and the recovery codes are lost: that administrator signs in with the password alone
  *   node src/host/main.ts reset-password         new password for the administrator created at setup (asks for it)
  * Options: --home <folder> (default ~/.aif-host), --no-open (do not open a browser)
  */
@@ -62,4 +63,7 @@ else if (cmd === 'restore' && argv[1]) {
   let who: any; try { who = JSON.parse(fs.readFileSync(p.at('setup-complete'), 'utf8')); } catch { say('AIF has not been set up yet.'); process.exit(1); }
   const a = await askHidden(`New password for ${who.userId}: `); if (process.stdin.isTTY && a !== await askHidden('Again: ')) { say('The two passwords are not the same.'); process.exit(1); }
   const r = operator(['set-password', '--org', who.orgId, '--user', who.userId], a + '\n'); say(r.status === 0 ? 'The password is changed and every earlier sign-in has ended.' : r.stderr.trim()); process.exit(r.status ?? 1);
-} else { say('Use: start | status | remote-off | stop | logs | backup <file> | restore <file> | reset-password   [--home <folder>] [--no-open]'); process.exit(2); }
+} else if (cmd === 'reset-second-factor') {
+  let who: any; try { who = JSON.parse(fs.readFileSync(p.at('setup-complete'), 'utf8')); } catch { say('AIF has not been set up yet.'); process.exit(1); }
+  const r = operator(['reset-second-factor', '--org', who.orgId, '--user', who.userId]); say(r.status === 0 ? `The second factor of ${who.userId} is off and every earlier sign-in has ended. Set up a new one after signing in.` : r.stderr.trim()); process.exit(r.status ?? 1);
+} else { say('Use: start | status | remote-off | stop | logs | backup <file> | restore <file> | reset-password | reset-second-factor   [--home <folder>] [--no-open]'); process.exit(2); }

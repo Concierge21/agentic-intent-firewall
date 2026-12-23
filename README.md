@@ -31,7 +31,7 @@ Contents: [1 Architecture](#1-architecture-and-enforcement-flow) · [2 Security 
 | Analysis (read-only) | `src/impact.ts`, `src/baseline.ts`, `src/scorecard.ts`, `src/provenance.ts` | blast-radius report (never estimates), alert-only baselines, agent scorecard, provenance graph data |
 | Storage ports | `src/ports.ts`, `src/backend.ts` | every piece of state goes through a port; `tx()` makes a group of changes atomic |
 | SQLite backend | `src/sqlite/*.ts` | stores, migrations, transactions, rollback anchor, backup/verify/restore/lockdown |
-| HTTP API | `src/http/*.ts`, `src/server-main.ts` | `node:http` server, 65 routes, validation, limits, headers, CORS, rate limits |
+| HTTP API | `src/http/*.ts`, `src/server-main.ts` | `node:http` server, 69 routes, validation, limits, headers, CORS, rate limits |
 | Administrator auth | `src/auth/*.ts`, `src/auth-store.ts` | Argon2id passwords in worker threads, session and API tokens, shared login throttle |
 | Operations | `src/cli.ts`, `src/config.ts`, `src/keys.ts` | CLI, secret loading, one signing-key rule |
 
@@ -229,13 +229,13 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 
 ## 6. HTTP API endpoints and authentication
 
-`node:http` only, 65 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents `Bearer aifk.<agent>.<secret>`, administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
+`node:http` only, 69 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents `Bearer aifk.<agent>.<secret>`, administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
 
 | Group | Routes |
 |---|---|
 | Public (2) | `GET /v1/health`, `POST /v1/auth/login` |
-| Admin self-service (5) | `GET /v1/auth/session`, `POST /v1/auth/logout`, `POST /v1/auth/password`, `GET /v1/auth/tokens`, `POST /v1/auth/tokens/:tokenId/revoke` |
-| Admin, users (4) | `POST /v1/admin/users`, `POST /v1/admin/users/:userId/disable`, `POST /v1/admin/users/:userId/password`, `GET /v1/admin/users/:userId/tokens` |
+| Admin self-service (8) | `GET /v1/auth/session`, `POST /v1/auth/logout`, `POST /v1/auth/password`, `POST /v1/auth/second-factor/start`, `/confirm`, `/remove` (see `verification/C11-SECOND-FACTOR.md`), `GET /v1/auth/tokens`, `POST /v1/auth/tokens/:tokenId/revoke` |
+| Admin, users (5) | `POST /v1/admin/users`, `POST /v1/admin/users/:userId/disable`, `POST /v1/admin/users/:userId/password`, `POST /v1/admin/users/:userId/second-factor/reset`, `GET /v1/admin/users/:userId/tokens` |
 | Admin, agents and tools (8) | `POST /v1/tools`, `POST /v1/agents`, `GET /v1/agents/:agentId`, `POST /v1/agents/:agentId/{suspend,reinstate,revoke,rotate-key}`, `GET /v1/agents/:agentId/scorecard` |
 | Admin, sessions (3) | `POST /v1/sessions`, `POST /v1/sessions/:sessionId/content`, `GET /v1/sessions/:sessionId/provenance` |
 | Admin, policy (6) | `POST /v1/policy/simulate`, `GET /v1/policies/{current,history,verify}`, `POST /v1/policies`, `PUT /v1/killswitch` |
@@ -301,7 +301,7 @@ The full table with the permission, the allowed roles and the body fields of eve
 - **Per-process state:** rate-limit, loop and breaker windows, baselines and HTTP edge limits are per process (N processes allow about N x the rate). Only the login throttle is shared.
 - **Single host, single symmetric key;** no key rotation, no KMS/HSM, no encryption at rest; `node:sqlite` is experimental; power-loss durability untested.
 - **Rollback anchor is not tamper-proof;** restoring the database together with its anchor defeats it.
-- **Administrator auth:** the Argon2 implementation is not externally audited (pure JS, about 250 ms per login on 2 vCPU); no MFA, SSO or breached-password checks; lockout can be abused to lock a known account out for 15 minutes; restore brings back passwords changed and users disabled after the backup.
+- **Administrator auth:** the Argon2 implementation is not externally audited (pure JS, about 250 ms per login on 2 vCPU); the second factor (authenticator codes) is off by default; no passkeys, SSO or breached-password checks; lockout can be abused to lock a known account out for 15 minutes; restore brings back passwords changed and users disabled after the backup.
 - **HTTP:** no in-process TLS (bearer tokens without TLS are unsafe); duplicate JSON keys are not detected; no OpenAPI document; no route to list users or agents.
 - **Amounts:** below one micro-unit they round to zero; above `MAX_AMOUNT` they cannot be processed (refused).
 - **Memory backend** has no transactional rollback and keeps nothing across restarts.

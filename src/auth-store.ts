@@ -1,4 +1,4 @@
-import type { AdminCredential, AdminTokenRecord, AuthPort, MapLike, ThrottleResult, ThrottleScope } from './ports.ts';
+import type { AdminCredential, AdminTokenRecord, AuthPort, MapLike, SecondFactor, ThrottleResult, ThrottleScope } from './ports.ts';
 import { AifError } from './types.ts';
 import type { UserRecord } from './types.ts';
 
@@ -16,6 +16,11 @@ export function checkTokenRecord(t: Omit<AdminTokenRecord, 'revokedAt' | 'revoke
   if (!(t.expiresAt > t.createdAt)) throw new AifError('INVALID', 'token must expire after it is created');
 }
 
+export function checkSecondFactor(f: Omit<SecondFactor, 'userId' | 'orgId'>): void {
+  for (const b of [f.secret, f.pending]) if (b !== undefined && !/^v1\.[A-Za-z0-9_-]{60,300}$/.test(b)) throw new AifError('INVALID', 'a second-factor secret must be encrypted');
+  if ((f.pending === undefined) !== (f.pendingAt === undefined) || !Number.isSafeInteger(f.lastStep) || f.lastStep < 0 || !f.recovery.every((h) => HEX64.test(h))) throw new AifError('INVALID', 'second factor record');
+}
+
 /**
  * In-memory administrator authentication state (single process, lost on exit). Mirrors the SQLite schema's rules
  * (migrations 4 and 5): user must belong to the org, hashes only, revocation and disabling are permanent, nothing is deleted.
@@ -24,6 +29,7 @@ export class MemoryAuth implements AuthPort {
   private creds = new Map<string, AdminCredential>();
   private tokens = new Map<string, AdminTokenRecord>();
   private throttle = new Map<string, { windowStart: number; attempts: number }>();
+  private factors = new Map<string, SecondFactor>();
   private users: MapLike<UserRecord>;
   constructor(users: MapLike<UserRecord>) { this.users = users; }
 
@@ -83,4 +89,11 @@ export class MemoryAuth implements AuthPort {
     let n = 0; for (const [k, r] of this.throttle) if (r.windowStart + windowMs <= now) { this.throttle.delete(k); n++; }
     return n;
   }
+  secondFactor(userId: string): SecondFactor | undefined { const f = this.factors.get(userId); return f ? structuredClone(f) : undefined; }
+  putSecondFactor(orgId: string, userId: string, f: Omit<SecondFactor, 'userId' | 'orgId'>, _now: number): void {
+    checkSecondFactor(f); const u = this.users.get(userId); if (!u || u.orgId !== orgId) throw new AifError('NOT_FOUND', 'user');
+    this.factors.set(userId, structuredClone({ ...f, userId, orgId }));
+  }
+  useCodeStep(userId: string, secret: string, step: number, _now: number): boolean { const f = this.factors.get(userId); if (!f || f.secret !== secret || f.lastStep >= step) return false; f.lastStep = step; return true; }
+  useRecoveryCode(userId: string, hash: string, _now: number): boolean { const f = this.factors.get(userId); const i = f?.secret ? f.recovery.indexOf(hash) : -1; if (i < 0) return false; f!.recovery.splice(i, 1); return true; }
 }

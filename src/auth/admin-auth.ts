@@ -21,6 +21,7 @@ import { AifError } from '../types.ts';
 import type { Permission, Role } from '../types.ts';
 import type { AdminTokenRecord, AuthPort } from '../ports.ts';
 import { PasswordHasher, passwordProblem } from './password.ts';
+import { cleanCode, matchStep, newRecoveryCodes, newSecret, recoveryHash, seal, setupUri, unseal } from './second-factor.ts';
 
 export interface AdminIdentity { userId: string; orgId: string; role: Role; tokenId: string; tokenKind: 'session' | 'api'; expiresAt: number }
 export interface AdminAuthOptions {
@@ -34,6 +35,8 @@ export interface AdminAuthOptions {
   /** Upper bound for CLI-issued API tokens (default 90 days). */
   apiTokenMaxTtlMs?: number;
   throttle?: { windowMs?: number; perAccount?: number; perSource?: number };
+  /** Without a second factor an account can sign in and look, but not approve or widen anything (default: each account decides for itself). */
+  requireSecondFactor?: boolean;
 }
 export type LoginResult =
   | { ok: true; token: string; tokenId: string; expiresAt: number; idleTimeoutMs: number; userId: string; orgId: string; role: Role }
@@ -41,7 +44,7 @@ export type LoginResult =
 
 const TOKEN_RE = /^aift\.(tok_[0-9a-f]{18})\.([A-Za-z0-9_-]{43})$/;
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/;
-const SESSION = 'session', API = 'api:';
+const SESSION = 'session', API = 'api:', SETUP_MS = 10 * 60_000;
 const ROLES: Role[] = ['SUPER_ADMIN', 'ORG_ADMIN', 'SECURITY_ENGINEER', 'SECURITY_ANALYST', 'APPROVER', 'AUDITOR'];
 
 export class AdminAuth {
@@ -53,7 +56,7 @@ export class AdminAuth {
     this.fw = fw; this.key = signingKey; this.auth = fw.backend.auth; this.hasher = o.hasher;
     this.o = {
       sessionTtlMs: o.sessionTtlMs ?? 8 * 3_600_000, idleTimeoutMs: o.idleTimeoutMs ?? 30 * 60_000, touchIntervalMs: o.touchIntervalMs ?? 60_000,
-      apiTokenMaxTtlMs: o.apiTokenMaxTtlMs ?? 90 * 86_400_000,
+      apiTokenMaxTtlMs: o.apiTokenMaxTtlMs ?? 90 * 86_400_000, requireSecondFactor: o.requireSecondFactor ?? false,
       throttle: { windowMs: o.throttle?.windowMs ?? 15 * 60_000, perAccount: o.throttle?.perAccount ?? 5, perSource: o.throttle?.perSource ?? 50 },
     };
     if (this.o.touchIntervalMs >= this.o.idleTimeoutMs) throw new AifError('CONFIG', 'touchIntervalMs must be shorter than idleTimeoutMs');
@@ -73,7 +76,68 @@ export class AdminAuth {
   /** A database that cannot be proven current must never authenticate anybody: a restored copy has forgotten later revocations. */
   private assertCurrent(): void { if (this.fw.restoreBlocked()) throw new AifError('UNAVAILABLE', 'database freshness cannot be established; restore recovery required'); }
 
-  async login(p: { orgId: unknown; userId: unknown; password: unknown; source: string }): Promise<LoginResult> {
+  /**
+   * Checks a code and uses it up. 'none' = this account has no second factor. A code works once, also across processes, and an older
+   * one never after a newer one. A secret that cannot be decrypted (the signing key changed) refuses; it never counts as 'none'.
+   */
+  private useCode(orgId: string, userId: string, given: unknown): 'none' | 'ok' | 'recovery' | 'missing' | 'wrong' {
+    const f = this.auth.secondFactor(userId); if (!f?.secret) return 'none'; const code = cleanCode(given), now = this.now(); if (!code) return 'missing';
+    if (/^\d{6}$/.test(code)) {
+      let secret: string; try { secret = unseal(this.key, orgId, userId, f.secret); } catch { return 'wrong'; }
+      const step = matchStep(secret, code, now); return step !== undefined && this.auth.useCodeStep(userId, f.secret, step, now) ? 'ok' : 'wrong';
+    }
+    return this.auth.useRecoveryCode(userId, recoveryHash(this.key, userId, code), now) ? 'recovery' : 'wrong';
+  }
+  secondFactorStatus(id: AdminIdentity): { active: boolean; required: boolean; recoveryCodesLeft: number } {
+    const f = this.auth.secondFactor(id.userId); return { active: !!f?.secret, required: this.o.requireSecondFactor, recoveryCodesLeft: f?.secret ? f.recovery.length : 0 };
+  }
+  /** Step 1 (the route demands password and, when one is in use, a current code). The factor in use stays in use until step 2. */
+  startSecondFactor(id: AdminIdentity): { secret: string; uri: string; expiresAt: number } {
+    const secret = newSecret(), now = this.now(), f = this.auth.secondFactor(id.userId);
+    this.auth.putSecondFactor(id.orgId, id.userId, { secret: f?.secret, lastStep: f?.lastStep ?? 0, recovery: f?.recovery ?? [], pending: seal(this.key, id.orgId, id.userId, secret), pendingAt: now }, now);
+    this.fw.recordAuthEvent(id.orgId, 'auth.second_factor.started', { userId: id.userId, replaces: !!f?.secret });
+    return { secret, uri: setupUri(secret, id.orgId, id.userId), expiresAt: now + SETUP_MS };
+  }
+  /** Step 2: a code of the new app proves that it works. Every other sign-in of the account ends; the recovery codes are shown once. */
+  confirmSecondFactor(id: AdminIdentity, given: unknown, source: string): { active: true; recoveryCodes: string[] } {
+    const t = this.o.throttle, acct = `acct:${id.orgId}:${id.userId}`, now = this.now();
+    const taken = this.auth.throttleTake([{ scope: acct, max: t.perAccount }, { scope: `ip:${source}`.slice(0, 300), max: t.perSource }], t.windowMs, now);
+    if (!taken.ok) throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs });
+    const done = this.fw.backend.tx(() => {
+      const f = this.auth.secondFactor(id.userId); if (!f?.pending || f.pendingAt! + SETUP_MS <= now) return undefined;
+      const step = matchStep(unseal(this.key, id.orgId, id.userId, f.pending), cleanCode(given), now); if (step === undefined) return undefined;
+      const recoveryCodes = newRecoveryCodes();
+      this.auth.putSecondFactor(id.orgId, id.userId, { secret: f.pending, lastStep: step, recovery: recoveryCodes.map((c) => recoveryHash(this.key, id.userId, c)) }, now);
+      let ended = 0; for (const x of this.auth.listTokens(id.orgId, id.userId)) if (x.label === SESSION && x.id !== id.tokenId && this.auth.revokeToken(id.orgId, x.id, id.userId, now)) ended++;
+      this.auth.throttleClear(acct, now); this.auth.throttleRefund(`ip:${source}`.slice(0, 300), now);
+      this.fw.recordAuthEvent(id.orgId, 'auth.second_factor.enabled', { userId: id.userId, replaced: !!f.secret, sessionsEnded: ended }); return { active: true as const, recoveryCodes };
+    });
+    if (!done) { this.fw.recordAuthEvent(id.orgId, 'auth.second_factor.setup_failed', { userId: id.userId }); throw new AifError('INVALID_STATE', 'the code is not right, or the setup is older than 10 minutes; nothing was changed'); }
+    return done;
+  }
+  private clearFactor(orgId: string, userId: string): boolean { const f = this.auth.secondFactor(userId); if (!f?.secret && !f?.pending) return false; this.auth.putSecondFactor(orgId, userId, { lastStep: 0, recovery: [] }, this.now()); return true; }
+  removeSecondFactor(id: AdminIdentity): void {
+    if (this.o.requireSecondFactor) throw new AifError('INVALID_STATE', 'a second factor is required here; set up a new one to replace it');
+    if (!this.clearFactor(id.orgId, id.userId)) throw new AifError('INVALID_STATE', 'no second factor is set up'); this.fw.recordAuthEvent(id.orgId, 'auth.second_factor.removed', { userId: id.userId });
+  }
+  /** Somebody lost their phone. Another administrator does it; one's own needs one's own code or recovery code (removeSecondFactor). */
+  resetSecondFactor(id: AdminIdentity, userId: string): { tokensRevoked: number } {
+    this.fw.authorizeAdmin(id.userId, id.orgId, 'org:manage');
+    const u = this.fw.registry.users.get(userId); if (!u || u.orgId !== id.orgId) throw new AifError('NOT_FOUND', 'user');
+    if (userId === id.userId) throw new AifError('INVALID_STATE', 'use the removal of your own second factor');
+    if (u.role === 'SUPER_ADMIN' && id.role !== 'SUPER_ADMIN') throw new AifError('FORBIDDEN', 'only a SUPER_ADMIN can reset a SUPER_ADMIN');
+    return this.fw.backend.tx(() => {
+      if (!this.clearFactor(id.orgId, userId)) throw new AifError('INVALID_STATE', 'no second factor is set up');
+      const n = this.auth.revokeUserTokens(id.orgId, userId, id.userId, this.now()); this.fw.recordAuthEvent(id.orgId, 'admin.user.second_factor_reset', { by: id.userId, userId, tokensRevoked: n }); return { tokensRevoked: n };
+    });
+  }
+  /** CLI only: whoever can run it already has the database and the keys. */
+  resetSecondFactorCli(orgId: string, userId: string): boolean {
+    return this.fw.backend.tx(() => { const u = this.fw.registry.users.get(userId); if (!u || u.orgId !== orgId) throw new AifError('NOT_FOUND', 'user'); const had = this.clearFactor(orgId, userId);
+      const n = this.auth.revokeUserTokens(orgId, userId, 'cli', this.now()); this.fw.recordAuthEvent(orgId, 'admin.user.second_factor_reset', { by: 'cli', userId, tokensRevoked: n }); return had; });
+  }
+
+  async login(p: { orgId: unknown; userId: unknown; password: unknown; code?: unknown; source: string }): Promise<LoginResult> {
     this.assertCurrent();
     const orgId = typeof p.orgId === 'string' ? p.orgId : '', userId = typeof p.userId === 'string' ? p.userId : '';
     const auditOrg = this.orgForAudit(orgId); const now = this.now(); const t = this.o.throttle;
@@ -113,10 +177,13 @@ export class AdminAuth {
         this.fw.recordAuthEvent(auditOrg, 'auth.login.failed', { ...fp, reason: 'credential_changed' });
         return { ok: false as const, code: 'INVALID_CREDENTIALS' as const };
       }
+      // the same answer as for a wrong password, on purpose: the caller must not learn that the password was right. The audit log does say it.
+      const second = this.useCode(orgId, userId, p.code);
+      if (second === 'missing' || second === 'wrong') { this.fw.recordAuthEvent(auditOrg, 'auth.login.failed', { ...fp, reason: 'second_factor_' + second, note: 'the password was correct' }); return { ok: false as const, code: 'INVALID_CREDENTIALS' as const }; }
       this.auth.throttleClear(`acct:${orgId}:${userId}`, now); this.auth.throttleRefund(`ip:${p.source}`.slice(0, 300), now);
       if (rehash) this.auth.setPassword(orgId, userId, rehash, now);
       const m = this.mint(orgId, userId, SESSION, this.o.sessionTtlMs);
-      this.fw.recordAuthEvent(orgId, 'auth.login.succeeded', { ...fp, tokenId: m.tokenId, expiresAt: m.expiresAt, rehashed: !!rehash });
+      this.fw.recordAuthEvent(orgId, 'auth.login.succeeded', { ...fp, tokenId: m.tokenId, expiresAt: m.expiresAt, rehashed: !!rehash, secondFactor: second });
       return { ok: true as const, ...m, idleTimeoutMs: this.o.idleTimeoutMs, userId, orgId, role: u2.role };
     });
   }
@@ -160,14 +227,15 @@ export class AdminAuth {
   }
 
   /** Change one's own password: the current password is required (and throttled like a login); every token of the user is revoked. */
-  async changePassword(id: AdminIdentity, current: unknown, next: unknown, source: string): Promise<void> {
+  async changePassword(id: AdminIdentity, current: unknown, next: unknown, source: string, code?: unknown): Promise<void> {
     const problem = passwordProblem(next, id.userId); if (problem) throw new AifError('INVALID', problem);
     const t = this.o.throttle;
     const taken = this.auth.throttleTake([{ scope: `acct:${id.orgId}:${id.userId}`, max: t.perAccount }, { scope: `ip:${source}`.slice(0, 300), max: t.perSource }], t.windowMs, this.now());
     if (!taken.ok) throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs });
     const cred = this.auth.credential(id.userId);
     const ok = cred && cred.disabledAt === undefined && typeof current === 'string' ? await this.hasher.verify(current, cred.passwordHash) : (await this.hasher.burn(), false);
-    if (!ok) { this.fw.recordAuthEvent(id.orgId, 'auth.password.change_failed', { userId: id.userId }); throw new AifError('INVALID_CREDENTIALS', 'current password is incorrect'); }
+    const second = ok ? this.useCode(id.orgId, id.userId, code) : 'none';
+    if (!ok || second === 'missing' || second === 'wrong') { this.fw.recordAuthEvent(id.orgId, 'auth.password.change_failed', { userId: id.userId, reason: ok ? 'second_factor_' + second : 'wrong_password' }); throw new AifError('INVALID_CREDENTIALS', 'current password or code is incorrect'); }
     const h = await this.hasher.hash(next as string);
     this.fw.backend.tx(() => {
       const c2 = this.auth.credential(id.userId);
@@ -183,12 +251,16 @@ export class AdminAuth {
    * Step-up check for an APPROVAL (finding C11) or another action that widens authority (finding SU-1): the bearer token alone is not enough, the caller must also present the
    * password of the same account now. Charged to the same throttle scopes as a login, so it is not a second guessing channel.
    * Returns a condition the engine evaluates INSIDE the deciding transaction: a disable, a password change or a revocation of
-   * the token that raced with the password check wins. Nothing reusable is issued. This is re-authentication, not a second factor.
+   * the token that raced with the password check wins. Nothing reusable is issued. An account with a second factor also needs a
+   * code; it is used up here, whatever is decided afterwards.
    */
-  async stepUp(id: AdminIdentity, password: unknown, source: string, ctx: { event: string; data: Record<string, string> }): Promise<() => void> {
+  async stepUp(id: AdminIdentity, password: unknown, source: string, ctx: { event: string; data: Record<string, string> }, code?: unknown, settingUp = false): Promise<() => void> {
     this.assertCurrent();
     const refused = (code: string, reason: string) => this.fw.recordAuthEvent(id.orgId, ctx.event, { ...ctx.data, by: id.userId, code, reason, tokenId: id.tokenId, source });
     if (typeof password !== 'string' || password === '') { refused('STEP_UP_REQUIRED', 'no_password_sent'); throw new AifError('STEP_UP_REQUIRED', 'this action requires the password of the signed-in account'); }
+    const factor = this.auth.secondFactor(id.userId)?.secret;
+    if (factor && !cleanCode(code)) { refused('STEP_UP_REQUIRED', 'no_code_sent'); throw new AifError('STEP_UP_REQUIRED', 'this action also requires a current code of your authenticator app'); }
+    if (!factor && this.o.requireSecondFactor && !settingUp) { refused('SECOND_FACTOR_NOT_SET_UP', 'no_second_factor'); throw new AifError('SECOND_FACTOR_NOT_SET_UP', 'this AIF requires a second factor; set one up for your account first'); }
     const t = this.o.throttle, acct = `acct:${id.orgId}:${id.userId}`, ip = `ip:${source}`.slice(0, 300);
     const taken = this.auth.throttleTake([{ scope: acct, max: t.perAccount }, { scope: ip, max: t.perSource }], t.windowMs, this.now());
     if (!taken.ok) { refused('THROTTLED', 'too_many_attempts'); throw Object.assign(new AifError('THROTTLED', 'too many attempts'), { retryAfterMs: taken.retryAfterMs }); }
@@ -201,12 +273,14 @@ export class AdminAuth {
       if ((e as AifError).code === 'BUSY') { this.auth.throttleRefund(acct, this.now()); this.auth.throttleRefund(ip, this.now()); }   // no password work was done
       throw e;                                                             // anything else fails closed
     }
-    if (!ok) { refused('STEP_UP_FAILED', 'wrong_password'); throw new AifError('STEP_UP_FAILED', 'the password is incorrect; nothing was decided'); }
+    if (!ok) { refused('STEP_UP_FAILED', 'wrong_password'); throw new AifError('STEP_UP_FAILED', factor ? 'the password or the code is incorrect; a code works only once, wait for the next one' : 'the password is incorrect; nothing was decided'); }
+    const second = this.useCode(id.orgId, id.userId, code);
+    if (second === 'missing' || second === 'wrong') { refused('STEP_UP_FAILED', 'second_factor_' + second); throw new AifError('STEP_UP_FAILED', 'the password or the code is incorrect; a code works only once, wait for the next one'); }
     // the password was right: the attempt is given back whatever the engine decides next (an expired approval is not a guess)
     this.auth.throttleClear(acct, this.now()); this.auth.throttleRefund(ip, this.now());
     return () => {
       const c2 = this.auth.credential(id.userId);
-      if (!c2 || c2.disabledAt !== undefined || c2.passwordHash !== cred!.passwordHash || !this.auth.activeToken(id.tokenId, this.now()))
+      if (!c2 || c2.disabledAt !== undefined || c2.passwordHash !== cred!.passwordHash || !this.auth.activeToken(id.tokenId, this.now()) || this.auth.secondFactor(id.userId)?.secret !== factor)
         throw new AifError('STEP_UP_FAILED', 'the account or its session changed during the check; nothing was decided');
     };
   }

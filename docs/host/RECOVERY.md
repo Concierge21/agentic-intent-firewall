@@ -31,10 +31,17 @@ If AIF stopped while an agent's operation was running, nobody can know from here
 
 Only alerts to your own webhook. Each has an ID, so a repeat can be recognised. Payments, messages, deletions and every other agent operation are never put in a queue.
 
+## You lost your phone
+
+1. Sign in with one of your recovery codes in place of the code. Then set up the new phone: account menu, "Second factor".
+2. No recovery codes either: stop AIF and run `node src/host/main.ts reset-second-factor` on this computer. Every sign-in ends, your password stays. Start AIF, sign in and set it up again.
+
+Codes are refused although the phone is right: check that phone and computer show the same time.
+
 ## You think somebody got in
 
 1. **Turn off remote access now** (or `node src/host/main.ts remote-off`, or pull the network cable).
-2. `reset-password`: this ends every earlier sign-in.
+2. `reset-password`: this ends every earlier sign-in. It does not switch your second factor off.
 3. Read `host/access.log` (every remote request) and the Audit Center.
 4. Cloudflare with your own domain: make a new tunnel token in their dashboard. Tailscale: remove unknown devices there.
 

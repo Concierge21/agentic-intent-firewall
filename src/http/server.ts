@@ -64,7 +64,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'interest-cohort=()',
 };
 const STATUS_OF: Record<string, number> = {
-  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
+  UNAUTHENTICATED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, STEP_UP_REQUIRED: 403, STEP_UP_FAILED: 403, SECOND_FACTOR_NOT_SET_UP: 403, SEPARATION_OF_DUTIES: 403, NOT_FOUND: 404,
   INVALID: 400, INVALID_POLICY: 400, INVALID_STATE: 409, CONFLICT: 409, APPROVAL_MISMATCH: 409, THROTTLED: 429, BUSY: 503, UNAVAILABLE: 503,
 };
 const CONFLICT_CODES = new Set(['TOKEN_REPLAYED', 'DUPLICATE_OPERATION', 'IDEMPOTENCY_KEY_REUSE', 'IN_FLIGHT_DUPLICATE', 'UNRESOLVED_EXECUTION', 'APPROVAL_REUSED']);
@@ -94,7 +94,9 @@ function noPasswordIn(body: any, password: unknown): void {
   if (typeof password !== 'string' || password.length < 6) return;
   for (const k of ['reason', 'note', 'label']) if (typeof body?.[k] === 'string' && body[k].includes(password)) throw new AifError('INVALID', `the ${k} contains your password; nothing was recorded. Remove it and try again`);
 }
-const ONLY_CONFIRM: Schema = { t: 'object', props: { confirmPassword: CONFIRM } };
+/** A code of an authenticator app or a recovery code. */
+const CODE: Schema = { t: 'string', min: 6, max: 40, re: /^[A-Za-z0-9 -]{6,40}$/ };
+const ONLY_CONFIRM: Schema = { t: 'object', props: { confirmPassword: CONFIRM, confirmCode: CODE } };
 const KINDS = ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] as const;
 const ROLES: readonly Role[] = ['SUPER_ADMIN', 'ORG_ADMIN', 'SECURITY_ENGINEER', 'SECURITY_ANALYST', 'APPROVER', 'AUDITOR'];
 const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapter', 'params'], props: {
@@ -138,11 +140,11 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     /* ---- public ---- */
     { method: 'GET', path: '/v1/health', access: { kind: 'public' }, handler: () => (fw.healthy() ? ok({ status: 'ok' }) : { status: 503, data: { status: 'unavailable' } }) },
     { method: 'POST', path: '/v1/auth/login', access: { kind: 'public' },
-      body: { t: 'object', required: ['orgId', 'userId', 'password'], props: { orgId: { t: 'string', min: 1, max: 64 }, userId: { t: 'string', min: 1, max: 64 }, password: { t: 'string', min: 1, max: 1024 } } },
+      body: { t: 'object', required: ['orgId', 'userId', 'password'], props: { orgId: { t: 'string', min: 1, max: 64 }, userId: { t: 'string', min: 1, max: 64 }, password: { t: 'string', min: 1, max: 1024 }, code: CODE } },
       handler: async (c) => {
         const done = gates.loginGate();                    // concurrency gate: throws 503 when too many logins are in flight
         try {
-          const r = await auth.login({ orgId: c.body.orgId, userId: c.body.userId, password: c.body.password, source: c.ip });
+          const r = await auth.login({ orgId: c.body.orgId, userId: c.body.userId, password: c.body.password, code: c.body.code, source: c.ip });
           if (r.ok) return ok({ token: r.token, tokenId: r.tokenId, expiresAt: r.expiresAt, idleTimeoutMs: r.idleTimeoutMs, userId: r.userId, orgId: r.orgId, role: r.role });
           const retry = r.retryAfterMs ? { 'retry-after': String(Math.ceil(r.retryAfterMs / 1000)) } : undefined;
           if (r.code === 'THROTTLED') throw new HttpError(429, 'THROTTLED', 'too many login attempts; try again later', retry);
@@ -152,28 +154,33 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       } },
 
     /* ---- authenticated self-service (any administrator; no engine permission involved) ---- */
-    { method: 'GET', path: '/v1/auth/session', access: A(null), handler: (c) => ok({ userId: me(c).userId, orgId: me(c).orgId, role: me(c).role, tokenId: me(c).tokenId, tokenKind: me(c).tokenKind, expiresAt: me(c).expiresAt, permissions: auth.permissions(me(c)) }) },
+    { method: 'GET', path: '/v1/auth/session', access: A(null), handler: (c) => ok({ userId: me(c).userId, orgId: me(c).orgId, role: me(c).role, tokenId: me(c).tokenId, tokenKind: me(c).tokenKind, expiresAt: me(c).expiresAt, permissions: auth.permissions(me(c)), secondFactor: auth.secondFactorStatus(me(c)) }) },
     { method: 'POST', path: '/v1/auth/logout', access: A(null), handler: (c) => { auth.logout(me(c)); return ok({ loggedOut: true }); } },
-    { method: 'POST', path: '/v1/auth/password', access: A(null), body: { t: 'object', required: ['currentPassword', 'newPassword'], props: { currentPassword: { t: 'string', min: 1, max: 1024 }, newPassword: { t: 'string', min: 1, max: 1024 } } },
+    { method: 'POST', path: '/v1/auth/password', access: A(null), body: { t: 'object', required: ['currentPassword', 'newPassword'], props: { currentPassword: { t: 'string', min: 1, max: 1024 }, newPassword: { t: 'string', min: 1, max: 1024 }, code: CODE } },
       handler: async (c) => {
         const done = gates.loginGate();
-        try { await auth.changePassword(me(c), c.body.currentPassword, c.body.newPassword, c.ip); return ok({ changed: true, note: 'every token of this user was revoked; log in again' }); }
+        try { await auth.changePassword(me(c), c.body.currentPassword, c.body.newPassword, c.ip, c.body.code); return ok({ changed: true, note: 'every token of this user was revoked; log in again' }); }
         finally { done(); }
       } },
+    // second factor: start (password, and a code if one is in use) -> the app shows codes -> confirm with the first one
+    { method: 'POST', path: '/v1/auth/second-factor/start', access: A(null), stepUp: true, body: ONLY_CONFIRM, handler: (c) => ok({ ...auth.startSecondFactor(me(c)), note: 'shown once; nothing is active until it is confirmed with a code' }) },
+    { method: 'POST', path: '/v1/auth/second-factor/confirm', access: A(null), body: { t: 'object', required: ['code'], props: { code: CODE } }, handler: (c) => ok({ ...auth.confirmSecondFactor(me(c), c.body.code, c.ip), note: 'the recovery codes are shown once; each works once' }) },
+    { method: 'POST', path: '/v1/auth/second-factor/remove', access: A(null), stepUp: true, body: ONLY_CONFIRM, handler: (c) => { auth.removeSecondFactor(me(c)); return ok({ active: false }); } },
     { method: 'GET', path: '/v1/auth/tokens', access: A(null), handler: (c) => ok(auth.listOwnTokens(me(c))) },
     { method: 'POST', path: '/v1/auth/tokens/:tokenId/revoke', access: A(null), params: { tokenId: RE.token }, handler: (c) => { auth.revokeToken(me(c), c.params.tokenId); return ok({ revoked: true }); } },
 
     /* ---- administration (engine permission per route) ---- */
     { method: 'GET', path: '/v1/status', access: A('audit:read'), handler: (c) => ok({ ...fw.serviceStatus(me(c).userId, me(c).orgId), passwordHashing: { algorithm: 'argon2id', ...auth.hasher.params, running: auth.hasher.running, queued: auth.hasher.queued } }) },
-    { method: 'POST', path: '/v1/admin/users', access: A('org:manage'), stepUp: true, body: { t: 'object', required: ['userId', 'role', 'password'], props: { confirmPassword: CONFIRM, userId: id(RE.name), role: { t: 'string', max: 30, enum: ROLES }, password: { t: 'string', min: 1, max: 1024 } } },
+    { method: 'POST', path: '/v1/admin/users', access: A('org:manage'), stepUp: true, body: { t: 'object', required: ['userId', 'role', 'password'], props: { confirmPassword: CONFIRM, confirmCode: CODE, userId: id(RE.name), role: { t: 'string', max: 30, enum: ROLES }, password: { t: 'string', min: 1, max: 1024 } } },
       handler: async (c) => ok(await auth.createUser(me(c), c.body, c.confirmed), 201) },
     { method: 'POST', path: '/v1/admin/users/:userId/disable', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.disableUser(me(c), c.params.userId)) },
-    { method: 'POST', path: '/v1/admin/users/:userId/password', access: A('org:manage'), stepUp: true, params: { userId: RE.name }, body: { t: 'object', required: ['password'], props: { confirmPassword: CONFIRM, password: { t: 'string', min: 1, max: 1024 } } },
+    { method: 'POST', path: '/v1/admin/users/:userId/password', access: A('org:manage'), stepUp: true, params: { userId: RE.name }, body: { t: 'object', required: ['password'], props: { confirmPassword: CONFIRM, confirmCode: CODE, password: { t: 'string', min: 1, max: 1024 } } },
       handler: async (c) => { await auth.resetPassword(me(c), c.params.userId, c.body.password, c.confirmed); return ok({ reset: true }); } },
+    { method: 'POST', path: '/v1/admin/users/:userId/second-factor/reset', access: A('org:manage'), stepUp: true, params: { userId: RE.name }, body: ONLY_CONFIRM, handler: (c) => ok(auth.resetSecondFactor(me(c), c.params.userId)) },
     { method: 'GET', path: '/v1/admin/users/:userId/tokens', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.listUserTokens(me(c), c.params.userId)) },
-    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM } } as Schema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
+    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM, confirmCode: CODE } } as Schema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
     { method: 'POST', path: '/v1/agents', access: A('agent:manage'), stepUp: true,
-      body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 }, perMinuteByKind: { t: 'object', props: Object.fromEntries(KINDS.map((k) => [k, { t: 'int', min: 1, max: 100_000 }])) as Record<string, Schema> } } }, environment: id(RE.name) } },
+      body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, confirmCode: CODE, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 }, perMinuteByKind: { t: 'object', props: Object.fromEntries(KINDS.map((k) => [k, { t: 'int', min: 1, max: 100_000 }])) as Record<string, Schema> } } }, environment: id(RE.name) } },
       handler: (c) => ok({ ...fw.registerAgent(me(c).userId, me(c).orgId, { name: c.body.name, grants: checkGrants(c.body.grants), limits: c.body.limits, environment: c.body.environment }), note: 'the API key is shown once; store it in the agent runtime secret store' }, 201) },
     { method: 'GET', path: '/v1/agents/:agentId', access: A('agent:suspend'), params: { agentId: RE.agent }, handler: (c) => ok(fw.agentInfo(me(c).userId, me(c).orgId, c.params.agentId)) },
     { method: 'POST', path: '/v1/agents/:agentId/suspend', access: A('agent:suspend'), params: { agentId: RE.agent }, body: { t: 'object', required: ['reason'], props: { reason: S.text(500, 1) } },
@@ -200,7 +207,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       } },
     /* ---- Session 2: organization DLP policy ---- */
     { method: 'GET', path: '/v1/dlp-policy', access: A('policy:read'), handler: (c) => ok(fw.dlpPolicy(me(c).userId, me(c).orgId)) },
-    { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['policy', 'expectedVersion'], props: { confirmPassword: CONFIRM, policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },
+    { method: 'PUT', path: '/v1/dlp-policy', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['policy', 'expectedVersion'], props: { confirmPassword: CONFIRM, confirmCode: CODE, policy: { t: 'json-object' }, expectedVersion: { t: 'int', min: 0, max: 1_000_000 } } },
       handler: (c) => ok(fw.setDlpPolicy(me(c).userId, me(c).orgId, c.body.policy, c.body.expectedVersion)) },
     /* ---- Session 2: intent contracts and the execution intent journal ---- */
     { method: 'GET', path: '/v1/sessions/:sessionId/contract', access: A('session:open'), params: { sessionId: RE.session },
@@ -217,19 +224,19 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/policies/current', access: A('policy:read'), handler: (c) => ok(fw.currentPolicy(me(c).userId, me(c).orgId)) },
     { method: 'GET', path: '/v1/policies/history', access: A('policy:read'), handler: (c) => ok(fw.policyHistory(me(c).userId, me(c).orgId)) },
     { method: 'GET', path: '/v1/policies/verify', access: A('policy:read'), handler: (c) => ok(fw.verifyPolicy(me(c).userId, me(c).orgId)) },
-    { method: 'POST', path: '/v1/policies', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['rules', 'note'], props: { confirmPassword: CONFIRM, rules: { t: 'json-array' }, note: S.text(500, 1) } },
+    { method: 'POST', path: '/v1/policies', access: A('policy:write'), stepUp: true, body: { t: 'object', required: ['rules', 'note'], props: { confirmPassword: CONFIRM, confirmCode: CODE, rules: { t: 'json-array' }, note: S.text(500, 1) } },
       handler: (c) => ok(fw.publishPolicy(me(c).userId, me(c).orgId, c.body.rules, c.body.note), 201) },
-    { method: 'PUT', path: '/v1/killswitch', access: A('killswitch'), stepUp: (c) => c.body.on === false, body: { t: 'object', required: ['on'], props: { confirmPassword: CONFIRM, on: { t: 'bool' } } },
+    { method: 'PUT', path: '/v1/killswitch', access: A('killswitch'), stepUp: (c) => c.body.on === false, body: { t: 'object', required: ['on'], props: { confirmPassword: CONFIRM, confirmCode: CODE, on: { t: 'bool' } } },
       handler: (c) => { fw.setKillSwitch(me(c).userId, me(c).orgId, c.body.on); return ok({ on: c.body.on }); } },
     { method: 'GET', path: '/v1/approvals', access: A('approval:decide'), query: { status: { t: 'string', max: 20, enum: ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'REVOKED', 'CONSUMED'] } },
       handler: (c) => ok(fw.listApprovals(me(c).userId, me(c).orgId, c.query.status)) },
     { method: 'GET', path: '/v1/approvals/:approvalId', access: A('approval:decide'), params: { approvalId: RE.approval }, handler: (c) => ok(fw.getApproval(me(c).userId, me(c).orgId, c.params.approvalId)) },
     { method: 'POST', path: '/v1/approvals/:approvalId/decision', access: A('approval:decide'), params: { approvalId: RE.approval },
       // Batch 7.4: optional expectedBindingHash binds the decision to the reviewed record (409 APPROVAL_MISMATCH otherwise)
-      body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ }, password: { t: 'string', min: 1, max: 1024 } } },
+      body: { t: 'object', required: ['decision'], props: { decision: { t: 'string', max: 10, enum: ['APPROVED', 'REJECTED'] }, code: CODE, reason: S.text(1000), expectedBindingHash: { t: 'string', max: 64, re: /^[0-9a-f]{64}$/ }, password: { t: 'string', min: 1, max: 1024 } } },
       // C11: APPROVED also needs the caller's password (403 STEP_UP_REQUIRED / STEP_UP_FAILED); REJECTED only tightens and does not
       handler: async (c) => (noPasswordIn(c.body, c.body.password), ok(fw.decideApprovalView(me(c).userId, me(c).orgId, c.params.approvalId, c.body.decision, c.body.reason ?? '', c.body.expectedBindingHash,
-        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }) : undefined))) },
+        c.body.decision === 'APPROVED' ? await auth.stepUp(me(c), c.body.password, c.ip, { event: 'approval.decision_refused', data: { approvalId: c.params.approvalId, decision: 'APPROVED' } }, c.body.code) : undefined))) },
     // C11: the session ended before the approval was used; reopens it for that one operation (needs the caller's password)
     { method: 'POST', path: '/v1/approvals/:approvalId/resume', access: A('session:open'), stepUp: true, params: { approvalId: RE.approval }, body: ONLY_CONFIRM,
       // the await leaves the server's transaction: the engine opens its own, so that the record of a refusal is kept
@@ -243,7 +250,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/executions', access: A('execution:read'), query: { state: { t: 'string', max: 20, enum: EXEC_STATES } }, handler: (c) => ok(fw.listExecutions(me(c).userId, me(c).orgId, c.query.state)) },
     { method: 'GET', path: '/v1/executions/:executionId', access: A('execution:read'), params: { executionId: RE.execution }, handler: (c) => ok(fw.getExecution(me(c).userId, me(c).orgId, c.params.executionId)) },
     { method: 'POST', path: '/v1/executions/:executionId/resolve', access: A('execution:resolve'), stepUp: true, params: { executionId: RE.execution },
-      body: { t: 'object', required: ['outcome', 'note'], props: { confirmPassword: CONFIRM, outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3) } },
+      body: { t: 'object', required: ['outcome', 'note'], props: { confirmPassword: CONFIRM, confirmCode: CODE, outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3) } },
       handler: (c) => ok(fw.resolveExecution(me(c).userId, me(c).orgId, c.params.executionId, c.body.outcome, c.body.note)) },
     { method: 'GET', path: '/v1/audit', access: A('audit:read'),
       query: { type: S.text(80, 1), agentId: id(RE.agent), tool: id(RE.tool), decision: { t: 'string', max: 20, enum: ['ALLOW', 'BLOCK', 'REQUIRE_APPROVAL'] }, from: { t: 'int', min: 0 }, to: { t: 'int', min: 0 }, correlationId: S.text(80, 1), limit: { t: 'int', min: 1, max: 5000 } },
@@ -459,8 +466,9 @@ export function createApi(o: ApiOptions) {
       // ---- 4. confirmation of an authority-widening action, then the engine
       const needs = def.stepUp !== undefined && (def.stepUp === true || def.stepUp(ctx));
       const given = ctx.body?.confirmPassword; if (ctx.body && 'confirmPassword' in ctx.body) delete ctx.body.confirmPassword;   // never reaches a handler
+      const code = ctx.body?.confirmCode; if (ctx.body && 'confirmCode' in ctx.body) delete ctx.body.confirmCode;
       noPasswordIn(ctx.body, given);
-      if (needs) ctx.confirmed = await Firewall.withCorrelation(correlationId, () => auth.stepUp(ctx.admin!, given, ip, { event: 'admin.action_refused', data: { action: route, ...ctx.params } }));
+      if (needs) ctx.confirmed = await Firewall.withCorrelation(correlationId, () => auth.stepUp(ctx.admin!, given, ip, { event: 'admin.action_refused', data: { action: route, ...ctx.params } }, code, def.path === '/v1/auth/second-factor/start'));
       const reply = await Firewall.withCorrelation(correlationId, () => {
         if (!ctx.confirmed) return def.handler(ctx);
         let out!: Reply | Promise<Reply>; fw.backend.tx(() => { ctx.confirmed!(); out = def.handler(ctx); }); return out;

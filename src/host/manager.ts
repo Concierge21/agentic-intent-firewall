@@ -89,7 +89,7 @@ export class HostManager {
     };
     const http200 = async (url: string, ms: number, headers: Record<string, string> = {}) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); const b: any = await r.json(); return r.status === 200 && b; };
     this.backend = new Service({ name: 'backend', label: 'AIF engine', lockFile: this.p.at('backend.lock'), onChange: note, gate: () => this.checkDb(),
-      command: () => ({ target: at('src/server-main.ts'), args: [], env: { AIF_DB_PATH: this.p.db, AIF_ANCHOR_DIR: this.p.anchors, AIF_SIGNING_KEY_FILE: this.p.signingKey, AIF_KEYRING_DIR: this.p.keyring, AIF_HTTP_HOST: '127.0.0.1', AIF_HTTP_PORT: port, AIF_TRUST_PROXY: '127.0.0.1' } }),
+      command: () => ({ target: at('src/server-main.ts'), args: [], env: { AIF_DB_PATH: this.p.db, AIF_ANCHOR_DIR: this.p.anchors, AIF_SIGNING_KEY_FILE: this.p.signingKey, AIF_KEYRING_DIR: this.p.keyring, AIF_HTTP_HOST: '127.0.0.1', AIF_HTTP_PORT: port, AIF_TRUST_PROXY: '127.0.0.1', ...(this.cfg.requireSecondFactor ? { AIF_REQUIRE_SECOND_FACTOR: '1' } : {}) } }),
       ready: (l) => { try { const j = JSON.parse(l); return j.event === 'listening' ? String(j.port) : null; } catch { return null; } },
       probe: async (port, ms) => (await http200(`http://127.0.0.1:${port}/v1/health`, ms))?.data?.status === 'ok' }, this.t);
     this.dashboard = new Service({ name: 'dashboard', label: 'Dashboard', lockFile: this.p.at('dashboard.lock'), onChange: note,
