@@ -17,8 +17,8 @@ Updated 2026-12-23. Continues `completion/aif_blocker_register.json` (2026-12-05
 | EB-9 | The real hardware and expected load | 13. More urgent since the credentials halved the throughput (CR-3) | Owner | measuring scripts in `bench/` |
 | EB-11 | A Windows computer and a Mac for development and tests | enforced isolation on those systems; until then agents there are refused | Owner | requirements and candidates: `docs/platform/PLATFORMS.md` |
 | EB-12 | A Linux computer with an ARM processor | the same proof for arm64 | Owner | the tests run unchanged |
-| EB-13 | Somebody else who attacks the agent room | AUD-2 counts as repaired only in the author's judgement | Owner, with EB-3/EB-4 | `test/agent-room/`, `audit/2026-12-23-default-deny/` |
-| EB-14 | A Linux computer where AIF may have its own account under systemd | B2 stays open until then; proof that rooms and connectors work from that service | Owner | `deploy/linux/aif.service`, `docs/platform/OWN_ACCOUNT.md` |
+| EB-13 | Somebody else who attacks the agent room and the boundary | AUD-2 and B2 count as repaired only in the author's judgement | Owner, with EB-3/EB-4 | `test/agent-room/`, `test/boundary/`, `audit/2026-12-23-execution-boundary/` |
+| EB-14 | A Linux computer with a running systemd | proof that the boundary, rooms and connectors work from that service, and on a second Linux distribution | Owner | `deploy/linux/aif.service`, `docs/platform/BOUNDARY.md` |
 
 ## The owner's decision is needed
 D-1 to D-4 (three High branches, `chg-dlp-timestamps`) were decided under the owner's mandate of 2026-12-22: see DEC-1211 to DEC-1215.

@@ -46,8 +46,10 @@ Rule: no long-lived secret acts for an agent (`CREDENTIALS.md`).
 ## Content AIF does not see (2026-12-23)
 | Threat | Control | What remains |
 |---|---|---|
-| Instructions in a file or page the agent reads by itself | its session counts as tainted from the start | the owner vouches with `outsideContentTrusted` and is wrong |
+| Instructions in a file or page the agent reads by itself | its session counts as tainted from the start; only calls a person wrote down word for word run without a question, never payments, deletions or exports | the person writes down a call that a stranger wanted |
 | Instructions in a trusted system | sentences in answers count as a stranger's | an instruction of four words or fewer that the detector does not know |
 | A credential sent in pieces | pieces of one day are put together | the first pieces have left; several agents; disguised pieces |
 | The kill switch comes while a call is under way | the connection is cut within about 0.1 s, the result is withheld, the outcome is "unknown" | **the provider may already have acted** |
-| A program under AIF's own account | none inside AIF. A user account only for AIF: `OWN_ACCOUNT.md` | **open wherever AIF runs under a person's account** |
+| A program under AIF's own account | **Linux: the boundary** (`BOUNDARY.md`). AIF's files are out of reach for that account, its process cannot be read, and without the boundary no agent is accepted | root and the kernel; milliseconds while a connector starts; **Windows and Mac have no boundary, so no agents** |
+| Agent text attacks the part it talks to (gate, filter) | an account of its own, one connection, no file of AIF, only fingerprints of AIF's keys | it holds this agent's ticket and the password of the listed hosts |
+| An agent goes on computing after it was stopped | its room is ended with every process in it, within about two seconds | an agent on another computer: AIF can refuse it, not end it |

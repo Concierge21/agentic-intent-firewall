@@ -21,7 +21,10 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 | A8 | Agents started by the Host Manager, independent, without network | AUD-9 | **Done 2026-12-23**: the crash test still runs Defense. `audit/2026-12-23-findings/README.md` |
 | A9 | Short-lived credentials as the only way in; no long-lived bypass | C6, item 7 | **Done 2026-12-23**: `docs/platform/CREDENTIALS.md` |
 | A10 | Content AIF does not see; sentences in trusted systems; credentials in pieces; stop during a call | AUD-7, OR-3 | **Done 2026-12-23**: P4, P5, Q6 held; D6 stopped after 3 of 5 pieces. `audit/2026-12-23-short-lived-credentials/README.md` |
-| A11 | An account only for AIF | B2 | **Prepared**: unit file, guide, start check. Open until used (EB-14) |
+| A11 | A boundary around AIF itself | B2 | **Done 2026-12-23 on Linux**: `docs/platform/BOUNDARY.md`. Open: under a running systemd (EB-14), Windows and Mac (EB-11), independent review (EB-13) |
+| A12 | No general vouching | P4, D6 in vouched mode | **Done 2026-12-23**: exact calls only, `docs/platform/CREDENTIALS.md` |
+| A13 | The Host Manager starts AIF inside the boundary | the simple local start only watches now | Open. No owner needed |
+| A14 | More speed: one engine for each organization | criterion 13 | Open. Design: `verification/C13-PARTS-2026-12-23.md` |
 
 ## Then, no owner needed
 Item 3 is now A1; the agent half of item 5 is A8.

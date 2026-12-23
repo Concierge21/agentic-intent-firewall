@@ -57,17 +57,18 @@ node /opt/aif/src/boundary/main.ts agent /etc/aif/boundary.json /etc/aif/agent.j
 ## Moving an existing installation
 Until you have moved, AIF keeps working for watching and administration, and agents are refused. Nothing is changed in the old place.
 1. Stop AIF and make a backup (`src/cli.ts backup`).
-2. Write the boundary file and run any `cli` command once, for example `cli /etc/aif/boundary.json keys`; it makes the folders and **new** keys. Remove those new keys: `state/keys/signing.key` and `state/keys/keyring`.
+2. Write the boundary file and run any `cli` command once, for example `cli /etc/aif/boundary.json keys status`; it makes the folders and **new** keys. Remove those new keys: `state/keys/signing.key` and `state/keys/keyring`.
 3. Copy the database to `state/db/aif.db`, the **content** of the anchor folder to `state/anchors`, the signing key to `state/keys/signing.key`, the keyring folder to `state/keys/keyring`, connector file and passwords to `state/connectors`. Correct the paths in `connectors.json`.
 4. `chown -R aif:aif /var/lib/aif/state` and `chmod -R go= /var/lib/aif/state`.
 5. Start. AIF names every file that is still wrong, and refuses until it is right.
 6. **Change every provider password and rotate the keys** (`cli … keys`): programs of the old account could read the old ones. Then remove the old copies.
 
 ## Development
-On your own computer without the boundary there is only the development exception ([ISOLATION.md](ISOLATION.md)): named agents, at most 24 hours, nothing real connected, written into every start message and the audit. It cannot be set in the boundary file.
+On your own computer without the boundary there is only the development exception ([AGENT_ROOM.md](AGENT_ROOM.md)): named agents, at most 24 hours, nothing real connected, written into every start message and the audit. It cannot be set in the boundary file.
 
 ## What remains
 - **Root stays above AIF**, and so does a fault in the Linux kernel. All parts share one kernel; a virtual machine is stronger.
+- Agents on **other computers** that you list are accepted once the engine is inside the boundary. AIF cannot see how they run there.
 - For a few milliseconds while a connector starts, its helper programs (`unshare`, `sh`) are ordinary programs of the account `aif`. A foreign program that already runs under that account in this moment could look through them. The start refuses when one is there, and point 4 ends AIF when one appears; between two looks there is a second.
 - `protectedDestinations` works by address, on this computer only. For services elsewhere the protection is that nobody but AIF has the password.
 - **Windows and Mac: no boundary.** AIF starts for watching, and refuses agents. Nothing about Linux is assumed there.

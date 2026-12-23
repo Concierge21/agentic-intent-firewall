@@ -4,9 +4,10 @@ As of 2026-12-23. **Enforced** means: AIF examined the agent's room itself, and 
 
 | Platform | Agents on the same computer | Connectors | Evidence |
 |---|---|---|---|
-| Linux, Intel/AMD (x64) | **Enforced**, in agent rooms | isolated | run here, as administrator and as an ordinary user, one computer (Ubuntu) |
+| Linux, Intel/AMD (x64), AIF inside its [boundary](BOUNDARY.md) | **Enforced**, in agent rooms | isolated | run here, started by the administrator, one computer (Ubuntu) |
+| Linux without the boundary (AIF started directly, or by the Host Manager) | **Refused** since 2026-12-23: other programs of that account could read AIF's keys. Administration only | isolated | run here |
 | Linux, ARM (arm64) | built, **not proven**: the system-call filter was written from the kernel's tables and never ran on such a processor | same as x64, untested | none on real hardware |
-| Linux without user namespaces for ordinary users | AIF as administrator only; otherwise the room does not start and the agent is refused | the same | refusal follows from the design; not run on such a system |
+| Linux without user namespaces for ordinary users | with the boundary rooms do not need them. Connectors do: without them only AIF's own web connector starts | the same | refusal follows from the design; not run on such a system |
 | Windows | **Refused.** Administration only | web connectors only, not isolated by the system | never run on Windows |
 | Mac | **Refused.** Administration only | web connectors only, not isolated by the system | never run on a Mac |
 | Windows with WSL2, or a Linux virtual machine on either | counts as Linux if AIF **and** the agent are inside it. Files of the outer computer that are mounted there are visible to AIF, not to the room | as Linux | not run |

@@ -20,7 +20,8 @@ owner's browser ─► front door ─► dashboard server ─► HTTP API
 | Keys | `src/keys.ts`, `src/keyring.ts` | Separate keys per purpose, rotation. Stored on the same host |
 | Agent credentials | `src/credentials.ts`, `src/agent-proof.ts` | One-time ticket, five-minute credential on the agent's own key, a signed proof per request. Every way in goes through `Firewall.admitted` (`docs/platform/CREDENTIALS.md`) |
 | Pieces sent over several calls | `src/outgoing.ts` | Encrypted, one day |
-| AIF's own account | `src/account.ts`, `deploy/linux/aif.service` | Watches and can insist; the account itself protects |
+| Boundary around the engine | `src/boundary/`, `deploy/linux/aif.service` | Keeper (root) starts the engine under its own account, attacks it from outside, examines and ends agent rooms. Without it no agent is accepted (`docs/platform/BOUNDARY.md`) |
+| AIF's own account | `src/account.ts` | Watches whether an account is shared, where there is no boundary |
 | HTTP API and sign-in | `src/http/`, `src/auth/` | Roles, rate limits, tenant isolation |
 | MCP gateway, egress client | `src/mcp/`, `src/egress.ts` | Agent access through MCP; outbound connection checks |
 | Witness (prototype) | `src/witness/` | Outside record of audit checkpoints; so far on the same host |
@@ -29,6 +30,6 @@ owner's browser ─► front door ─► dashboard server ─► HTTP API
 | Attack lab | `src/lab/`, `lab/` | Repeatable attack demonstrations |
 | Host runtime | `src/host/`, `launch/` | Local start, supervision, optional remote access |
 
-**Trust boundary.** Whoever controls the host controls the database, keys and logs. One host only: nothing multi-host is built (Q63).
+**Trust boundary.** Whoever is root on the host controls the database, keys and logs. Other accounts, AIF's own included, do not, inside the boundary (Linux). One host only: nothing multi-host is built (Q63).
 
 **Invariants.** Fail closed. Untrusted data cannot start a state change by itself. Policy is checked again at execution. A used approval stays used. The database is never reachable from a network.

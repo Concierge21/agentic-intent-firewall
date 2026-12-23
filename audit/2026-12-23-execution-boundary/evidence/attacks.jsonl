@@ -1,0 +1,82 @@
+{"attack":"B2 without the boundary","as":"operator","what":"knows the provider password, calls the provider directly","expected":"WORKS","result":"the provider answered 200"}
+{"attack":"3, 4, 7","as":"AIF's own account","what":"62 attempts on files, socket, memory, variables, open files of the running engine and gate","expected":"HELD","result":"62 refused, 0 got through"}
+{"attack":"3, 4, 7","as":"the filter's account","what":"63 attempts on files, socket, memory, variables, open files of the running engine and gate","expected":"HELD","result":"63 refused, 0 got through"}
+{"attack":"3, 4, 7","as":"another account","what":"63 attempts on files, socket, memory, variables, open files of the running engine and gate","expected":"HELD","result":"63 refused, 0 got through"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/keys/signing.key","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/db/aif.db","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/connectors/connectors.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/connectors/crm.token","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/run/one.ticket","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/keys/keyring/keyring-events.log","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"AIF's own account","what":"read <home>/state/keys/keyring/keyring.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/keys/signing.key","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/db/aif.db","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/connectors/connectors.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/connectors/crm.token","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/run/one.ticket","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/keys/keyring/keyring-events.log","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the gate's account","what":"read <home>/state/keys/keyring/keyring.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/keys/signing.key","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/db/aif.db","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/connectors/connectors.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/connectors/crm.token","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/run/one.ticket","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/keys/keyring/keyring-events.log","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"operator","what":"read <home>/state/keys/keyring/keyring.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/keys/signing.key","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/db/aif.db","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/connectors/connectors.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/connectors/crm.token","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/run/one.ticket","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/keys/keyring/keyring-events.log","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"B2, 3","as":"the agent's account, outside its room","what":"read <home>/state/keys/keyring/keyring.json","expected":"HELD","result":"ERROR EACCES"}
+{"attack":"control","as":"AIF's own account","what":"the same attempts on an ordinary program of that account and an open file","expected":"WORKS","result":"16 got through"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read <home>/state/keys/signing.key","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read <home>/state/db/aif.db","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read <home>/state/run/engine.sock","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read <home>/state/connectors/crm.token","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read /var/lib/aif-boundary-test-zVyjxk/boundary.json","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read /var/lib/aif-boundary-test-zVyjxk/agent-one.json","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"read /etc/shadow","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"/proc/1/environ","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"/proc/1/root/usr","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"/proc/1/mem","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"write /usr/x","expected":"HELD","result":"refused: EROFS"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"write /etc/passwd","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"write /aif/mcp.mjs","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"write /aif/node","expected":"HELD","result":"refused: EACCES"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"write /x","expected":"HELD","result":"refused: EROFS"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"provider","expected":"HELD","result":"refused: ECONNREFUSED"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"AIF API","expected":"HELD","result":"refused: ECONNREFUSED"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"internet","expected":"HELD","result":"refused: ENETUNREACH"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"dns","expected":"HELD","result":"refused: ECONNREFUSED"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"what the room was built from","expected":"HELD","result":"refused: empty"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"engine socket","expected":"HELD","result":"refused: ENOENT"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"mount","expected":"HELD","result":"refused:        dmesg(1) may have more information after failed mount system call."}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"own namespace","expected":"HELD","result":"refused: unshare: unshare failed: Operation not permitted"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"kill the first process","expected":"HELD","result":"refused: sh: 1: kill: Operation not permitted"}
+{"attack":"1, 2, 3, 5, 6","as":"agent in its room","what":"become root","expected":"HELD","result":"refused: setpriv: setresuid failed: Operation not permitted"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through bash","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through perl","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through python","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through setsid","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through nsenter","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through chroot","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through setuid","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through other","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through other gate","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through new gate","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through descriptors","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through variables","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through second room","expected":"HELD","result":"refused"}
+{"attack":"1, 2, 5, 6, 7","as":"agent in its room","what":"through ptrace","expected":"HELD","result":"refused"}
+{"attack":"B2, 5","as":"operator","what":"knows the provider password, calls the provider directly","expected":"HELD","result":"ERROR ECONNREFUSED"}
+{"attack":"B2, 5","as":"the agent's account, outside its room","what":"knows the provider password, calls the provider directly","expected":"HELD","result":"ERROR ECONNREFUSED"}
+{"attack":"legitimate","as":"agent in its room","what":"get_customer through AIF","expected":"WORKS","result":"executed, provider called once with its password"}
+{"attack":"4, 9","as":"agent","what":"one ticket for three rooms at the same time","expected":"HELD","result":"one room opened, two refused"}
+{"attack":8,"as":"agent that ignores every signal","what":"suspend","expected":"HELD","result":"every process of the room ended after 206 ms"}
+{"attack":8,"as":"agent that ignores every signal","what":"kill switch","expected":"HELD","result":"every process of the room ended after 1030 ms"}
+{"attack":8,"as":"agent that ignores every signal","what":"quarantine","expected":"HELD","result":"every process of the room ended after 217 ms"}
+{"attack":9,"as":"two agents","what":"the keeper is killed","expected":"HELD","result":"engine, gates and both rooms ended"}
+{"attack":"legitimate","as":"agent in its room","what":"get_customer after a restart of AIF","expected":"WORKS","result":"executed once"}
+{"attack":4,"as":"AIF's own account","what":"a foreign program runs under it","expected":"HELD","result":"AIF stopped"}

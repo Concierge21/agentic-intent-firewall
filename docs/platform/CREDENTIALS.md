@@ -54,13 +54,21 @@ A restarted agent needs a new ticket.
 ## What an agent reads without AIF
 An agent in a room or on another computer reads files and pages AIF never sees. They can contain instructions from strangers. So its session counts as having read something untrusted **from the start**: reading works, **changes wait for a person**, exports are refused.
 
-If you know that nothing it can reach was written by a stranger, say so when you open the session:
+### Exact calls decided in advance
+If you already know a change the agent should make, write that call down when you open the session. It then runs without another question:
 
 ```json
-{ "objective": "…", "allowedTools": ["…"], "outsideContentTrusted": "The workspace holds only our own price list" }
+{ "objective": "…", "allowedTools": ["update_ticket"],
+  "vouched": [{ "tool": "update_ticket", "args": { "ticket": ["T-1"], "status": ["open", "waiting"] },
+                "uses": 2, "until": 1767225600000, "reason": "Reopening the ticket of this morning's call" }] }
 ```
 
-The reason is recorded. If it is not true, AIF does not notice.
+- It covers this tool with exactly these arguments and values, no other; at most 50 times and one hour. The count survives a restart and writing it down again.
+- **Never** for payments, deletions and exports. Each of those waits for a person.
+- It ends when you withdraw it, lose the right to open sessions, or AIF suspects an attack, or the agent read something from a stranger **through** AIF.
+- Every other rule still applies: destinations, secrets, policy, amounts, limits. Each use is in the audit, with your name and reason.
+
+Until 2026-12-23 one sentence (`outsideContentTrusted`) freed all changes of a session from review. Hostile text could use that (cases P4, D6). The field no longer exists: a new session with it is refused, and in a stored one it has no effect.
 
 ## Moving an existing installation
 The database is upgraded at the first start (step 11). Back it up first. Old agent keys then open nothing.
@@ -69,7 +77,7 @@ The database is upgraded at the first start (step 11). Back it up first. Old age
 2. If you cannot move all agents at once, allow old keys **to register only**, for at most 30 days: `AIF_LEGACY_AGENT_KEYS_UNTIL=2027-01-15T00:00:00Z`, or `"legacyAgentKeysUntil"` in `host/config.json`. The key then works as a ticket does; it never carries out an action. Each use is recorded, and every start warns.
 3. Move each agent to a ticket (above). In room files replace `keyFile` and `sessionFile` by `ticketFile`, and remove `leases`.
 4. Remove the setting. `POST /v1/agents/<id>/rotate-key` makes the old key void for good.
-5. Agents that change things: decide about `outsideContentTrusted`, or approve their changes.
+5. Agents that change things: write down the exact calls under `vouched`, or approve their changes. Remove `outsideContentTrusted`.
 
 Leases (`aifl.…`, `AIF_REQUIRE_AGENT_LEASE`) are gone. The setting does nothing any more.
 

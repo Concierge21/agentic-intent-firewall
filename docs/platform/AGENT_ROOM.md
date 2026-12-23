@@ -2,6 +2,8 @@
 
 An agent under the same user account as AIF could read AIF's keys and the provider passwords and act on its own. So AIF accepts agents **only from an agent room that it has examined itself**. Everything else is refused, by default, since 2026-12-23.
 
+**First: AIF itself must run inside its [boundary](BOUNDARY.md).** A room around the agent proves nothing while other programs can read AIF's keys. Without the boundary also an agent in a sound room is refused (`ENGINE_NOT_PROTECTED`). Start agents with `src/boundary/main.ts agent`; `src/agent-room/main.ts` alone is for development with the exception below.
+
 | The agent runs | AIF |
 |---|---|
 | in an agent room on this Linux computer | examines the room, then accepts |
