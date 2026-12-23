@@ -78,7 +78,8 @@ const STAY = (mark: string) => ['/usr/bin/sh', '-c', `trap "" TERM HUP INT; (set
 let S: Awaited<ReturnType<typeof start>>;
 
 test('start: folders, keys and provider password under AIF\'s own account; a wrong state stops the start', NEEDS, async () => {
-  const hits: string[] = []; const srv = http.createServer((q, r) => { hits.push(String(q.headers.authorization)); r.end('{"name":"Ada"}'); }); await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); ends.push(() => { srv.closeAllConnections(); srv.close(); }); P = { port: (srv.address() as AddressInfo).port, hits };
+  const hits: string[] = []; const srv = http.createServer((q, r) => { hits.push(String(q.headers.authorization)); r.end('{"name":"Ada"}'); }); // a port the system never gives to other programs: the rule for it stays when a test run is aborted, and must not hit anybody else
+  await new Promise<void>((r, no) => { let left = 20; const go = () => srv.listen(randomInt(20_000, 32_000), '127.0.0.1'); srv.on('listening', () => r()).on('error', (e) => (left-- ? go() : no(e))); go(); }); ends.push(() => { srv.closeAllConnections(); srv.close(); }); P = { port: (srv.address() as AddressInfo).port, hits };
   put(file(), JSON.stringify({ account: UID, gateAccount: GATE, home, settings: { AIF_HTTP_PORT: '0' }, protectedDestinations: [`127.0.0.1:${P.port}`] })); for (const n of ['one', 'two']) { fs.mkdirSync(work(n)); fs.chownSync(work(n), AGENT, AGENT); }
   two = inside('init'); put(path.join(L.connectors, 'crm.token'), key, UID); put(L.connectorsFile, JSON.stringify({ connectors: [{ name: 'crm', type: 'http', origin: `http://127.0.0.1:${P.port}`, allowPrivateNetwork: true, credential: { file: path.join(L.connectors, 'crm.token') }, tools: { get_customer: { requests: { get: { method: 'GET', path: '/c/{id}' } } } } }] }), UID);
   // before the rules are in force, and with the password known, anybody could go around AIF: the attack is a real one

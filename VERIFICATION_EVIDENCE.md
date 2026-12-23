@@ -28,7 +28,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | **Patterns per organization** (`1b2798f`, clean clone) | **745 of 745** | **67 of 67** |
 | Short-lived agent credentials, first clean clone (`476baa2`) | 788 of 788 | **63 of 67** (***) |
 | **Short-lived agent credentials** (`bce0773`, clean clone) | **789 of 789** | **68 of 68** |
-| **Boundary around the engine, exact vouching** (`3d9f5b7`, clean clone) | **811 of 811** | **68 of 68** |
+| **Boundary around the engine, exact vouching** (first `3d9f5b7`; the final code: `README.md` of the checkpoint) | **811 of 811** | **68 of 68** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.
@@ -64,6 +64,9 @@ the password, their assertions are unchanged. The keyring test lists all purpose
 refused (BY-6). Repaired; then 20 of 20 runs passed. One control run of the sabotage set failed because the test file came near its limit of 60 seconds under load;
 this set has a longer limit now, so that slowness does not count as noticed. One failure of `test/agent-room/isolation.test.ts` during a sabotage run is **unexplained**;
 30 repeats under sixfold load passed.
+
+One clean clone (`885ca01`) had 1 failure of 811: a test server could not be reached. The cause was a firewall rule left by an aborted run of the boundary tests, on a port that another
+test got by chance. The boundary tests now use ports the system does not hand out; the complete suite was repeated.
 
 In agent-isolation a second case survived at first (AR19): the test used a spent ticket, so AIF refused for the wrong reason. It now uses a fresh one.
 In default-deny (DD49) a suspended agent is now refused earlier, with its credential; the later check stays.
