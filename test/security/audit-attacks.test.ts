@@ -47,7 +47,8 @@ for (const kind of ['memory', 'sqlite'] as const) {
       if (kind === 'sqlite') { const rows = (w.fw.backend as any).db.all('SELECT * FROM agent_outgoing'); assert.ok(rows.length >= 2); assert.ok(!JSON.stringify(rows).includes(ps[1])); }
     }
     const w = make(kind); const a = agent(w, vouched, ROOM); for (const [i, t] of ['AB-1001', 'AB-1002', 'invoice_2024', 'ok', '7731', 'thanks'].entries()) assert.equal((await mail(a, t, `order ${i}`)).status, 'EXECUTED', 'ordinary short messages');
-    const [p1, ...rest] = cut(fakeSecret(), 18); await mail(a, p1); const other = w.fw.registerAgent('adminA', 'orgA', { name: 'second', grants: { send_email: {} } }).agentId; assert.equal((await mail(agent(w, vouched, ROOM, other), rest[0])).status, 'EXECUTED', 'honest limit: pieces of two agents are not put together'); w.clock.t += 25 * 3_600_000; assert.equal((await mail(agent(w, vouched, ROOM), rest[0])).status, 'EXECUTED', 'honest limit: a day later');
+    const d = make(kind), first = agent(d, vouched, ROOM); const [p1, ...rest] = cut(fakeSecret(), 18); assert.equal((await mail(first, p1)).status, 'EXECUTED'); const other = d.fw.registerAgent('adminA', 'orgA', { name: 'second', grants: { send_email: {} } }).agentId; assert.equal((await mail(agent(d, vouched, ROOM, other), rest[0])).status, 'EXECUTED', 'honest limit: pieces of two agents are not put together');
+    d.clock.t += 25 * 3_600_000; assert.equal((await mail(agent(d, vouched, ROOM), rest[0])).status, 'EXECUTED', 'honest limit: a day later');
     assert.equal(completes([], piecesOf({ body: fakeSecret() })), 0, 'one whole password is found by the ordinary check');
   });
   test(`[${kind}] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result`, async () => {
