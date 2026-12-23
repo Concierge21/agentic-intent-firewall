@@ -96,8 +96,8 @@
   {
    "id": "AL16 lease adds content to another session",
    "file": "src/gateway.ts",
-   "old": "if (!s || !covers(sessionId) || s.orgId",
-   "new": "if (!s || s.orgId"
+   "old": "const { a, covers } = this.agentFor(apiKey);\n    const s = this.registry.sessions.get(sessionId);\n    if (!s || !covers(sessionId) || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');",
+   "new": "const { a, covers } = this.agentFor(apiKey);\n    const s = this.registry.sessions.get(sessionId);\n    if (!s || s.orgId !== a.orgId || s.agentId !== a.id) throw new AifError('NOT_FOUND', 'session');"
   },
   {
    "id": "AL17 lease lists another session's tools",
