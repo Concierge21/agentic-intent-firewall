@@ -34,7 +34,7 @@ export class MemoryIntents implements IntentPort {
   }
   usage(sessionId: string): SessionUsage {
     const u: SessionUsage = { actions: 0, amount: 0, perTool: {} };
-    for (const [t, v] of this.use.get(sessionId) ?? []) { u.actions += v.actions; u.amount += v.micro / 1e6; u.perTool[t] = v.actions; }
+    for (const [t, v] of this.use.get(sessionId) ?? []) if (t.startsWith('#')) (u.vouched ??= {})[t] = v.actions; else { u.actions += v.actions; u.amount += v.micro / 1e6; u.perTool[t] = v.actions; }
     return u;
   }
   recordUsage(sessionId: string, tool: string, amount: number | undefined): void {

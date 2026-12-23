@@ -13,8 +13,8 @@ import { KEEP, KEEP_MS, completes, openPieces, piecesOf, sealPieces } from './ou
 import { AgentCall, CredentialAuthority, CredentialRefused, DEFAULT_CREDENTIAL_TTL_MS, MAX_CREDENTIAL_TTL_MS, MAX_LEGACY_MS, OLD_KEY } from './credentials.ts';
 import { PAYLOAD } from './agent-proof.ts';
 import type { IssuedCredential } from './agent-proof.ts';
-import { hasActionLimit, checkAction, validateContract } from './intent.ts';
-import type { IntentContract, StoredContract } from './intent.ts';
+import { hasActionLimit, checkAction, validateContract, checkVouches, vouchFor, vouchKey } from './intent.ts';
+import type { IntentContract, StoredContract, VouchedCall } from './intent.ts';
 import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
 import type { ProviderClass } from './eij.ts';
 import { leaves, undeclaredAtRegistration, undeclaredInCall } from './tool-destinations.ts';
@@ -53,7 +53,7 @@ import { detectInjection, sentenceIn } from './injection.ts';
 import type { InjectionReport } from './injection.ts';
 import { evaluate as evaluatePolicy, validateRules } from './policy.ts';
 import { resolveBackend } from './backend.ts';
-import type { ApprovalPort, AuditPort, Backend, DirectoryPort, LedgerPort, PolicyPort } from './ports.ts';
+import type { AgentTaint, ApprovalPort, AuditPort, Backend, DirectoryPort, LedgerPort, PolicyPort } from './ports.ts';
 import { assessRisk } from './risk.ts';
 import { Baselines } from './baseline.ts';
 import { assessImpact } from './impact.ts';
@@ -147,6 +147,7 @@ interface Inspection {
   agentEpoch: number; taintCount: number; injection: boolean;
   requestId?: string; opHash?: string; destinationDomains?: string[];
   call?: AgentCall;
+  /** the call was written down in advance, word for word */ vouch?: VouchedCall;
 }
 /** Marks, in a session's history, the approval it was reopened for. */
 const RESUMED = 'resumed:';
@@ -225,7 +226,7 @@ export class Firewall {
     this.approvals = this.backend.approvals; this.executions = this.backend.ledger;
     this.containment = new Containment(this.o.loopThreshold, this.o.breakerWindowMs, this.backend.spend, this.backend.counters);
     this.legacyUntil = opts.legacyAgentKeys?.until;
-    this.creds = new CredentialAuthority({ backend: this.backend, now: () => this.now(), ttlMs: this.o.agentCredentialTtlMs, keyTtlMs: this.o.agentKeyTtlMs, legacyKeys: opts.legacyAgentKeys,
+    this.creds = new CredentialAuthority({ backend: this.backend, now: () => this.now(), ttlMs: this.o.agentCredentialTtlMs, keyTtlMs: this.o.agentKeyTtlMs, legacyKeys: opts.legacyAgentKeys, exceptionReadsNothing: () => { const x = this.o.agentIsolation.exception; return !!x?.readsNothingElse && x.until > this.now(); },
       audit: (org, type, data) => { this.audit.append(org, type, this.cid(), data, this.now()); }, incident: (org, category, severity, agentId, sessionId, summary) => { this.raiseIncident(org, category, severity, agentId, sessionId, this.cid(), summary); } });
     this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
     this.staleMs = opts.staleExecutionMs;
@@ -526,6 +527,7 @@ export class Firewall {
     // Session 2 (P-9): the session's principal is a real user of the organization (the identity boundary for attribution)
     const u = this.registry.users.get(p.userId);
     if (!u || u.orgId !== p.orgId) throw new AifError('INVALID', 'the session principal must be a user of the organization');
+    if (contract) checkVouches(contract, this.now(), (t) => this.registry.tool(p.orgId, t)?.kind);
     return this.backend.tx(() => {
       const { intentContract: _c, ...rest } = p;
       const s = this.registry.openSession({ ...rest, ttlMs: this.o.sessionTtlMs }, this.now());
@@ -538,7 +540,7 @@ export class Firewall {
   /** Completion C3 (criterion 2): the ONLY way to change a session's intent: an authenticated owner amendment, version-checked and audited. */
   amendIntentContract(userId: string, orgId: string, sessionId: string, raw: unknown, expectedVersion: number): StoredContract {
     this.guard(userId, orgId, 'session:open');
-    const contract: IntentContract = validateContract(raw);
+    const contract: IntentContract = validateContract(raw); checkVouches(contract, this.now(), (t) => this.registry.tool(orgId, t)?.kind);
     return this.backend.tx(() => {
       const s = this.registry.sessions.get(sessionId);
       if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
@@ -1200,7 +1202,7 @@ export class Firewall {
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
     // snapshot what the decision is based on; claim() re-verifies it atomically at commit
-    const epoch0 = agent.epoch, agentTaint = p.simulation && session ? { tainted: session.tainted, injectionSuspected: session.injectionSuspected, marks: session.taintSources.length, from: [] } : session && session.agentId === agent.id ? this.registry.agentTaint(session) : { tainted: false, injectionSuspected: false, marks: 0, from: [] }, taint0 = agentTaint.marks, inj0 = agentTaint.injectionSuspected;
+    const epoch0 = agent.epoch, agentTaint = p.simulation && session ? { tainted: session.tainted, injectionSuspected: session.injectionSuspected, marks: session.taintSources.length, from: [], unseenOnly: false } : session && session.agentId === agent.id ? this.registry.agentTaint(session) : { tainted: false, injectionSuspected: false, marks: 0, from: [], unseenOnly: true }, taint0 = agentTaint.marks, inj0 = agentTaint.injectionSuspected;
     const org = this.registry.orgs.get(agent.orgId)!;
     const findings: Finding[] = []; const reasons: string[] = [];
     let decision = 'ALLOW' as Decision;
@@ -1263,7 +1265,10 @@ export class Firewall {
     if (readLeaves && dlp.hasPii) tighten(dp.piiOutbound === 'block' ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_PII_OUTBOUND', `The arguments contain personal data; ${say}`, 'medium');
     if (readLeaves && orgTerms) tighten('BLOCK', 'DLP_ORG_TERM', `The arguments contain ${orgTerms} organization-classified term(s); ${say}`, 'high');
     if (orgTerms && spec.kind !== 'read') tighten(outbound ? 'BLOCK' : 'REQUIRE_APPROVAL', 'DLP_ORG_TERM', `Payload contains ${orgTerms} organization-classified term(s)`, 'high');
-    const tainted = agentTaint.tainted, injectionSuspected = agentTaint.injectionSuspected, elsewhere = agentTaint.from.length && !(injectionSuspected ? session.injectionSuspected : session.tainted) ? ` (in the agent's session ${agentTaint.from.slice(0, 3).join(', ')}; what one session reads, the agent knows. End that session and open a new one)` : '';
+    const stored = this.backend.intents.getContract(session.id);
+    const vouch = agentTaint.tainted && !p.simulation ? this.vouched(stored, session.id, spec, p.args, agentTaint, now) : undefined;
+    if (vouch) reasons.push(`This exact call was written down in advance by ${stored!.updatedBy} (${vouch.reason}); at most ${vouch.uses} time(s), until ${new Date(vouch.until).toISOString()}`);
+    const tainted = agentTaint.tainted && !vouch, injectionSuspected = agentTaint.injectionSuspected, elsewhere = agentTaint.from.length && !(injectionSuspected ? session.injectionSuspected : session.tainted) ? ` (in the agent's session ${agentTaint.from.slice(0, 3).join(', ')}; what one session reads, the agent knows. End that session and open a new one)` : '';
 
     if (amount !== undefined && grant.maxAmount !== undefined && amount > grant.maxAmount)
       tighten('BLOCK', 'AMOUNT_CAP', `Amount ${amount} exceeds this agent's hard cap of ${grant.maxAmount} for '${p.tool}'`, 'high');
@@ -1304,7 +1309,6 @@ export class Firewall {
       if (offList.length) tighten('BLOCK', 'DESTINATION_NOT_ALLOWED', `Destination ${offList.map((d) => `'${(d || '(unparseable)').slice(0, 80)}'`).join(', ')} is not on the organization's allowlist (deny by default)`, 'high');
     }
     // Completion C3 (criterion 2): compare the action with the owner's intent contract and the session's cumulative usage.
-    const stored = this.backend.intents.getContract(session.id);
     if (spec.kind !== 'read') {
       if (!stored && this.o.requireIntentContract && !p.simulation) tighten('BLOCK', 'INTENT_CONTRACT_REQUIRED', 'A state-changing action needs an owner-authorized intent contract on the session', 'high');
       if (stored?.contract.expiresAt !== undefined && now >= stored.contract.expiresAt) tighten('BLOCK', 'INTENT_CONTRACT_EXPIRED', 'The session intent contract has expired', 'medium');
@@ -1366,7 +1370,14 @@ export class Firewall {
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
     if (resumed.length && !(approval && resumed.includes(RESUMED + approval.id))) { approval = undefined; tighten('BLOCK', 'SESSION_RESUMED_ONLY', 'This session was reopened for another, already approved operation; open a new session for anything else', 'low'); }
-    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains });
+    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains, vouch: approval ? undefined : vouch });
+  }
+
+  /** Narrow on purpose: only while nothing untrusted was actually SEEN, and only while the person who wrote it down may still open sessions. */
+  private vouched(c: StoredContract | null | undefined, sessionId: string, spec: ToolSpec, args: Record<string, unknown>, t: AgentTaint, now: number): VouchedCall | undefined {
+    if (!c?.contract.vouched || t.injectionSuspected || !t.unseenOnly) return undefined;
+    try { this.registry.assertCan(c.updatedBy, c.orgId, 'session:open'); } catch { return undefined; } if (this.backend.auth?.credential?.(c.updatedBy)?.disabledAt !== undefined) return undefined;
+    return vouchFor(c.contract, this.backend.intents.usage(sessionId), { tool: spec.name, kind: spec.kind, args }, now);
   }
 
   /**
@@ -1443,6 +1454,8 @@ export class Firewall {
       if (ck.deviations.length) return fail(ck.deviations[0].code, ck.deviations[0].detail, 'high');
     }
     const lim = this.toolLimit(fresh, spec, r.args, now); if (lim) return fail(lim.code, lim.detail);   // C12: re-checked in the commit transaction
+    if (insp.vouch && vouchKey(this.vouched(contract, session.id, spec, r.args, t, now) ?? { tool: '', args: {}, uses: 0, until: 0, reason: '' }) !== vouchKey(insp.vouch))   // the count is taken in the same transaction: never one use too many
+      return fail('VOUCH_NOT_VALID', 'This call was written down in advance, but its uses or its time are over now; submit it again for a person to decide');
     if (insp.approval && !this.approvals.consume(insp.approval.id, orgId))              // compare-and-set: the first (and only failable) mutation
       return fail('APPROVAL_REUSED', 'approval was already used', 'high');
     // ---- from here on nothing can fail ----
@@ -1452,6 +1465,7 @@ export class Firewall {
     if (spec.kind !== 'read' || !spec.argumentsStayInside) { const { [spec.destinationField ?? '']: _to, ...rest } = r.args; const ps = piecesOf(rest); if (ps.length) this.backend.outgoing.add(orgId, agent.id, sealPieces(this.key, orgId, agent.id, ps), now); }
     if (r.idemKey) this.containment.idemRecord(orgId, agent.id, r.idemKey, insp.argsHash);
     if (spec.kind !== 'read') this.backend.intents.recordUsage(session.id, spec.name, insp.amount);
+    if (insp.vouch) { const k = vouchKey(insp.vouch); this.backend.intents.recordUsage(session.id, k, undefined); this.audit.append(orgId, 'provenance.vouch_used', r.correlationId, { agentId: agent.id, sessionId: session.id, tool: spec.name, argsHash: insp.argsHash, by: contract!.updatedBy, contractVersion: contract!.version, reason: insp.vouch.reason, use: this.backend.intents.usage(session.id).vouched?.[k], of: insp.vouch.uses, until: new Date(insp.vouch.until).toISOString() }, now); }
     // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a
     // failure impossible; if the invariant is ever violated we throw, and the transaction rolls EVERYTHING back (approval included).
     if (insp.amount !== undefined && !this.containment.reserve(agent.id, insp.amount, now, agent.limits.dailySpend)) throw new Error('spend reservation invariant violated');

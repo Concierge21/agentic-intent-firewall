@@ -34,7 +34,7 @@ test('state changes without a requestId are refused (HTTP, SDK and direct author
 
 test('an expired contract authorizes nothing; an amendment after authorization voids the outstanding token', async () => {
   const w = world();
-  const s = w.session(undefined, { objective: 'short task', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else', expiresAt: T0 + 60_000 });
+  const s = w.session(undefined, { objective: 'short task', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], expiresAt: T0 + 60_000 });
   w.clock.t = T0 + 61_000;
   assert.ok(codes(await w.refund(s.id, 5)).includes('INTENT_CONTRACT_EXPIRED'));
   const s2 = w.session();
@@ -59,7 +59,7 @@ test('a COMPLETED request returns its original (redacted) stored outcome to the 
   assert.equal(w.fw.audit.query('orgA', { type: 'request.replayed' }).length, 1);
   // another agent of the same org cannot read that outcome through the request id
   const other = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'other', grants: { issue_refund: { maxAmount: 100 } } });
-  const so = w.fw.openSession({ orgId: 'orgA', agentId: other.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } });
+  const so = w.fw.openSession({ orgId: 'orgA', agentId: other.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   const r3 = await w.fw.submit({ apiKey: other.apiKey, sessionId: so.id, tool: 'issue_refund', args: { customer_id: 7, amount: 9 }, idempotencyKey: 'o-3', requestId: 'req-outcome-1' });
   assert.notEqual(r3.status, 'EXECUTED'); assert.equal(r3.result, undefined); assert.ok(codes(r3).includes('REQUEST_ALREADY_EXECUTED'));
   assert.equal(w.pay.calls.length, 1);
@@ -67,8 +67,8 @@ test('a COMPLETED request returns its original (redacted) stored outcome to the 
 
 test('P-9: the human principal is bound; sessions need a real principal; a removed or forged principal is refused', async () => {
   const w = world();
-  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'nobody', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } }), /principal/);
-  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'adminB', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } }), /principal/);
+  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'nobody', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }), /principal/);
+  assert.throws(() => w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'adminB', instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }), /principal/);
   const s = w.session();
   const a = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 5 }, idempotencyKey: 'p-1', requestId: 'req-principal-1' });
   const claims = verifySigned<any>(a.execToken!, SECRET)!;

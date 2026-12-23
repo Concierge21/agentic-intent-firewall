@@ -15,7 +15,7 @@ import type { SessionUsage, StoredContract } from '../intent.ts';
 import type { AgentTaint, AdminCredential, AdminTokenRecord, ApprovalPort, AuditPort, AuthPort, SecondFactor, DirectoryPort, IncidentPort, LedgerPort, MapLike, PolicyPort, SpendIdemPort, ThrottleResult, ThrottleScope } from '../ports.ts';
 import { checkPasswordHash, checkTokenRecord, checkSecondFactor } from '../auth-store.ts';
 import { PERMISSIONS, buildOrg, mintAgent, normalizeTool, parseAgentKey } from '../registry.ts';
-import { AifError } from '../types.ts';
+import { AifError, UNSEEN } from '../types.ts';
 import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, SessionRecord, ToolSpec, UserRecord } from '../types.ts';
 import type { Db } from './db.ts';
 
@@ -108,8 +108,8 @@ export class SqliteRegistry implements DirectoryPort {
     if (n !== 1) throw new AifError('NOT_FOUND', 'session');
   }
   agentTaint(s: SessionRecord): AgentTaint {
-    const l = this.db.all<Row>('SELECT id, tainted, injection_suspected i, json_array_length(taint_sources) n FROM sessions WHERE agent_id=? AND (id=? OR (tainted=1 AND expires_at>=?))', s.agentId, s.id, s.createdAt);
-    return { tainted: l.some((x) => x.tainted === 1), injectionSuspected: l.some((x) => x.i === 1), marks: l.reduce((n, x) => n + Number(x.n), 0), from: l.filter((x) => x.tainted === 1 && x.id !== s.id).map((x) => x.id) };
+    const l = this.db.all<Row>('SELECT id, tainted, injection_suspected i, json_array_length(taint_sources) n, (SELECT count(*) FROM json_each(taint_sources) WHERE value<>?) seen FROM sessions WHERE agent_id=? AND (id=? OR (tainted=1 AND expires_at>=?))', UNSEEN, s.agentId, s.id, s.createdAt);
+    return { tainted: l.some((x) => x.tainted === 1), injectionSuspected: l.some((x) => x.i === 1), marks: l.reduce((n, x) => n + Number(x.n), 0), from: l.filter((x) => x.tainted === 1 && x.id !== s.id).map((x) => x.id), unseenOnly: l.every((x) => Number(x.seen) === 0) };
   }
   endSessionsOf(orgId: string, agentId: string, now: number): number { return this.db.run('UPDATE sessions SET expires_at=? WHERE agent_id=? AND org_id=? AND expires_at>?', now, agentId, orgId, now); }
   endSession(orgId: string, sessionId: string, now: number): void { if (this.db.run('UPDATE sessions SET expires_at=min(expires_at,?) WHERE id=? AND org_id=?', now, sessionId, orgId) !== 1) throw new AifError('NOT_FOUND', 'session'); }
@@ -500,7 +500,7 @@ export class SqliteIntents implements IntentPort {
     // amounts can exceed 2^53 micro-units (B4-F6): read them as TEXT, never as a JS integer the driver would refuse
     const rows = this.db.all<Row>('SELECT tool, actions, CAST(amount_micro AS TEXT) AS amt FROM session_usage WHERE session_id=?', sessionId);
     const u: SessionUsage = { actions: 0, amount: 0, perTool: {} };
-    for (const r of rows) { u.actions += Number(r.actions); u.amount += Number(BigInt(r.amt)) / 1e6; u.perTool[r.tool] = Number(r.actions); }
+    for (const r of rows) if (r.tool.startsWith('#')) (u.vouched ??= {})[r.tool] = Number(r.actions); else { u.actions += Number(r.actions); u.amount += Number(BigInt(r.amt)) / 1e6; u.perTool[r.tool] = Number(r.actions); }
     return u;
   }
   recordUsage(sessionId: string, tool: string, amount: number | undefined): void {

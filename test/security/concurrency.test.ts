@@ -109,7 +109,7 @@ for (const [label, stop, code] of [['kill switch', 'killswitch', 'ORG_SUSPENDED'
     const c = await cluster(3, { payDelayMs: 20 });
     try {
       const admin = await c.login(0, 'adminA');
-      const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId;
+      const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId;
       const toks = [];
       for (let i = 0; i < 40; i++) toks.push((await c.R(i, 'POST', '/v1/agent/authorize', { token: c.w.apiKey, body: { sessionId: sid, tool: 'issue_refund', args: { customer_id: i, amount: 1 }, idempotencyKey: 'race-' + i } })).json.data);
       assert.ok(toks.every((x) => x.executionToken));
@@ -134,7 +134,7 @@ test('race: revoking an approved approval in one process while two others submit
   const c = await cluster(3);
   try {
     const admin = await c.login(0, 'adminA'); const ap = await c.login(1, 'approverA');
-    const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' } } })).json.data.sessionId;
+    const sid = (await c.R(0, 'POST', '/v1/sessions', { token: admin, body: { agentId: c.w.agentId, instruction: 'race', intentContract: { objective: 'test fixture contract', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } } })).json.data.sessionId;
     const outcomes: Record<string, number> = {};
     let breakerTrips = 0;
     for (let round = 0; round < 10; round++) {

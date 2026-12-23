@@ -36,7 +36,7 @@ const KEY = fs.readFileSync(keyFile, 'utf8').trim();
 const backend = openSqliteBackend({ path: path.join(DIR, 'aif.db'), key: KEY, anchorDir });
 // Development exception: everything here is simulated, and the test programs themselves play these agents
 const here: string[] = [];
-const fw = new Firewall({ signingKey: KEY, backend, agentIsolation: { exception: { agents: here, until: Date.now() + 24 * 3_600_000, reason: 'demonstration with simulated systems only' } }, adapterTimeoutMs: 700, ...(APPROVAL_TTL ? { approvalTtlMs: APPROVAL_TTL } : {}), ...(RATE ? { rateLimitPerMinute: RATE } : {}) } as any);
+const fw = new Firewall({ signingKey: KEY, backend, agentIsolation: { exception: { agents: here, until: Date.now() + 24 * 3_600_000, reason: 'demonstration with simulated systems only', readsNothingElse: true } }, adapterTimeoutMs: 700, ...(APPROVAL_TTL ? { approvalTtlMs: APPROVAL_TTL } : {}), ...(RATE ? { rateLimitPerMinute: RATE } : {}) } as any);
 const own_ = fw.registerAgent.bind(fw); fw.registerAgent = ((...a: Parameters<typeof own_>) => { const r = own_(...a); here.push(r.agentId); return r; }) as typeof fw.registerAgent;
 const crm = new SimulatedAdapter('crm', { get_customer: (a: any) => ({ id: a.id, name: 'Synthetic Customer' }), export_customer_database: () => ({ rows: 3 }), delete_user: () => ({ deleted: true }), bulk_update: (a: any) => ({ updated: a.ids?.length ?? 0 }) });
 const mail = new SimulatedAdapter('mail', { read_email: () => ({ body: 'Hello, please confirm my order.' }), send_email: () => ({ sent: true }) });
@@ -112,7 +112,7 @@ function sessionFor(org: string, agentId: string, opener: string): string {
   const s = sessions.get(agentId);
   if (s && Date.now() - s.at < 30 * 60_000) return s.id;
   const n = fw.openSession({ orgId: org, agentId, userId: opener, instruction: 'Resolve customer requests and refunds (synthetic demo)',
-    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)', outsideContentTrusted: 'the demonstration program is the agent, and its data is made up', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });   // mandatory for state changes since Session 2
+    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });   // mandatory for state changes since Session 2
   signers.set(n.id, new HttpAgent(BASE, fw.issueAgentTicket(opener, org, n.id).ticket)); sessions.set(agentId, { id: n.id, at: Date.now() }); return n.id;
 }
 // Hung payments during seeding are capped: five failures open the adapter breaker, which would randomly change what the tests start from.

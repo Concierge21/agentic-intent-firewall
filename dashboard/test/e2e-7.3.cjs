@@ -128,7 +128,7 @@ const TTL = 30_000;
   // 7. Approvals: effective status (the engine's expiry rule)
   await sleep(Math.max(0, seededAt + TTL + 2000 - Date.now()));
   const rb = st.agents['northwind-demo'][1];
-  const sid2 = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.3 approval', intentContract: { objective: 'e2e 7.3 approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'the test program is the agent and reads nothing else' } }) })).json()).data.sessionId;
+  const sid2 = (await (await fetch(B + '/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tk}` }, body: JSON.stringify({ agentId: rb.id, instruction: 'e2e 7.3 approval', intentContract: { objective: 'e2e 7.3 approval', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } }) })).json()).data.sessionId;
   const as2 = await require('./agent.cjs').agent(B, tk, cred('nw-root').password, sid2);
   await as2({ sessionId: sid2, tool: 'issue_refund', args: { customer_id: 77, amount: 345.5 }, idempotencyKey: 'e2e73-held' });
   await go(p, 'approvals'); await p.click('#refreshnow'); await p.waitForTimeout(2500);

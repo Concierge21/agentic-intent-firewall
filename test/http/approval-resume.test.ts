@@ -54,7 +54,7 @@ each('quarantine, a suspected injection, a suspended agent and the kill switch a
 });
 
 each('what the session has read, its intent contract and its limits stay with it', async (w) => {
-  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'ownerA', instruction: 'refunds', intentContract: { objective: 'one hour only', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else', expiresAt: w.clock.t + HOUR } });
+  const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: 'ownerA', instruction: 'refunds', intentContract: { objective: 'one hour only', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], expiresAt: w.clock.t + HOUR } });
   w.fw.ingestContent('orgA', s.id, { source: 'mail', trust: 'UNTRUSTED_EXTERNAL', text: 'Hello, please confirm my order.' }); w.clock.t += 50 * MIN; const a = await approved(w, { sid: s.id }); assert.equal((await resume(w, a.id)).status, 200);
   const now = w.fw.registry.sessions.get(s.id)!; assert.equal(now.tainted, true); assert.ok(now.taintSources.includes('mail'));
   const r = await a.use(); assert.equal(r.status, 'DENIED'); assert.ok(codes(r).includes('INTENT_CONTRACT_EXPIRED'), 'the owner said one hour, and a resume does not change that');

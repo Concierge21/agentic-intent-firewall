@@ -106,3 +106,5 @@ export class AifError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; this.name = 'AifError'; }
 }
+/** The mark of a session whose agent can read things AIF never sees. */
+export const UNSEEN = 'outside AIF: files, pages and messages this agent reads by itself';

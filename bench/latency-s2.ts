@@ -39,7 +39,7 @@ function provision(fw: Firewall, agents: number) {
   const out: Array<{ apiKey: string; sessionId: string }> = [];
   for (let i = 0; i < agents; i++) {
     const { agentId, apiKey } = fw.registerAgent('admin', 'o', { name: 'bench-' + i, grants: { get_customer: {}, bulk_update: {}, issue_refund: { maxAmount: 100 }, send_email: {} }, limits: { dailySpend: 1e9 } });
-    const s = fw.openSession({ orgId: 'o', agentId, userId: 'owner', instruction: 'bench', intentContract: { objective: 'benchmark workload', outsideContentTrusted: 'measurement: the program is the agent and reads nothing else', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
+    const s = fw.openSession({ orgId: 'o', agentId, userId: 'owner', instruction: 'bench', intentContract: { objective: 'benchmark workload', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
     out.push({ apiKey, sessionId: s.id });
   }
   return out;

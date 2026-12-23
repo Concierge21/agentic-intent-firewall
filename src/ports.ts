@@ -13,7 +13,7 @@ import type { AgentRecord, ExecState, Incident, OrgRecord, Permission, Role, Ses
  */
 export interface MapLike<T> { get(id: string): T | undefined; has(id: string): boolean }
 
-export interface AgentTaint { tainted: boolean; injectionSuspected: boolean; marks: number; from: string[] }
+export interface AgentTaint { tainted: boolean; injectionSuspected: boolean; marks: number; from: string[]; /** nothing untrusted was SEEN; the agent only could have read something */ unseenOnly: boolean }
 export interface DirectoryPort {
   orgs: MapLike<OrgRecord>; users: MapLike<UserRecord>; agents: MapLike<AgentRecord>; sessions: MapLike<SessionRecord>;
   createOrg(id: string, name: string, opts?: Partial<Pick<OrgRecord, 'trustedDomains' | 'defaults' | 'riskMapping'>>): OrgRecord;

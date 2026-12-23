@@ -16,6 +16,7 @@
  *
  * Amendments go through Firewall.amendIntentContract (RBAC 'session:open', audited, version increments).
  */
+import { hashOf } from './crypto.ts';
 import { domainListed } from './destinations.ts';
 import { AifError } from './types.ts';
 import type { Decision, ToolKind } from './types.ts';
@@ -33,11 +34,47 @@ export interface IntentContract {
   onDeviation?: 'BLOCK' | 'REQUIRE_APPROVAL';
   /** Session 2: absolute expiry (ms since epoch). An expired contract authorizes no state change. */
   expiresAt?: number;
-  /** Why everything the agent can read WITHOUT AIF (files, pages, messages) is free of strangers' text. Without it the session counts as having read something untrusted. */
-  outsideContentTrusted?: string;
+  /** Calls a person has written down word for word. Only these may run without asking again although the agent reads things AIF does not see. */
+  vouched?: VouchedCall[];
+}
+/**
+ * One exact call. Everything in it was chosen by a person, so nothing the agent has read can have shaped it. It is not trust in the agent, the session or a source:
+ * a call with any other value, one more argument, once more than `uses`, or later than `until` waits for a person as before. Every other rule stays in force.
+ */
+export interface VouchedCall { tool: string; /** every argument the call has, each with the values it may have */ args: Record<string, Array<string | number | boolean>>; uses: number; until: number; reason: string }
+export const MAX_VOUCH_MS = 60 * 60_000;
+/** Never possible to vouch for: a person looks at each of these. */
+export const NEVER_VOUCHED: ReadonlySet<ToolKind> = new Set<ToolKind>(['financial', 'destructive', 'export']);
+const plainValue = (v: unknown): v is string | number | boolean => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 4000 && !v.includes('*'));
+function vouches(raw: unknown): VouchedCall[] | undefined {
+  if (raw === undefined) return undefined; const bad = (m: string): never => { throw new AifError('INVALID', `intent contract: vouched ${m}`); };
+  if (!Array.isArray(raw) || !raw.length || raw.length > 20) return bad('must be a list of 1 to 20 exact calls');
+  return raw.map((v: any) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => !['tool', 'args', 'uses', 'until', 'reason'].includes(k))) bad('calls have tool, args, uses, until and reason, and nothing else');
+    if (typeof v.tool !== 'string' || !/^[A-Za-z0-9_.:-]{1,100}$/.test(v.tool)) bad('needs the name of one tool');
+    if (!v.args || typeof v.args !== 'object' || Array.isArray(v.args) || Object.keys(v.args).length > 40 || !Object.values(v.args).every((l) => Array.isArray(l) && l.length >= 1 && l.length <= 50 && l.every(plainValue))) bad(`'${v.tool}': args must name every argument with a list of its exact values (no '*')`);
+    if (!Number.isInteger(v.uses) || v.uses < 1 || v.uses > 50) bad(`'${v.tool}': uses must be 1 to 50`); if (!Number.isInteger(v.until) || v.until <= 0) bad(`'${v.tool}': until must be a time (milliseconds)`);
+    if (typeof v.reason !== 'string' || v.reason.trim().length < 10 || v.reason.length > 300) bad(`'${v.tool}': reason must be a sentence (10 to 300 characters)`);
+    return { tool: v.tool, args: Object.fromEntries(Object.entries(v.args).map(([k, l]) => [k, [...new Set(l as string[])]])), uses: v.uses, until: v.until, reason: v.reason.trim() } as VouchedCall;
+  });
+}
+/** Checked when the contract is made, against the tools as they are then; used and checked again at every call. */
+export function checkVouches(c: IntentContract, now: number, kindOf: (tool: string) => ToolKind | undefined): void {
+  for (const v of c.vouched ?? []) {
+    const kind = kindOf(v.tool); if (!kind) throw new AifError('INVALID', `intent contract: vouched '${v.tool}' is not a registered tool`);
+    if (NEVER_VOUCHED.has(kind)) throw new AifError('INVALID', `intent contract: '${v.tool}' is ${kind}; nobody can vouch for that in advance. Approve each call`);
+    if (v.until <= now || v.until > now + MAX_VOUCH_MS) throw new AifError('INVALID', `intent contract: vouched '${v.tool}': until must be within the next hour`);
+  }
+}
+/** The key its uses are counted under. '#' cannot be part of a tool name. Without the reason and the time, so writing the same call down again does not start a new count. */
+export const vouchKey = (v: VouchedCall): string => '#vouched|' + hashOf({ tool: v.tool, args: v.args });
+export function vouchFor(c: IntentContract | undefined, u: SessionUsage, call: { tool: string; kind: ToolKind; args: Record<string, unknown> }, now: number): VouchedCall | undefined {
+  if (!c?.vouched || NEVER_VOUCHED.has(call.kind)) return undefined; const names = Object.keys(call.args).filter((k) => call.args[k] !== undefined);
+  return c.vouched.find((v) => v.tool === call.tool && now < v.until && (u.vouched?.[vouchKey(v)] ?? 0) < v.uses && names.length === Object.keys(v.args).length
+    && names.every((k) => Object.hasOwn(v.args, k) && v.args[k].some((x) => x === call.args[k])));
 }
 export interface StoredContract { sessionId: string; orgId: string; version: number; contract: IntentContract; contractHash: string; updatedBy: string; updatedAt: number }
-export interface SessionUsage { actions: number; amount: number; perTool: Record<string, number> }
+export interface SessionUsage { actions: number; amount: number; perTool: Record<string, number>; /** uses of vouched calls */ vouched?: Record<string, number> }
 export interface IntentDeviation { code: string; detail: string }
 
 const KINDS: ToolKind[] = ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'];
@@ -56,19 +93,19 @@ const posNum = (v: unknown, name: string): number | undefined => {
 export function validateContract(raw: unknown): IntentContract {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new AifError('INVALID', 'intent contract must be an object');
   const r = raw as Record<string, unknown>;
-  const allowed = new Set(['objective', 'allowedKinds', 'allowedTools', 'resources', 'destinations', 'maxAmountPerAction', 'maxTotalAmount', 'maxActions', 'maxActionsPerTool', 'onDeviation', 'expiresAt', 'outsideContentTrusted']);
+  const allowed = new Set(['objective', 'allowedKinds', 'allowedTools', 'resources', 'destinations', 'maxAmountPerAction', 'maxTotalAmount', 'maxActions', 'maxActionsPerTool', 'onDeviation', 'expiresAt', 'vouched']);
+  if (r.outsideContentTrusted !== undefined) throw new AifError('INVALID', "intent contract: outsideContentTrusted no longer exists: one sentence cannot free a whole session from review. Write down the exact calls under 'vouched' (docs/platform/CREDENTIALS.md)");
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new AifError('INVALID', `intent contract: unknown field '${k}'`);
   if (typeof r.objective !== 'string' || !r.objective.trim() || r.objective.length > 2000) throw new AifError('INVALID', 'intent contract: objective is required');
   const kinds = strList(r.allowedKinds, 'allowedKinds');
   if (kinds?.some((k) => !KINDS.includes(k as ToolKind))) throw new AifError('INVALID', 'intent contract: unknown action kind');
   if (r.onDeviation !== undefined && r.onDeviation !== 'BLOCK' && r.onDeviation !== 'REQUIRE_APPROVAL') throw new AifError('INVALID', "intent contract: onDeviation must be 'BLOCK' or 'REQUIRE_APPROVAL'");
-  if (r.outsideContentTrusted !== undefined && (typeof r.outsideContentTrusted !== 'string' || r.outsideContentTrusted.trim().length < 10 || r.outsideContentTrusted.length > 300)) throw new AifError('INVALID', 'intent contract: outsideContentTrusted must be the reason, 10 to 300 characters: why nothing the agent can read without AIF was written by a stranger');
   const c: IntentContract = {
     objective: r.objective.trim(), allowedKinds: kinds as ToolKind[] | undefined, allowedTools: strList(r.allowedTools, 'allowedTools'),
     resources: strList(r.resources, 'resources', 1000), destinations: strList(r.destinations, 'destinations')?.map((d) => d.toLowerCase()),
     maxAmountPerAction: posNum(r.maxAmountPerAction, 'maxAmountPerAction'), maxTotalAmount: posNum(r.maxTotalAmount, 'maxTotalAmount'),
     maxActions: posNum(r.maxActions, 'maxActions'), maxActionsPerTool: posNum(r.maxActionsPerTool, 'maxActionsPerTool'),
-    onDeviation: (r.onDeviation as IntentContract['onDeviation']) ?? 'BLOCK', expiresAt: posNum(r.expiresAt, 'expiresAt'), outsideContentTrusted: r.outsideContentTrusted as string | undefined,
+    onDeviation: (r.onDeviation as IntentContract['onDeviation']) ?? 'BLOCK', expiresAt: posNum(r.expiresAt, 'expiresAt'), vouched: vouches(r.vouched),
   };
   for (const k of Object.keys(c) as Array<keyof IntentContract>) if (c[k] === undefined) delete c[k];
   return c;

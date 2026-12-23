@@ -82,7 +82,7 @@ test('upgrading a REAL Batch 2.1 database: every existing row is byte-identical,
   assert.equal(gen(p), g0 + 7, 'exactly one guarded write per pending migration (4, 5, completion 6, 7, second factor 9, index 10 and credentials 11)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 7); assert.equal(a.pending_tx, null);
   const { fw, pay } = fwOnFixture(b);
   // Session 2: state changes need an intent contract; an administrator attaches one to the pre-upgrade session first
-  if (!fw.backend.intents.getContract(facts.sessionId)) fw.amendIntentContract('adminA', 'orgA', facts.sessionId, { objective: 'post-upgrade contract for the pre-existing session', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], outsideContentTrusted: 'test fixture: the test program is the agent and reads nothing else' }, 0);
+  if (!fw.backend.intents.getContract(facts.sessionId)) fw.amendIntentContract('adminA', 'orgA', facts.sessionId, { objective: 'post-upgrade contract for the pre-existing session', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] }, 0);
   assert.equal(fw.verifyAudit('auditorA', 'orgA').ok, true); assert.equal(fw.policies.verify('orgA'), true); assert.ok(fw.policies.current('orgA').version >= 2);
   assert.equal(fw.containment.spentToday(facts.agentId, facts.clock), 800);
   assert.equal(fw.approvals.get('orgA', facts.consumedApprovalId)!.status, 'CONSUMED'); assert.equal(fw.approvals.get('orgA', facts.pendingApprovalId)!.status, 'PENDING');

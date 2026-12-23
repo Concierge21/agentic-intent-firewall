@@ -1,6 +1,6 @@
 import { randomId, randomSecret, sha256, safeEqual } from './crypto.ts';
 import type { AgentTaint } from './ports.ts';
-import { AifError } from './types.ts';
+import { AifError, UNSEEN } from './types.ts';
 import type { AgentRecord, Effect, OrgRecord, Permission, Role, SessionRecord, ToolKind, ToolSpec, UserRecord } from './types.ts';
 
 const ALL: Permission[] = ['agent:manage', 'agent:suspend', 'policy:write', 'policy:read', 'approval:decide', 'audit:read', 'incident:read', 'killswitch', 'org:manage', 'integration:manage', 'simulate', 'execution:read', 'execution:resolve', 'session:open'];
@@ -110,7 +110,7 @@ export class Registry {
   }
   agentTaint(s: SessionRecord): AgentTaint {
     const l = [...this.sessions.values()].filter((x) => x.id === s.id || (x.agentId === s.agentId && x.tainted && x.expiresAt >= s.createdAt));
-    return { tainted: l.some((x) => x.tainted), injectionSuspected: l.some((x) => x.injectionSuspected), marks: l.reduce((n, x) => n + x.taintSources.length, 0), from: l.filter((x) => x.tainted && x.id !== s.id).map((x) => x.id) };
+    return { tainted: l.some((x) => x.tainted), injectionSuspected: l.some((x) => x.injectionSuspected), marks: l.reduce((n, x) => n + x.taintSources.length, 0), from: l.filter((x) => x.tainted && x.id !== s.id).map((x) => x.id), unseenOnly: l.every((x) => x.taintSources.every((t) => t === UNSEEN)) };
   }
   endSessionsOf(orgId: string, agentId: string, now: number): number { let n = 0; for (const s of this.sessions.values()) if (s.orgId === orgId && s.agentId === agentId && s.expiresAt > now) { s.expiresAt = now; n++; } return n; }
   endSession(orgId: string, sessionId: string, now: number): void { const s = this.sessions.get(sessionId); if (!s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session'); s.expiresAt = Math.min(s.expiresAt, now); }

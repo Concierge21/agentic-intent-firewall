@@ -8,7 +8,7 @@ import { hashOf, randomId, randomSecret, safeEqual, sha256 } from './crypto.ts';
 import { PUBLIC_KEY_RE, TICKET_PREFIX, parseProof, possessionHolds, proofHolds } from './agent-proof.ts';
 import type { IssuedCredential } from './agent-proof.ts';
 import type { AgentCredentialRecord, Backend } from './ports.ts';
-import { AifError } from './types.ts';
+import { AifError, UNSEEN } from './types.ts';
 import type { AgentRecord, SessionRecord, Severity } from './types.ts';
 
 export const DEFAULT_CREDENTIAL_TTL_MS = 5 * 60_000, MAX_CREDENTIAL_TTL_MS = 15 * 60_000, TICKET_TTL_MS = 10 * 60_000;
@@ -20,7 +20,7 @@ const OVERLAP_MS = 10_000;
 const CLOCK_TOLERANCE_MS = 60_000;
 /** AIF's own process and its five internal agents, whose tools are all AIF's. */
 const INSIDE = new Set(['in-process', 'operations']);
-export const UNSEEN = 'outside AIF: files, pages and messages this agent reads by itself';
+export { UNSEEN };
 /** One admitted call. Only this class's authority can make one; an object that merely looks the same is refused. */
 export class AgentCall {
   readonly orgId: string; readonly agentId: string; readonly sessionId: string; readonly credentialId: string; readonly family: string; readonly tools: ReadonlySet<string>; readonly workspace: string;
@@ -29,7 +29,7 @@ export class AgentCall {
 /** A refusal to a caller that proved it holds the key. Everybody else gets the uniform UNAUTHENTICATED. */
 export class CredentialRefused extends AifError { agent: AgentRecord; constructor(code: string, message: string, agent: AgentRecord) { super(code, message); this.agent = agent; } }
 interface Deps {
-  backend: Backend; now: () => number; ttlMs: number; keyTtlMs: number; legacyKeys?: { until: number };
+  backend: Backend; now: () => number; ttlMs: number; keyTtlMs: number; legacyKeys?: { until: number }; exceptionReadsNothing?: () => boolean;
   audit: (orgId: string, type: string, data: Record<string, unknown>) => void;
   incident: (orgId: string, category: string, severity: Severity, agentId: string, sessionId: string | undefined, summary: string) => void;
 }
@@ -95,11 +95,11 @@ export class CredentialAuthority {
   }
   /**
    * AUD-7 (case P4): an agent outside AIF's own process reads files, web pages and messages that never pass through AIF. AIF cannot know what they say, so
-   * the session counts as having read something untrusted from the start: people decide about its changes. Only the person who opens the session can vouch for
-   * that content, with a reason, in the contract. Taking it back later taints the session at the next renewal; giving it later does not clean it.
+   * the session counts as having read something untrusted from the start: people decide about its changes. Nobody can switch that off. A person can write down
+   * exact calls that need no further question (VouchedCall in src/intent.ts); the mark stays. The one place without it is a development exception that says so.
    */
   private unseen(a: AgentRecord, s: SessionRecord, workspace: string): void {
-    if (INSIDE.has(workspace) || this.d.backend.intents.getContract(s.id)?.contract.outsideContentTrusted || s.taintSources.includes(UNSEEN)) return;
+    if (INSIDE.has(workspace) || (workspace.startsWith('exception:') && this.d.exceptionReadsNothing?.()) || s.taintSources.includes(UNSEEN)) return;
     this.d.backend.registry.taintSession(s.id, UNSEEN, false); this.d.audit(a.orgId, 'provenance.unseen', { agentId: a.id, sessionId: s.id, workspace, note: 'content this agent reads without AIF counts as untrusted' });
   }
   private view(r: AgentCredentialRecord): IssuedCredential { return { credentialId: r.id, sessionId: r.sessionId, agentId: r.agentId, tools: r.tools, issuedAt: r.issuedAt, expiresAt: r.expiresAt }; }

@@ -15,9 +15,9 @@ import { openSqliteBackend, postRestoreLockdown } from '../../src/sqlite/index.t
 import { ANYWHERE, SECRET, world } from '../helpers.ts';
 import { mpWorld, tmpDb } from '../sqlite/mp.ts';
 
-const MIN = 60_000, HOME = 'room:0123456789abcdef', AWAY = 'exception:same-account'; type W = ReturnType<typeof world>;
+const MIN = 60_000, HOME = 'exception:test-program', AWAY = 'exception:same-account'; type W = ReturnType<typeof world>;
 interface Holder { key: HeldKey; c: IssuedCredential }
-const make = (kind: 'memory' | 'sqlite', x: Record<string, unknown> = {}, limits?: object) => world({ limits: limits as any, fw: { legacyAgentKeys: undefined, ...(kind === 'sqlite' ? { backend: openSqliteBackend({ path: tmpDb(), key: SECRET }) } : {}), ...x } });
+const make = (kind: 'memory' | 'sqlite', x: Record<string, unknown> = {}, limits?: object) => world({ limits: limits as any, fw: { legacyAgentKeys: undefined, agentIsolation: ANYWHERE, ...(kind === 'sqlite' ? { backend: openSqliteBackend({ path: tmpDb(), key: SECRET }) } : {}), ...x } });
 const ticket = (w: W, s: string) => w.fw.issueAgentTicket('ownerA', 'orgA', s).ticket;
 const enrollWith = (w: W, t: string, from = HOME, key = new HeldKey()): Holder => ({ key, c: w.fw.enrollAgent(t, { publicKey: key.publicKey, possession: key.possession(sha256(t)) }, from) });
 const enroll = (w: W, s: string, from = HOME) => enrollWith(w, ticket(w, s), from);
