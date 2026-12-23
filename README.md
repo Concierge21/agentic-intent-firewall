@@ -31,7 +31,7 @@ Contents: [1 Architecture](#1-architecture-and-enforcement-flow) · [2 Security 
 | Analysis (read-only) | `src/impact.ts`, `src/baseline.ts`, `src/scorecard.ts`, `src/provenance.ts` | blast-radius report (never estimates), alert-only baselines, agent scorecard, provenance graph data |
 | Storage ports | `src/ports.ts`, `src/backend.ts` | every piece of state goes through a port; `tx()` makes a group of changes atomic |
 | SQLite backend | `src/sqlite/*.ts` | stores, migrations, transactions, rollback anchor, backup/verify/restore/lockdown |
-| HTTP API | `src/http/*.ts`, `src/server-main.ts` | `node:http` server, 47 routes, validation, limits, headers, CORS, rate limits |
+| HTTP API | `src/http/*.ts`, `src/server-main.ts` | `node:http` server, 65 routes, validation, limits, headers, CORS, rate limits |
 | Administrator auth | `src/auth/*.ts`, `src/auth-store.ts` | Argon2id passwords in worker threads, session and API tokens, shared login throttle |
 | Operations | `src/cli.ts`, `src/config.ts`, `src/keys.ts` | CLI, secret loading, one signing-key rule |
 
@@ -229,7 +229,7 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 
 ## 6. HTTP API endpoints and authentication
 
-`node:http` only, 47 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents `Bearer aifk.<agent>.<secret>`, administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
+`node:http` only, 65 routes under `/v1`, bound to loopback by default. Every route declares its access (public, agent key, or admin token + engine permission); a route without a declaration cannot load. **Credentials** are bearer tokens in `Authorization`: agents `Bearer aifk.<agent>.<secret>`, administrators `Bearer aift.<tok_id>.<secret>`; the two are never interchangeable. No cookies.
 
 | Group | Routes |
 |---|---|
