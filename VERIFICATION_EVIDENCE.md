@@ -78,7 +78,7 @@ The host runtime's own long sabotage set (`completion/host/mutate-host.py`) was 
 | Demonstration views 7.1A | 37, all pass |
 | Second factor (2026-12-23) | 23, all pass |
 | All eight, with short-lived credentials | 58 / 61 / 49, 8 / 9 / 6, 37, 24, all pass |
-| All eight, with the boundary | @@BR@@ |
+| All eight, with the boundary | 58 / 61 / 49, 8 / 9 / 6, 37, 24, all pass |
 
 All of these were run again with the second factor required, with the same numbers, except 7.4: 49 (one check added).
 With short-lived credentials four scripts failed at first, because they played the agent with a long-lived key. They now use a ticket and signed requests
@@ -131,7 +131,7 @@ The audit of 2026-12-23 lowered 1 and 2 (`audit/2026-12-23/REPORT.md`); the othe
 | 10 | High-impact circuit breakers | PARTIAL | `test/completion/provider-boundary.test.ts` | tool kinds, real providers (EB-2) |
 | 11 | Asynchronous approval routing | PARTIAL | `test/http/approval-decisions.test.ts`, `approval-step-up.test.ts`, `authority-step-up.test.ts`, `approval-resume.test.ts`, `second-factor.test.ts` | real notification channel; passkeys |
 | 12 | Hallucination blast-radius limits | PARTIAL | `test/advanced.test.ts`, `test/http/multiprocess.test.ts`, `test/security/completion-controls.test.ts` | several computers (EB-1); review |
-| 13 | Sub-50ms inline latency | FAIL | `bench/`, `test/owner/engine-owner.test.ts` | reliable result, target hardware (EB-9) |
+| 13 | Sub-50ms inline latency | FAIL | `verification/C13-PARTS-2026-12-23.md`, `bench/`, `test/owner/engine-owner.test.ts` | 100 ms at 32 calls at once; one engine for each organization; target hardware (EB-9) |
 | 14 | Zero-code/drop-in coverage | FAIL | `test/completion/mcp-gateway.test.ts` | frameworks and platform (EB-6, EB-10). Nothing new this time |
 | 15 | Immutable decision lineage | PARTIAL | `test/session3/witness.test.ts`, `test/sealed-backup.test.ts` | independent witness (EB-7) |
 

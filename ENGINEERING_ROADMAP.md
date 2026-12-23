@@ -35,7 +35,7 @@ Item 3 is now A1; the agent half of item 5 is A8.
 | 3 | Done with A1: adapters in their own process with a network the operating system limits | 9, 5 | A hostile test adapter reaches nothing |
 | 4 | **Done 2026-12-23** in part: patterns per organization, credentials in more than 4 pieces (`docs/platform/TOOLS.md`). Open: values cut into number fields (30 to 100% false alarms in the corpus) | 7, 8 | Measured on the existing corpus, false alarms not worse |
 | 5 | Done with A8: encrypted recovery points; agents scheduled by the Host Manager | 15 | One restore rehearsed from each |
-| 6 | **Next.** Faster engine: fewer database reads per request (82 now, 48 before the credentials), without asking less often whether something was revoked | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
+| 6 | Faster engine. Fewer database reads was tried and brought nothing; continued as A14 | 13 | Every one of 20 runs under 50 ms, then on the target hardware |
 | 7 | Done with A9 | 6 | – |
 
 ## Waiting for the owner
