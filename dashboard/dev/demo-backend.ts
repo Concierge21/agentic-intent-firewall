@@ -112,7 +112,7 @@ function sessionFor(org: string, agentId: string, opener: string): string {
   const s = sessions.get(agentId);
   if (s && Date.now() - s.at < 30 * 60_000) return s.id;
   const n = fw.openSession({ orgId: org, agentId, userId: opener, instruction: 'Resolve customer requests and refunds (synthetic demo)',
-    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });   // mandatory for state changes since Session 2
+    intentContract: { objective: 'Resolve customer requests and refunds (synthetic demo)', outsideContentTrusted: 'the demonstration program is the agent, and its data is made up', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });   // mandatory for state changes since Session 2
   signers.set(n.id, new HttpAgent(BASE, fw.issueAgentTicket(opener, org, n.id).ticket)); sessions.set(agentId, { id: n.id, at: Date.now() }); return n.id;
 }
 // Hung payments during seeding are capped: five failures open the adapter breaker, which would randomly change what the tests start from.
