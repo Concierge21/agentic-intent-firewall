@@ -18,7 +18,7 @@ fw.registry.createOrg('o', 'O', {}); fw.registry.addUser('o', 'adm', 'ORG_ADMIN'
 fw.registerTool('adm', 'o', { name: 'bulk_update', kind: 'write', adapter: 'crm', params: { ids: 'array' }, outputTrust: 'TRUSTED_SYSTEM' });
 fw.registerTool('adm', 'o', { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' });
 const { apiKey, agentId } = fw.registerAgent('adm', 'o', { name: 'a', grants: { bulk_update: {}, get_customer: {} } });
-const s = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'profiling' } });
+const s = fw.openSession({ orgId: 'o', agentId, userId: 'own', instruction: 'x', intentContract: { objective: 'profiling', outsideContentTrusted: 'measurement: the program is the agent and reads nothing else' } });
 for (const [tool, mk] of [['get_customer', (i: number) => ({ id: i })], ['bulk_update', (i: number) => ({ ids: [i] })]] as const) {
   for (let i = 0; i < 3; i++) { await fw.submit({ apiKey, sessionId: s.id, tool, args: mk(1000 + i), requestId: `warm-${tool}-${i}` }); }
   top = 0; for (const k in where) delete where[k];

@@ -482,7 +482,7 @@ export function createApi(o: ApiOptions) {
       // An agent's call counts once, for this request exactly as it was sent
       if (def.access.kind === 'agent') {
         ctx.signed = { op: `${req.method} ${rawUrl}`, h: PAYLOAD.body(sent) };
-        if (!def.access.by) try { ctx.agentKey = Firewall.withCorrelation(correlationId, () => fw.admitAgent(ctx.agentToken, ctx.signed!, ctx.workspace!)); }
+        if (!def.access.by) try { ctx.agentKey = await fw.admitAgentDurably(ctx.agentToken, ctx.signed, ctx.workspace!, correlationId); }
         catch (e) {
           if (!(e instanceof CredentialRefused) || def.body === undefined || def.path.endsWith('/content')) throw e;
           const o = Firewall.withCorrelation(correlationId, () => fw.refusal(e, ctx.body?.tool)); status = outcomeStatus(o); send(res, status, JSON.stringify({ ok: false, data: o, correlationId }), 'application/json; charset=utf-8'); return;

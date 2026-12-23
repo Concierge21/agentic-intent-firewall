@@ -31,7 +31,8 @@ export function completes(before: Piece[], now: Piece[]): number {
   }
   return 0;
 }
-const keyOf = (key: Buffer | string) => Buffer.from(hkdfSync('sha256', key, 'aif', 'outgoing-pieces-1', 32));
+let derived: { from: Buffer | string; key: Buffer } | undefined;       // one process has one key; deriving it anew for every piece costs more than sealing
+const keyOf = (key: Buffer | string) => (derived?.from === key ? derived : (derived = { from: key, key: Buffer.from(hkdfSync('sha256', key, 'aif', 'outgoing-pieces-1', 32)) })).key;
 export function sealPieces(key: Buffer | string, orgId: string, agentId: string, p: Piece[]): string {
   const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', keyOf(key), iv); c.setAAD(Buffer.from(JSON.stringify([orgId, agentId]))); const x = Buffer.concat([c.update(JSON.stringify(p), 'utf8'), c.final()]); return Buffer.concat([iv, x, c.getAuthTag()]).toString('base64url');
 }

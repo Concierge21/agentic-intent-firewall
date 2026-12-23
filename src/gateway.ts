@@ -267,7 +267,7 @@ export class Firewall {
       try { size = JSON.stringify(req.args ?? null).length; } catch { size = Infinity; }
       // Checked BEFORE the stored outcome of an earlier request can be returned
       let call: AgentCall;
-      try { call = Firewall.correlation.run(correlationId, () => this.admitted(req?.apiKey, 'submit', () => PAYLOAD.submit(req), from)); } catch (e) {
+      try { call = await this.admittedDurably(() => Firewall.correlation.run(correlationId, () => this.admitted(req?.apiKey, 'submit', () => PAYLOAD.submit(req), from))); } catch (e) {
         if (e instanceof CredentialRefused) return this.deny(correlationId, e.code, e.message, 'high', typeof req.tool === 'string' ? req.tool : undefined);
         if (!(e instanceof AifError) || e.code !== 'UNAUTHENTICATED') throw e;
         this.audit.append('_unauthenticated', 'auth.failed', correlationId, { tool: String(req?.tool).slice(0, 80), keyFingerprint: sha256(String(req?.apiKey)).slice(0, 12) }, this.now());
@@ -407,7 +407,7 @@ export class Firewall {
         });
         if (timedOut || stopped) this.watchLateResult(call, adapter, claims, spec, correlationId);
         return {
-          decision: 'ALLOW', status: 'FAILED_CLOSED', correlationId, risk: claims.rk, findings: [], executionState: st,
+          decision: 'ALLOW', status: 'FAILED_CLOSED', correlationId, risk: claims.rk, findings: stopped ? [{ code: 'STOPPED_DURING_CALL', severity: 'high', detail: stopped }] : [], executionState: st,
           reasons: [st === 'UNKNOWN' ? 'Outcome unknown: the operation may or may not have happened' : 'Integration failed before any side effect; no fallback path was taken'],
           explanation: st === 'UNKNOWN'
             ? `Execution of ${spec.name} did not complete (${timedOut ? 'timeout' : msg}). The operation may STILL have happened downstream; it was NOT retried, and identical requests are blocked until reconciled (execution ${claims.jti}).`
@@ -931,6 +931,14 @@ export class Firewall {
     if (typeof cred === 'string' && cred.startsWith('aifk.')) { const a = this.registry.authenticate(cred); if (a) { this.oldKeyUsed(a, op); throw new CredentialRefused('LEGACY_KEY_REFUSED', OLD_KEY, a); } }
     return this.creds.admit(cred, { op, h: hash() }, from);
   }
+  /**
+   * Requests that arrive together share one durable commit: the used proof is on disk before any of them goes on. A refusal is carried out of the transaction
+   * as a value, never thrown inside it: what it ended (a stolen credential) and recorded must be kept.
+   */
+  private async admittedDurably(f: () => AgentCall): Promise<AgentCall> {
+    const r = await this.backend.txDurable((): { call: AgentCall } | { no: unknown } => { try { return { call: f() }; } catch (no) { if (no instanceof AifError) return { no }; throw no; } });
+    if ('no' in r) throw r.no; return r.call;
+  }
   /** Every use is in the audit; one incident per agent and start, because an old key that still turns up is either a forgotten installation or a stolen key. */
   private oldKeyUsed(a: AgentRecord, op: string): void {
     this.backend.tx(() => { this.creds.oldKey(a, op); if (!this.oldKeys.has(a.id)) { this.oldKeys.add(a.id); this.raiseIncident(a.orgId, 'LEGACY_KEY_REFUSED', 'medium', a.id, undefined, this.cid(), `Somebody used the long-lived key of agent '${a.name}'. It was refused. Move that installation to tickets, or rotate the key if you do not know it.`); } });
@@ -941,6 +949,8 @@ export class Firewall {
   }
   /** For the HTTP front end: admits ONE call signed over the request as it was sent. `workspace` is what agentCalledFrom answered, never something the caller says. */
   admitAgent(proof: unknown, want: { op: string; h: string }, workspace: string): AgentCall { return this.admitted(proof, want.op, () => want.h, workspace); }
+  /** The same for a front end that can wait: calls that arrive together share one durable commit. */
+  admitAgentDurably(proof: unknown, want: { op: string; h: string }, workspace: string, correlationId: string): Promise<AgentCall> { return this.admittedDurably(() => Firewall.correlation.run(correlationId, () => this.admitted(proof, want.op, () => want.h, workspace))); }
   /** The answer to a refused credential, in the form of every other refusal. */
   refusal(e: CredentialRefused, tool?: string): Outcome { return this.deny(this.cid(), e.code, e.message, 'high', tool); }
   /** Exchanges a ticket (or, during a migration, an old agent key) for a short-lived credential of the caller's own key pair. */

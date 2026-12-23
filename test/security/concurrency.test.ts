@@ -120,10 +120,11 @@ for (const [label, stop, code] of [['kill switch', 'killswitch', 'ORG_SUSPENDED'
       const rs = await Promise.all(fire);
       const commit = auditTs(c.w.dbPath, stop === 'killswitch' ? 'admin.killswitch' : 'admin.agent.revoked');
       assert.equal(startedAfter(c.w.dbPath, commit), 0, `no execution may begin after the ${label} commit (${commit})`);
-      const executed = rs.filter((r: any) => r.json?.data?.status === 'EXECUTED' || r.json?.data?.findings?.[0]?.code === 'STOPPED_DURING_CALL').length;   // begun before the stop, finished after it: happened, result withheld
+      const executed = rs.filter((r: any) => r.json?.data?.executionState === 'SUCCEEDED').length;   // some begun before the stop and finished after it: they happened, the result is withheld
+      const cut = rs.filter((r: any) => r.json?.data?.executionState === 'UNKNOWN'); assert.ok(cut.every((r: any) => r.json.data.findings[0]?.code === 'STOPPED_DURING_CALL'), 'cut off in the middle: AIF says it does not know');
       const refused = rs.filter((r: any) => r.status === 401 || (r.json?.data?.findings ?? []).some((f: any) => [code, 'TOKEN_REVOKED', 'ORG_SUSPENDED', 'CREDENTIAL_NOT_IN_FORCE'].includes(f.code))).length;   // a revoked agent's key no longer authenticates at all (401)
-      assert.equal(executed + refused, 40, JSON.stringify(rs.map((r: any) => r.json?.data?.findings?.[0]?.code ?? r.json?.data?.status)));
-      assert.ok(refused > 0, 'the race really happened'); assert.equal(ledgerLines(c.ledgerFile).length, executed, 'the provider saw exactly the executions AIF began');
+      assert.equal(executed + refused + cut.length, 40, JSON.stringify(rs.map((r: any) => r.json?.data?.findings?.[0]?.code ?? r.json?.data?.status)));
+      assert.ok(refused > 0, 'the race really happened'); const n = ledgerLines(c.ledgerFile).length; assert.ok(n >= executed && n <= executed + cut.length, `the provider saw exactly the executions AIF began (${n}, ${executed}, ${cut.length})`);
       for (let i = 0; i < 3; i++) { const late = await c.R(i, 'POST', '/v1/agent/submit', { token: c.w.apiKey, body: { sessionId: sid, tool: 'get_customer', args: { id: i } } }); assert.notEqual(late.json?.data?.status, 'EXECUTED'); }
     } finally { await c.done(); }
   });

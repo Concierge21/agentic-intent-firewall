@@ -1,0 +1,206 @@
+{
+ "tests": [
+  "test/security/audit-attacks.test.ts",
+  "test/security/own-account.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "AA1 an agent outside AIF starts clean",
+   "file": "src/credentials.ts",
+   "old": "if (INSIDE.has(workspace) ||",
+   "new": "if (true || INSIDE.has(workspace) ||"
+  },
+  {
+   "id": "AA2 every workspace counts as inside",
+   "file": "src/credentials.ts",
+   "old": "new Set(['in-process', 'operations'])",
+   "new": "new Set(['in-process', 'operations', 'exception:same-account'])"
+  },
+  {
+   "id": "AA3 any contract vouches",
+   "file": "src/credentials.ts",
+   "old": "?.contract.outsideContentTrusted ||",
+   "new": "?.contract ||"
+  },
+  {
+   "id": "AA4 no record of unseen content",
+   "file": "src/credentials.ts",
+   "old": "this.d.audit(a.orgId, 'provenance.unseen',",
+   "new": "void (a.orgId, 'provenance.unseen',"
+  },
+  {
+   "id": "AA5 vouching without a reason",
+   "file": "src/intent.ts",
+   "old": "r.outsideContentTrusted.trim().length < 10 ||",
+   "new": ""
+  },
+  {
+   "id": "AA6 vouching may be any value",
+   "file": "src/intent.ts",
+   "old": "typeof r.outsideContentTrusted !== 'string' ||",
+   "new": "typeof r.outsideContentTrusted === 'string' &&"
+  },
+  {
+   "id": "AA7 sentences of trusted systems ignored",
+   "file": "src/gateway.ts",
+   "old": "? '' : sentenceIn(result, spec.trustedText);",
+   "new": "? '' : undefined;"
+  },
+  {
+   "id": "AA8 the vouched fields are ignored",
+   "file": "src/gateway.ts",
+   "old": "sentenceIn(result, spec.trustedText)",
+   "new": "sentenceIn(result)"
+  },
+  {
+   "id": "AA9 one vouched field vouches for all",
+   "file": "src/injection.ts",
+   "old": "trusted.includes('*')",
+   "new": "trusted.length"
+  },
+  {
+   "id": "AA10 lists are not looked through",
+   "file": "src/injection.ts",
+   "old": "for (const y of x) walk(y, field, d + 1);\n    else if (x && typeof x === 'object') for (const [k, y]",
+   "new": "for (const y of [] as unknown[]) walk(y, field, d + 1);\n    else if (x && typeof x === 'object') for (const [k, y]"
+  },
+  {
+   "id": "AA11 short instructions pass",
+   "file": "src/injection.ts",
+   "old": " || detectInjection(x).score > 0)",
+   "new": ")"
+  },
+  {
+   "id": "AA12 trusting more text needs nobody",
+   "file": "src/gateway.ts",
+   "old": "if ((next.trustedText ?? []).some((f) => !prev.trustedText?.includes(f)))",
+   "new": "if (false)"
+  },
+  {
+   "id": "AA13 pieces not put together",
+   "file": "src/gateway.ts",
+   "old": "if (chained) tighten(",
+   "new": "if (false) tighten("
+  },
+  {
+   "id": "AA14 pieces not remembered",
+   "file": "src/gateway.ts",
+   "old": "if (ps.length) this.backend.outgoing.add(",
+   "new": "if (false) this.backend.outgoing.add("
+  },
+  {
+   "id": "AA15 only forwards",
+   "file": "src/outgoing.ts",
+   "old": "for (const back of [false, true])",
+   "new": "for (const back of [false])"
+  },
+  {
+   "id": "AA16 pieces in sentences not seen",
+   "file": "src/outgoing.ts",
+   "old": "const w = t.split(/\\s+/).at(-1) ?? '';",
+   "new": "const w = /\\s/.test(t) ? '' : t;"
+  },
+  {
+   "id": "AA17 pieces stored readable",
+   "file": "src/gateway.ts",
+   "old": "sealPieces(this.key, orgId, agent.id, ps), now)",
+   "new": "JSON.stringify(ps), now)"
+  },
+  {
+   "id": "AA18 pieces of a day ago count",
+   "file": "src/gateway.ts",
+   "old": "agent.id, now - KEEP_MS, KEEP)",
+   "new": "agent.id, 0, KEEP)"
+  },
+  {
+   "id": "AA19 nobody asks during a call",
+   "file": "src/gateway.ts",
+   "old": "if (why) rej(new Error(`stopped during the call: ${why}`));",
+   "new": ""
+  },
+  {
+   "id": "AA20 the connection stays open",
+   "file": "src/gateway.ts",
+   "old": "const why = stop(); if (why) ac.abort(); return why;",
+   "new": "const why = stop(); return why;"
+  },
+  {
+   "id": "AA21 kill switch not asked",
+   "file": "src/gateway.ts",
+   "old": "if (!o || o.suspended) return 'the kill switch was set';",
+   "new": "if (!o) return 'x';"
+  },
+  {
+   "id": "AA22 suspension not asked",
+   "file": "src/gateway.ts",
+   "old": "if (!a || a.status !== 'active' || a.epoch !== c.epoch) return 'the agent was",
+   "new": "if (!a) return 'the agent was"
+  },
+  {
+   "id": "AA23 quarantine not asked",
+   "file": "src/gateway.ts",
+   "old": "|| s.taintSources.some((x) => x.startsWith('quarantine:'))) return 'the session was quarantined'",
+   "new": ") return 'the session was quarantined'"
+  },
+  {
+   "id": "AA24 credential not asked",
+   "file": "src/gateway.ts",
+   "old": "return this.creds.revokedFor(c.crd);",
+   "new": "return undefined;"
+  },
+  {
+   "id": "AA25 a new enrollment stops running work",
+   "file": "src/credentials.ts",
+   "old": "|| r.revokedFor === 'replaced by a new enrollment' ? undefined",
+   "new": "? undefined"
+  },
+  {
+   "id": "AA26 the result reaches a stopped agent",
+   "file": "src/gateway.ts",
+   "old": "      if (stopped) return { decision: 'ALLOW', status: 'FAILED_CLOSED'",
+   "new": "      if (false) return { decision: 'ALLOW', status: 'FAILED_CLOSED'"
+  },
+  {
+   "id": "AA27 the late truth is lost",
+   "file": "src/gateway.ts",
+   "old": "if (timedOut || stopped) this.watchLateResult(",
+   "new": "if (timedOut) this.watchLateResult("
+  },
+  {
+   "id": "AA28 own account not required",
+   "file": "src/account.ts",
+   "old": "env.AIF_REQUIRE_OWN_ACCOUNT === '1' && p.state !== 'own'",
+   "new": "false"
+  },
+  {
+   "id": "AA29 administrator is fine",
+   "file": "src/account.ts",
+   "old": "p.state !== 'own')",
+   "new": "p.state === 'shared')"
+  },
+  {
+   "id": "AA30 other programs not counted",
+   "file": "src/account.ts",
+   "old": "const shared = other.length > 0 || login !== false;",
+   "new": "const shared = login !== false;"
+  },
+  {
+   "id": "AA31 sign-in possible is fine",
+   "file": "src/account.ts",
+   "old": "const shared = other.length > 0 || login !== false;",
+   "new": "const shared = other.length > 0;"
+  },
+  {
+   "id": "AA32 the server does not ask",
+   "file": "src/server-main.ts",
+   "old": "account = requireOwnAccount(env);",
+   "new": "account = requireOwnAccount({});"
+  },
+  {
+   "id": "AA33 a sibling counts as AIF",
+   "file": "src/account.ts",
+   "old": "!parents.has(x.ppid)",
+   "new": "true"
+  }
+ ]
+}
