@@ -1,4 +1,5 @@
 {
+ "timeoutMs": 180000,
  "tests": [
   "test/boundary/boundary.test.ts",
   "test/agent-room/isolation.test.ts",

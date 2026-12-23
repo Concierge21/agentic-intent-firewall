@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sabotage tests: break ONE rule at a time in a throwaway copy and require a named test file to notice.
 usage: python3 verification/mutate.py verification/mutants/<set>.json [--jobs 3]
-Set format: {"tests": [files], "mutants": [{"id", "file", "old", "new", "tests"?: [files]}]}. `old` must occur exactly once.
+Set format: {"tests": [files], "timeoutMs"?: limit for a test file (60000), "mutants": [{"id", "file", "old", "new", "tests"?: [files]}]}. `old` must occur exactly once.
 An unchanged control copy must pass first. Exit 0 only when every mutant is noticed. The repository itself is never modified."""
 import json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +20,7 @@ def run(m):
                 if s.count(x['old']) != 1: return m['id'], f"INVALID (found {s.count(x['old'])} times)"
                 open(p, 'w').write(s.replace(x['old'], x['new']))
         tests = m.get('tests') or spec['tests']
-        try: r = subprocess.run(['node', '--no-warnings', '--test', '--test-timeout=60000', *tests], cwd=d, env={**os.environ, 'AIF_ANCHOR_DIR': os.path.join(d, 'anchors')}, capture_output=True, text=True, timeout=240)
+        try: r = subprocess.run(['node', '--no-warnings', '--test', f"--test-timeout={spec.get('timeoutMs', 60000)}", *tests], cwd=d, env={**os.environ, 'AIF_ANCHOR_DIR': os.path.join(d, 'anchors')}, capture_output=True, text=True, timeout=spec.get('timeoutMs', 60000) / 1000 * 4)
         except subprocess.TimeoutExpired: return m['id'], 'NOTICED (hang)'
         if r.returncode == 0: return m['id'], 'passes' if m['id'] == 'CONTROL' else 'SURVIVED'
         bad = [l.strip() for l in r.stdout.splitlines() if l.strip().startswith(('not ok', '\u2716'))]
