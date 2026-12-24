@@ -18,6 +18,8 @@ First public version. An early preview, not for production: no independent secur
 
 **Known limits**
 - Agents are accepted on Linux only, with AIF started as root inside its boundary. `npm start` only watches.
-- The speed target (99 of 100 calls under 50 ms) is missed at 32 calls at once: about 100 ms.
+- The speed target (99 of 100 calls under 50 ms) is missed at 32 calls at once: about 100 ms with one engine, 151 to 171 ms with four engines on one database.
+- Detection of hostile text and secrets uses patterns and can be avoided.
+- One of the 60 audit cases (B2) still gets through when AIF runs without its boundary.
 - Tested with simulated providers on one computer.
 - Open findings: [SECURITY_FINDINGS.md](SECURITY_FINDINGS.md).

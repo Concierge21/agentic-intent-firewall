@@ -136,7 +136,7 @@ They are not compared here, and we have not tested them against each other or ag
 ## Known limits
 
 - **Linux only.** On Windows and macOS agents are refused, and AIF was never run there. [Platforms](docs/platform/PLATFORMS.md)
-- **Too slow under load.** The target is under 50 ms for 99 of 100 calls. One call at a time takes 14 ms; 32 at once take about 100 ms. [Measurements](verification/C13-PARTS-2026-12-23.md)
+- **Too slow under load.** The target is under 50 ms for 99 of 100 calls. One call at a time takes 14 ms; 32 at once take about 100 ms with one engine, and 151 to 171 ms with four engines on one database. [Measurements](verification/C13-PARTS-2026-12-23.md)
 - **Detection of hostile text and secrets uses patterns** and can be avoided. AIF therefore relies on limits and approvals, not on detection alone. [Threat model](docs/platform/THREAT_MODEL.md)
 - **Payments are not guaranteed to happen exactly once.** That needs help from the provider. After a timeout AIF records "unknown" and does not try again.
 - **Only what goes through AIF is protected.** A system the agent can reach another way is not.

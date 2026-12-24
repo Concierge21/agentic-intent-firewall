@@ -6,7 +6,7 @@ Older evidence: `completion/AIF_TEST_EVIDENCE_INDEX.md` and the reports it names
 ## Verdict
 **C. ENGINEERING PARTIALLY COMPLETE — CRITICAL WORK REMAINS**
 
-Criteria 13 and 14 fail and nine others are partly met. Some of that is engineering that is not done yet (`ENGINEERING_ROADMAP.md`), not only
+Criteria 13 and 14 fail and eleven others are partly met. Some of that is engineering that is not done yet (`ENGINEERING_ROADMAP.md`), not only
 outside help. Independently accepted: 0 of 15. Production: NO-GO.
 
 ## Results
@@ -29,6 +29,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | Short-lived agent credentials, first clean clone (`476baa2`) | 788 of 788 | **63 of 67** (***) |
 | **Short-lived agent credentials** (`bce0773`, clean clone) | **789 of 789** | **68 of 68** |
 | **Boundary around the engine, exact vouching** (first `3d9f5b7`; the final code: `README.md` of the checkpoint) | **811 of 811** | **68 of 68** |
+| Preparation of 0.1.0 (`649ef74`, clean clone, 2026-12-24): 790 in the suite, 28 for the dashboard | **818 of 818** | **68 of 68** |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.

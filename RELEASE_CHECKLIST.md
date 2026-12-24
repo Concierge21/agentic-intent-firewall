@@ -28,4 +28,4 @@ A release needs every box. "Production" also needs part C. Write the result and 
 - [ ] The owner authorized the deployment in writing.
 
 ## Missing for a trustworthy release today
-Tags are not signed, there is no hosted build, and no protected branch, because the repository has no hosted home (G-2).
+Tags are not signed, and there is no protected branch (G-2). Since 2026-12-24 the tests run on GitHub for every push.

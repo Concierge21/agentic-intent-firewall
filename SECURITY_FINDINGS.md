@@ -4,6 +4,7 @@ Updated 2026-12-22 (completion work). First collected from the Session 1-3, plat
 
 ## Open, from the functional audit of 2026-12-23
 Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D. AUD-1 to AUD-8 are repaired (AUD-1 and AUD-2 on Linux), AUD-9 and AUD-11 in part, AUD-10 is open. All by the author's own tests: `audit/2026-12-23-findings/README.md`.
+**Numbers:** AUD-1 to AUD-7 mean the same here and in the report. The report's AUD-8 (a key in pieces or backwards; cases D6, D7) is C7 and CR-4 here, and its AUD-9 (an outside call already under way; Q6) is OR-3. AUD-8 to AUD-12 below are the numbers of this list; the roadmap uses them too.
 
 | ID | Finding | Severity | Next step |
 |---|---|---|---|
@@ -17,7 +18,7 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-7 | Hostile text read outside AIF or from a "trusted" system leaves no taint | High | **Repaired 2026-12-23, by default:** agents outside AIF's process start as tainted; sentences from trusted systems count as a stranger's. P4, P5 held. The general vouching sentence was a hole of its own (BY-2) and is gone. Remains: very short instructions |
 | AUD-8 | The shipped server has no connectors; an ordinary MCP agent cannot finish an approved action | High (function) | **Repaired 2026-12-23:** connectors by configuration; the identical call finds its approval and runs once (R3b, two real models) |
 | AUD-9 | The five agents are started by nothing; one that breaks off stops those after it; their processes can reach the internet; Defense's "security review" does not read the change | Medium | **Repaired in part 2026-12-23:** the Host Manager starts them, independent, without network, on Linux. Open: Defense does not read a proposed change; its record says so |
-| AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | Owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
+| AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | That commit is not part of the history of 0.1.0. In the private repository the owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
 ## New on 2026-12-23, with the boundary
@@ -52,7 +53,7 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | C6 | Agent keys last 90 days; a stolen key looks like its owner | High | **Repaired 2026-12-23, by default:** `docs/platform/CREDENTIALS.md`. Old keys act nowhere. Remains: a private key copied from the launcher's memory; several computers. Not independently reviewed |
 | C11 | The second factor is required, but its codes can be passed on by a fake sign-in page, and an account that has none yet can be claimed first by somebody with its token and password; notifications go only to a webhook of your own; reopening a session for an approval is possible over the API, not in the dashboard | High | Passkeys; a real channel (EB-2); a button |
 | SU-2 | An administrator who uses their **own** password can create an approver account and then approve alone | High | Needs two real people (EB-5). Audited, not prevented |
-| C7, C8 | Data split across fields can still pass: reordered, interleaved, more than 4 parts, digits spread over number fields. No own patterns per organization, only terms | Medium | Extend the detector; the taint boundary does not depend on it |
+| C7, C8 | Data split across fields can still pass: reordered, interleaved, personal data in more than 4 parts, digits spread over number fields. Repaired 2026-12-23: credentials in five or more parts are found, and an organization can add its own patterns (`docs/platform/TOOLS.md`) | Medium | Extend the detector; the taint boundary does not depend on it |
 | C9 | The outbound guard for adapters is not a sandbox: hostile code inside AIF, or a native add-on, can undo it | Medium | Run adapters in a separate account or container |
 | C10, OR-15 | Every tool has an explicit kind, but whether it is the right one is only checked by name | Medium | A person reviews the kinds; provider descriptions |
 | H-1 | Host runtime never run on Windows or Mac | Medium | Test on real computers |
@@ -61,9 +62,9 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | H-4 | The live database is not encrypted; automatic backups stay on the same computer unless a folder elsewhere is set; the recovery points of the Recovery agent are not encrypted | Medium | Disk encryption; set `backup.folder` |
 | QR15-8 | Old environment residue may hold disposable passwords and personal data | Medium | Owner decides. Do not open or clean without that |
 | G-1 | The `dashboard/BATCH*` reports are not protected paths in the change pipeline | Low | Add them. The criteria files and `CLAUDE.md` are now protected |
-| G-2 | Tags are not signed; no hosted build or protected branch | Medium | Needs a hosted home for the repository |
+| G-2 | Tags are not signed; no protected branch. Since 2026-12-24 the tests run on GitHub for every push (`.github/workflows/ci.yml`) | Medium | Protect the main branch; sign tags |
 | G-3 | Registry signatures of the 99 packages were not checked: this environment blocks `tuf-repo-cdn.sigstore.dev`. SHA-512 hashes and known vulnerabilities were checked | Low | Run `node verification/supply-chain.mjs` where that address is allowed |
-| T-2 | `test/auth/password.test.ts`, "a derivation that exceeds its deadline", fails on an overloaded computer (about 7 of 24 with 8 copies at once, also on the untouched checkpoint; 0 of 5 alone). The product refuses, as it should; the test's 150 ms is short for starting a new worker | Low | Do not run other heavy work beside the suite |
+| T-2 | `test/auth/password.test.ts`, "a derivation that exceeds its deadline", fails on an overloaded computer (about 7 of 24 with 8 copies at once, also on the untouched checkpoint; 0 of 5 alone). The product refuses, as it should. The test's 150 ms were short for starting a new worker; since 2026-12-23 it allows one second | Low | Do not run other heavy work beside the suite |
 
 ## Closed on 2026-12-22, second part (owner's mandate to decide and complete)
 Every one was shown with an attack first. All were found by the author.
