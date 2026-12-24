@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-First public version. An early preview, not for production: no independent security review, and the interfaces can change.
+First public release of the rewritten engine (v0.1.0). An early preview, not for production: no independent security review, and the interfaces can change.
 
 **Included**
 - Engine: grants, policies, task contracts, amount and destination limits, exact approvals, kill switch, signed audit chain; in memory or on SQLite with rollback protection.

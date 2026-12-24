@@ -159,7 +159,7 @@ Please do not report a vulnerability in a public issue. Use **Report a vulnerabi
 
 ## Development & Attribution
 
-The maintainer, [Concierge21](https://github.com/Concierge21), sets the goals, security requirements and limits. Claude Code did most of the design, implementation and testing, often in long autonomous sessions. The Git history shows this: the commits up to 0.1.0 name Claude as author and committer. From then on, a commit written with an AI tool carries a `Co-authored-by` line for that tool. All audits listed here were made by the same author as the code; none is independent. The numbered reports in the main folder are kept as they were written and can be out of date.
+The maintainer, [Concierge21](https://github.com/Concierge21), sets the goals, security requirements and limits. Claude Code did most of the design, implementation and testing, often in long autonomous sessions. The Git history shows this: the commits up to 0.1.0 name Claude as author and committer, except one documentation commit by the maintainer. From then on, a commit written with an AI tool carries a `Co-authored-by` line for that tool. All audits listed here were made by the same author as the code; none is independent. The numbered reports in the main folder are kept as they were written and can be out of date.
 
 ## Contributing and license
 
