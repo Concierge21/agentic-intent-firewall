@@ -10,7 +10,11 @@ First public version. An early preview, not for production: no independent secur
 - Isolated connectors that hold the provider passwords.
 - Linux: agent rooms that AIF examines, and a boundary around AIF's own keys.
 - Dashboard with a required second factor for approvals.
-- Attack lab with eight scenarios, also in the terminal: `npm run demo`.
+- Attack lab with eight scenarios: `npm run demo`, and as a scorecard `npm run lab:report` (table, Markdown, JSON).
+- Your own attack as a JSON file against the real engine: `npm run lab:run`.
+- Three examples that check themselves: `npm run test:examples`.
+- A threat model with the test and the known gap for each threat: `docs/THREAT_MODEL.md`.
+- `npm pack` makes a package with JavaScript and types. It is not published on npm.
 
 **Known limits**
 - Agents are accepted on Linux only, with AIF started as root inside its boundary. `npm start` only watches.

@@ -1,17 +1,76 @@
 {
   "name": "agentic-intent-firewall",
   "version": "0.1.0",
-  "description": "Independent enforcement proxy between AI agents and business systems (enforcement core).",
+  "description": "Decides outside the model whether an AI agent may run a tool call: task contracts, limits, exact human approvals, signed audit. Early preview, not for production.",
+  "keywords": [
+    "ai-agents",
+    "agent-security",
+    "mcp",
+    "model-context-protocol",
+    "prompt-injection",
+    "least-privilege",
+    "policy-enforcement",
+    "human-in-the-loop",
+    "audit-log",
+    "firewall"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Concierge21/agentic-intent-firewall.git"
+  },
+  "homepage": "https://github.com/Concierge21/agentic-intent-firewall#readme",
+  "bugs": {
+    "url": "https://github.com/Concierge21/agentic-intent-firewall/issues"
+  },
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./agent": {
+      "types": "./dist/owner/protocol.d.ts",
+      "default": "./dist/owner/protocol.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/gateway.d.ts",
+      "default": "./dist/mcp/gateway.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite/index.d.ts",
+      "default": "./dist/sqlite/index.js"
+    },
+    "./audit": {
+      "types": "./dist/audit.d.ts",
+      "default": "./dist/audit.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "aif-lab-report": "dist/lab/report.js",
+    "aif-lab-run": "dist/lab/run.js"
+  },
+  "files": [
+    "dist",
+    "examples/custom-scenario.json",
+    "CHANGELOG.md"
+  ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "start": "node launch/prepare.mjs && node --no-warnings src/host/main.ts",
     "demo": "node --no-warnings src/lab/demo.ts",
+    "lab:report": "node --no-warnings src/lab/report.ts",
+    "lab:run": "node --no-warnings src/lab/run.ts",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "build:dashboard": "tsc -p dashboard/tsconfig.app.json",
     "test:dashboard": "npm run build:dashboard && node --test \"dashboard/test/*.test.ts\"",
+    "test:examples": "node examples/run-all.mjs",
     "test": "node --test \"test/**/*.test.ts\"",
     "bench": "node bench/bench.ts",
     "typecheck": "tsc --noEmit",

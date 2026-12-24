@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "declaration": true, "rewriteRelativeImportExtensions": true, "rootDir": "src", "outDir": "dist" },
+  "include": [],
+  "files": ["src/index.ts", "src/owner/protocol.ts", "src/mcp/gateway.ts", "src/sqlite/index.ts", "src/lab/report.ts", "src/lab/run.ts"]
+}

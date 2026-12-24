@@ -11,9 +11,13 @@ node_modules/
 *.token
 *.log
 .aif-host/
+# built by "npm pack"
+/dist/
+*.tgz
 # built from dashboard/src by "npm run build:dashboard"
 /dashboard/public/*.js
 !/dashboard/public/boot.js
 !/dashboard/public/pair.js
 # draft of an application, kept on this computer only
 /OSS_APPLICATION_DRAFT.md
+/LAUNCH_KIT.md

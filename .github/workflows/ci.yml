@@ -23,9 +23,14 @@ jobs:
       # the image's fstab is newer than systemd's copy; "mount" would say so in every terminal
       - run: sudo systemctl daemon-reload
       - run: npm ci
+      - run: npm audit --omit=dev
       - run: npm run typecheck
+      - run: npm run build
       - run: npm run demo
+      - run: npm run lab:report -- --markdown
+      - run: npm run test:examples
       - run: npm test
+      - run: npm run build:dashboard
       - run: npm run test:dashboard
       - run: npm run test:sqlite
   root:

@@ -99,7 +99,7 @@ export function resolveRange(q: RangeQuery, now: number): { from: number; to: nu
   return { from, to, bucketMs };
 }
 
-interface CodeTally { code: string; count: number; worstSeverity: string; bySeverity: Record<string, number>; firstAt: number; lastAt: number }
+export interface CodeTally { code: string; count: number; worstSeverity: string; bySeverity: Record<string, number>; firstAt: number; lastAt: number }
 const tally = (m: Map<string, CodeTally>, code: string, severity: string, ts: number) => {
   const t = m.get(code) ?? { code, count: 0, worstSeverity: severity, bySeverity: {}, firstAt: ts, lastAt: ts };
   t.count++; inc(t.bySeverity, severity);

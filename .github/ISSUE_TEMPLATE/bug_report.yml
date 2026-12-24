@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as described. Not for vulnerabilities.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Did a call run that AIF should have refused?** Please do not open an issue. Use **Report a vulnerability** under the Security tab.
+        Remove secrets, names and addresses from everything you paste.
+  - type: textarea
+    id: what
+    attributes: { label: "What happened, and what did you expect?" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to repeat it, description: 'Commands or a scenario file for "npm run lab:run"' }
+    validations: { required: true }
+  - type: textarea
+    id: output
+    attributes: { label: Output, render: text }
+  - type: input
+    id: version
+    attributes: { label: AIF version or commit }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: System and Node version, placeholder: "Ubuntu 24.04 x64, Node 22.24.0" }
+    validations: { required: true }
+  - type: dropdown
+    id: account
+    attributes: { label: Started as, options: [ordinary user, root, inside the boundary] }
+    validations: { required: true }
