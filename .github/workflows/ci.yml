@@ -38,6 +38,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with: { node-version: 22 }
       - run: sudo systemctl daemon-reload
+      # Ubuntu's own protection of program memory is off here: AIF's boundary has to hold without that help,
+      # and the control of the test has to see an unprotected program
+      - run: sudo sysctl -w kernel.yama.ptrace_scope=0
       # The boundary refuses AIF or Node in a place that other accounts can change. On this image /opt and Node's folder are such places
       - name: Copy AIF and Node to a folder that only root can change
         run: |
