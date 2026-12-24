@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  user:
+    name: Ordinary user
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with: { node-version: 22 }
+      # Ubuntu 24.04 closes user namespaces to ordinary programs; connectors and agent rooms are built with them
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run demo
+      - run: npm test
+      - run: npm run test:dashboard
+      - run: npm run test:sqlite
+  root:
+    name: Root, with the boundary tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with: { node-version: 22 }
+      # the boundary refuses program files that others can change, so they are copied to a folder of root
+      - run: sudo cp -r --no-preserve=ownership "$GITHUB_WORKSPACE" /opt/aif
+      - run: sudo env "PATH=$PATH" npm --prefix /opt/aif ci
+      - run: cd /opt/aif && sudo env "PATH=$PATH" npm test

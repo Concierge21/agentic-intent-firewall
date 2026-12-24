@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0
+
+First public version. An early preview, not for production: no independent security review, and the interfaces can change.
+
+**Included**
+- Engine: grants, policies, task contracts, amount and destination limits, exact approvals, kill switch, signed audit chain; in memory or on SQLite with rollback protection.
+- MCP gateway and HTTP API with five-minute credentials and signed requests.
+- Isolated connectors that hold the provider passwords.
+- Linux: agent rooms that AIF examines, and a boundary around AIF's own keys.
+- Dashboard with a required second factor for approvals.
+- Attack lab with eight scenarios, also in the terminal: `npm run demo`.
+
+**Known limits**
+- Agents are accepted on Linux only, with AIF started as root inside its boundary. `npm start` only watches.
+- The speed target (99 of 100 calls under 50 ms) is missed at 32 calls at once: about 100 ms.
+- Tested with simulated providers on one computer.
+- Open findings: [SECURITY_FINDINGS.md](SECURITY_FINDINGS.md).

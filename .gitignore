@@ -15,3 +15,5 @@ node_modules/
 /dashboard/public/*.js
 !/dashboard/public/boot.js
 !/dashboard/public/pair.js
+# draft of an application, kept on this computer only
+/OSS_APPLICATION_DRAFT.md

@@ -2,6 +2,7 @@
   "name": "agentic-intent-firewall",
   "version": "0.1.0",
   "description": "Independent enforcement proxy between AI agents and business systems (enforcement core).",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -10,6 +11,7 @@
     "start": "node launch/prepare.mjs && node --no-warnings src/host/main.ts",
     "demo": "node --no-warnings src/lab/demo.ts",
     "build:dashboard": "tsc -p dashboard/tsconfig.app.json",
+    "test:dashboard": "npm run build:dashboard && node --test \"dashboard/test/*.test.ts\"",
     "test": "node --test \"test/**/*.test.ts\"",
     "bench": "node bench/bench.ts",
     "typecheck": "tsc --noEmit",
