@@ -20,6 +20,8 @@ jobs:
         with: { node-version: 22 }
       # Ubuntu 24.04 closes user namespaces to ordinary programs; connectors and agent rooms are built with them
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # the image's fstab is newer than systemd's copy; "mount" would say so in every terminal
+      - run: sudo systemctl daemon-reload
       - run: npm ci
       - run: npm run typecheck
       - run: npm run demo
@@ -35,7 +37,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with: { node-version: 22 }
-      # the boundary refuses program files that others can change, so they are copied to a folder of root
-      - run: sudo cp -r --no-preserve=ownership "$GITHUB_WORKSPACE" /opt/aif
-      - run: sudo env "PATH=$PATH" npm --prefix /opt/aif ci
-      - run: cd /opt/aif && sudo env "PATH=$PATH" npm test
+      - run: sudo systemctl daemon-reload
+      # The boundary refuses AIF or Node in a place that other accounts can change. On this image /opt and Node's folder are such places
+      - name: Copy AIF and Node to a folder that only root can change
+        run: |
+          sudo install -d -m 755 /srv/aif /srv/node
+          sudo cp -r --no-preserve=ownership "$GITHUB_WORKSPACE/." /srv/aif
+          sudo cp -r --no-preserve=ownership "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")/." /srv/node
+          sudo chmod -R go-w /srv/aif /srv/node
+          namei -l /srv/aif /srv/node/bin/node
+      - run: cd /srv/aif && sudo env PATH=/srv/node/bin:/usr/sbin:/usr/bin:/sbin:/bin npm ci
+      - run: cd /srv/aif && sudo env PATH=/srv/node/bin:/usr/sbin:/usr/bin:/sbin:/bin npm test

@@ -37,7 +37,11 @@ test('7: wrong address, forged headers, guessed codes and floods are refused', a
   assert.equal((await w.out('GET', '/host/pair', undefined, {}, 'other.example')).status, 421); w.flag('client-ip', '198.51.100.7');
   const c = (await w.local('POST', '/host/api/pair/new', { name: 'Guess' })).json.data; const g: number[] = []; for (let i = 0; i < 9; i++) g.push((await w.out('POST', '/host/api/pair', { code: 'WRONGCODE' + i }, { 'cf-connecting-ip': `203.0.113.${i}` })).status); assert.deepEqual(g.slice(0, 6), Array(6).fill(403)); assert.deepEqual(g.slice(6), [429, 429, 429], 'forged client addresses do not reset the limit');
   w.flag('client-ip', '198.51.100.8'); assert.equal((await w.out('POST', '/host/api/pair', { code: c.code.toLowerCase().replace(/(.{5})/, '$1 ') })).status, 200, 'an attacker elsewhere did not lock the owner out'); assert.equal((await w.out('POST', '/host/api/pair', { code: c.code })).status, 403, 'a code works once');
-  w.flag('client-ip', '198.51.100.9'); const many = await Promise.all(Array.from({ length: 140 }, () => w.out('GET', '/host/pair').then((r) => r.status))); assert.ok(many.includes(429)); w.flag('client-ip', '198.51.100.10'); assert.equal((await w.out('GET', '/host/pair')).status, 200);
+  w.flag('client-ip', '198.51.100.9'); const many: number[] = [], t0 = Date.now();
+  // in waves below the gate's 100 connections: all at once, the connection limit can drop the excess before the request limit answers
+  for (let i = 0; i < 4; i++) many.push(...await Promise.all(Array.from({ length: 40 }, () => w.out('GET', '/host/pair').then((r) => r.status))));
+  const passed = many.filter((x) => x === 200).length, allowed = 100 + Math.ceil((Date.now() - t0) / 200); assert.ok(many.includes(429)); assert.ok(passed <= allowed, `${passed} passed, at most ${allowed} may`); assert.deepEqual(many.filter((x) => x !== 200 && x !== 429), []);
+  w.flag('client-ip', '198.51.100.10'); assert.equal((await w.out('GET', '/host/pair')).status, 200);
   const log = fs.readFileSync(w.p.at('access.log'), 'utf8'); assert.match(log, /198\.51\.100\.7/); assert.doesNotMatch(log, /203\.0\.113/); assert.doesNotMatch(log, new RegExp(c.code)); assert.doesNotMatch(log, new RegExp(w.password)); assert.doesNotMatch(log, /Bearer|dev_[0-9a-f]{16}\./); w.flag('client-ip', null);
 });
 test('AIF sees the real client address, so its own sign-in limits and audit stay correct', async () => {
