@@ -79,7 +79,9 @@ test('kill -9 between authorize and execute: the authorization is still good exa
 test('workers killed at random during a payment stream: the database stays consistent (every committed claim has its audit entry, ledger row and reservation)', async () => {
   const w = mpWorld(); const s = w.session();
   const procs = await Promise.all([0, 1, 2, 3].map((i) => launch({ ...base(w, s.id), scenario: 'refunds', n: 120, base: 1000 * (i + 1), payDelayMs: 15 })));
-  await sleep(600); procs[0].child.kill('SIGKILL'); procs[1].child.kill('SIGKILL');                                       // two die mid-stream
+  // two die mid-stream: each has paid at least ten times and none has finished, however fast this computer is
+  const paidBy = (p: { child: { pid?: number } }) => w.fw.executions.list('orgA').filter((e) => e.idemKey?.startsWith(`${p.child.pid}-`) && e.state === 'SUCCEEDED').length; for (const end = Date.now() + 60_000; procs.slice(0, 2).some((p) => paidBy(p) < 10);) { assert.ok(Date.now() < end, 'no payments'); await sleep(10); }
+  procs[0].child.kill('SIGKILL'); procs[1].child.kill('SIGKILL');
   await Promise.all(procs.map((p) => p.exited));
   await sleep(300);
   const fw2 = fresh(w, { staleExecutionMs: 100 });                                                                         // recovery of whatever the dead ones left in flight

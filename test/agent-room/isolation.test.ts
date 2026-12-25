@@ -20,6 +20,7 @@ import { sha256 } from '../../src/crypto.ts';
 const LINUX = { skip: process.platform === 'linux' ? false : 'needs Linux' }; const ROOT = process.getuid?.() === 0;
 const ends: Array<() => unknown> = []; after(async () => { for (const f of ends.reverse()) await f(); });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-iso-')); fs.chmodSync(dir, 0o755); const priv = path.join(dir, 'private'); fs.mkdirSync(priv, { mode: 0o700 }); const work = path.join(dir, 'work'); fs.mkdirSync(work); if (ROOT) fs.chownSync(work, 60_599, 60_599);
+const until = async (f: () => boolean) => { for (const end = Date.now() + 10_000; !f();) { if (Date.now() > end) throw new Error('not within 10 s: ' + f); await new Promise((r) => setTimeout(r, 10)); } };
 const entries = (w: any, type: string) => (w.fw.audit.query('orgA') as any[]).filter((e) => e.type === type);
 const NOW = Date.parse('2026-01-01T00:00:00Z'), H = 3_600_000; const good = { agents: ['agt_1'], until: '2026-01-01T08:00:00Z', reason: 'local trial with simulated systems' };
 
@@ -97,9 +98,9 @@ test('over the engine socket: saying "room" is not enough, a verified room works
   const other = new EngineClient(p); ends.push(() => other.close()); assert.equal((await other.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room counts for its own connection only');
   await assert.rejects(other.agentOutboundRecord(w.apiKey, s, { host: 'made.up.example', refused: 'AIF_SECRET' }), /agent room/); assert.equal(entries(w, 'agent.outbound_refused').length, 0, 'nobody outside the room writes into its record');
   assert.deepEqual(await c.agentOutboundPermit(w.apiKey, s), { terms: [] }); w.fw.setKillSwitch('adminA', 'orgA', true); await assert.rejects(c.agentOutboundPermit(w.apiKey, s), /kill switch/); w.fw.setKillSwitch('adminA', 'orgA', false);
-  await own.close(); const again = await serveEngine(w.fw, { socketPath: p, secret: [priv] }); ends.push(() => again.close()); await new Promise((r) => setTimeout(r, 200));      // the engine restarted: the room is examined again, without being asked
+  await own.close(); const again = await serveEngine(w.fw, { socketPath: p, secret: [priv] }); ends.push(() => again.close()); await until(() => (c as any).conn === undefined);      // the engine restarted and the agent's side has noticed: at the next call the room is examined again, without being asked
   assert.equal((await c.submit(q)).status, 'EXECUTED'); assert.equal(entries(w, 'agent.room_verified').length, 2);
-  x.k.kill('SIGKILL'); await new Promise((r) => x.k.on('close', r)); await new Promise((r) => setTimeout(r, 200)); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room has ended'); assert.equal(w.crm.calls.length, 2);
+  x.k.kill('SIGKILL'); await until(() => !fs.existsSync(`/proc/${x.room!.pid}`)); assert.equal((await c.submit(q)).findings[0].code, 'AGENT_NOT_ISOLATED', 'the room has ended'); assert.equal(w.crm.calls.length, 2);
 });
 test('the filter for system calls: known on both processors, and it refuses what it should', LINUX, () => {
   assert.ok(syscallFilter('x64')); assert.ok(syscallFilter('arm64')); assert.notEqual(syscallFilter('x64'), syscallFilter('arm64')); assert.equal(syscallFilter('riscv64'), undefined); if (process.arch !== 'x64') return;

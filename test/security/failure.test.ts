@@ -14,7 +14,8 @@ import { anchorDirTmp } from '../sqlite/rb.ts';
 const codes = (o: { findings: Array<{ code: string }> }) => o.findings.map((f) => f.code);
 const sqliteWorld = (extra: Record<string, unknown> = {}) => { const backend = openSqliteBackend({ path: tmpDb(), key: SECRET, anchorDir: anchorDirTmp() }); return Object.assign(world({ ...extra, fw: { ...(extra.fw as object), backend } } as any), { backend }); };
 const both = [['memory', (e: Record<string, unknown> = {}) => world(e as any)], ['sqlite', sqliteWorld]] as const;
-const tick = () => new Promise((r) => setTimeout(r, 30));
+/** The late answer has been dealt with: AIF wrote it into the audit, whatever it made of it. */
+const lateRecorded = async (w: any) => { const n = () => w.fw.audit.query('orgA').filter((e: any) => String(e.type).startsWith('execution.late_result')).length; for (const end = Date.now() + 10_000; !n();) { if (Date.now() > end) throw new Error('the late answer was never recorded'); await new Promise((r) => setTimeout(r, 5)); } };
 
 for (const [name, mk] of both) {
   test(`[B4-F4][${name}] a late provider success that contradicts an administrator's FAILED reconciliation is never discarded: audited, incident raised, the spend counted again`, async () => {
@@ -26,7 +27,7 @@ for (const [name, mk] of both) {
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-1')!.id;
     w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'operator believed nothing was charged');
     assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 0, 'the (wrong) FAILED verdict released the reservation');
-    finish({ refunded: 80 }); await tick();
+    finish({ refunded: 80 }); await lateRecorded(w);
     const conflict = w.fw.audit.query('orgA', { type: 'execution.late_result_conflict' });
     assert.equal(conflict.length, 1, 'the positive evidence is recorded'); assert.equal(conflict[0].data.executionId, id);
     assert.ok(w.fw.backend.incidents.list('orgA').some((i) => i.summary.includes(id) && i.category === 'Execution outcome unknown' && /resolved as FAILED/.test(i.summary)));
@@ -45,7 +46,7 @@ for (const [name, mk] of both) {
     const s = w.session(); await w.refund(s.id, 30, 'late-s');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-s')!.id;
     w.fw.resolveExecution(w.A.admin, 'orgA', id, 'SUCCEEDED', 'provider dashboard shows the refund');
-    finish({ refunded: 30 }); await tick();
+    finish({ refunded: 30 }); await lateRecorded(w);
     assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 30); assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result_conflict' }).length, 0);
     assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result' }).filter((e) => e.data.executionId === id).length, 1);
   });
@@ -56,7 +57,7 @@ for (const [name, mk] of both) {
     w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => late } as any);
     const s = w.session(); assert.equal((await w.refund(s.id, 25, 'late-u')).executionState, 'UNKNOWN');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-u')!.id;
-    finish({ refunded: 25 }); await tick();
+    finish({ refunded: 25 }); await lateRecorded(w);
     assert.equal(w.fw.executions.get(id)!.state, 'SUCCEEDED', 'the late success is evidence the operation happened');
     assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 25);
     assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result' }).filter((e) => e.data.executionId === id).length, 1);

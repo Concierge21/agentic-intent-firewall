@@ -146,8 +146,9 @@ test('AIF cannot reach its database: no answer from memory, nothing runs', async
 });
 
 /* ---- several processes, one database, real clock */
-const procs = async (w: ReturnType<typeof mpWorld>, cs: object[]) => { const goFile = path.join(path.dirname(w.path), `go-${++n}`); const ps = cs.map((c) => { const k = spawn(process.execPath, ['--no-warnings', path.join(import.meta.dirname, '../workers/credential-worker.ts'), JSON.stringify({ path: w.path, key: SECRET, goFile, ...c })], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; k.stdout.on('data', (d) => (out += d)); return { k, out: () => out, done: new Promise<any>((ok, no) => k.on('close', () => { const m = /RESULT (.*)/.exec(out); if (m) ok(JSON.parse(m[1])); else no(new Error('worker: ' + out)); })) }; });
-  while (!ps.every((p) => p.out().includes('READY'))) { if (ps.some((p) => p.k.exitCode !== null)) throw new Error('a worker ended early'); await new Promise((r) => setTimeout(r, 10)); } fs.writeFileSync(goFile, ''); return ps.map((p) => p.done); };
+const procs = async (w: ReturnType<typeof mpWorld>, cs: object[], word = '') => { const goFile = path.join(path.dirname(w.path), `go-${++n}`); const ps = cs.map((c) => { const k = spawn(process.execPath, ['--no-warnings', path.join(import.meta.dirname, '../workers/credential-worker.ts'), JSON.stringify({ path: w.path, key: SECRET, goFile, ...c })], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; k.stdout.on('data', (d) => (out += d)); return { k, out: () => out, done: new Promise<any>((ok, no) => k.on('close', () => { const m = /RESULT (.*)/.exec(out); if (m) ok(JSON.parse(m[1])); else no(new Error('worker: ' + out)); })) }; });
+  while (!ps.every((p) => p.out().includes('READY'))) { if (ps.some((p) => p.k.exitCode !== null)) throw new Error('a worker ended early'); await new Promise((r) => setTimeout(r, 10)); } fs.writeFileSync(goFile, '');
+  while (word && !ps.every((p) => p.out().includes(word))) { if (ps.some((p) => p.k.exitCode !== null)) throw new Error('a worker ended early'); await new Promise((r) => setTimeout(r, 5)); } return ps.map((p) => p.done); };
 const mp = () => { const w = mpWorld({ limits: { perMinute: 1_000_000 }, fw: { legacyAgentKeys: undefined } }); const s = w.session().id; const h = enrollWith(w, ticket(w, s), 'in-process'); return { w, s, h, jwk: (h.key as any).key.export({ format: 'jwk' }) }; };
 test('six AIF processes: one copied payment request pays once', { timeout: 60_000 }, async () => {
   const { w, s, h } = mp(); const q = reqOf(s, 'issue_refund', { customer_id: 7, amount: 5 }, { idempotencyKey: 'once' }); const proof = h.key.proof(h.c.credentialId, 'submit', PAYLOAD.submit(q), Date.now() + 5_000);
@@ -158,6 +159,6 @@ test('six AIF processes: six holders renew one credential at the same moment. At
   assert.equal(w.fw.listAgentCredentials('adminA', 'orgA').length, 0); void s; w.fw.close();
 });
 test('three AIF processes serve one agent; a fourth revokes it: no process starts anything after the revocation', { timeout: 60_000 }, async () => {
-  const { w, s, h, jwk } = mp(); const ps = await procs(w, Array.from({ length: 3 }, () => ({ do: 'loop', credentialId: h.c.credentialId, jwk, sessionId: s }))); await new Promise((r) => setTimeout(r, 1200)); w.fw.revokeAgentCredential('adminA', 'orgA', h.c.credentialId, 'test'); const at = Date.now();
+  const { w, s, h, jwk } = mp(); const ps = await procs(w, Array.from({ length: 3 }, () => ({ do: 'loop', credentialId: h.c.credentialId, jwk, sessionId: s })), 'WORKING'); w.fw.revokeAgentCredential('adminA', 'orgA', h.c.credentialId, 'test'); const at = Date.now();
   const rs = await Promise.all(ps); for (const r of rs) { assert.ok(r.n > 1, 'it was working'); assert.match(r.code, /^(CREDENTIAL_(REVOKED|NOT_IN_FORCE)|STOPPED_DURING_CALL)$/); assert.ok(r.lastStart <= at, 'nothing began after the revocation was committed'); assert.ok(r.stopped - at < 2_000); } w.fw.close();
 });

@@ -62,11 +62,11 @@ test('one idempotency key cannot be reused concurrently for DIFFERENT operations
   assert.ok(rs.filter((r) => r.status !== 'EXECUTED').every((r) => codes(r).includes('IDEMPOTENCY_KEY_REUSE')));
 });
 test('identical operations under DIFFERENT keys never overlap in flight; a later one (after the first finished) is a legitimate new operation', async () => {
-  const w = world(); const s = w.session(); let inflight = 0, maxInflight = 0;
-  (w.pay as any).execute = async (tool: string, args: any) => { inflight++; maxInflight = Math.max(maxInflight, inflight); w.pay.calls.push({ tool, args }); await sleep(40); inflight--; return { refunded: args.amount }; };
-  const first = w.refund(s.id, 50, 'a'); await sleep(5);
+  const w = world(); const s = w.session(); let inflight = 0, maxInflight = 0; let began!: () => void, finish!: () => void; const running = new Promise<void>((r) => (began = r)), end = new Promise<void>((r) => (finish = r));
+  (w.pay as any).execute = async (tool: string, args: any) => { inflight++; maxInflight = Math.max(maxInflight, inflight); w.pay.calls.push({ tool, args }); began(); await end; inflight--; return { refunded: args.amount }; };
+  const first = w.refund(s.id, 50, 'a'); await Promise.race([running, first]);
   const second = await w.refund(s.id, 50, 'b');                                                  // same args, new key, while the first is still executing
-  assert.equal(codes(second)[0], 'IN_FLIGHT_DUPLICATE'); assert.equal(second.status, 'DENIED');
+  assert.equal(codes(second)[0], 'IN_FLIGHT_DUPLICATE'); assert.equal(second.status, 'DENIED'); assert.equal(inflight, 1, 'answered while the first is still under way'); finish();
   assert.equal((await first).status, 'EXECUTED');
   assert.equal((await w.refund(s.id, 50, 'c')).status, 'EXECUTED');                              // first is SUCCEEDED now: a distinct payment is allowed
   assert.equal(maxInflight, 1); assert.equal(w.pay.calls.length, 2);
@@ -99,13 +99,14 @@ test('with the circuit breaker active, a spend race still never overspends (the 
 
 /* ============ 4. token replay ============ */
 test('R5 regression: one execution token authorizes exactly one execution, even while the first is still running', async () => {
-  const w = world(); const s = w.session(); let inflight = 0, maxInflight = 0;
-  (w.pay as any).execute = async (tool: string, args: any) => { inflight++; maxInflight = Math.max(maxInflight, inflight); w.pay.calls.push({ tool, args }); await sleep(30); inflight--; return { refunded: args.amount }; };
+  const w = world(); const s = w.session(); let inflight = 0, maxInflight = 0; let began!: () => void, finish!: () => void; const running = new Promise<void>((r) => (began = r)), end = new Promise<void>((r) => (finish = r));
+  (w.pay as any).execute = async (tool: string, args: any) => { inflight++; maxInflight = Math.max(maxInflight, inflight); w.pay.calls.push({ tool, args }); began(); await end; inflight--; return { refunded: args.amount }; };
   const a = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 50 }, idempotencyKey: 'x' });
   const first = w.fw.execute(a.execToken!, { customer_id: 7, amount: 50 });
-  await sleep(5);                                                                                   // first is EXECUTING now
+  await Promise.race([running, first]);                                                             // first is EXECUTING now
   const rs = await Promise.all([1, 2, 3, 4, 5].map(() => w.fw.execute(a.execToken!, { customer_id: 7, amount: 50 })));
   assert.ok(rs.every((r) => codes(r)[0] === 'TOKEN_REPLAYED'));                                     // refused immediately: they do not wait and then run
+  assert.equal(inflight, 1, 'all five were answered while the first is still under way'); finish();
   assert.equal((await first).status, 'EXECUTED'); assert.equal(w.pay.calls.length, 1); assert.equal(maxInflight, 1);
   assert.equal(codes(await w.fw.execute(a.execToken!, { customer_id: 7, amount: 50 }))[0], 'TOKEN_REPLAYED');   // and after completion
 });
