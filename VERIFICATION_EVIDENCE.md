@@ -33,6 +33,7 @@ Tested in a new clone: `npm ci --ignore-scripts`, typecheck, dashboard build, co
 | **Short-lived agent credentials** (`bce0773`, clean clone) | **789 of 789** | **68 of 68** |
 | **Boundary around the engine, exact vouching** (first `3d9f5b7`; the final code: `README.md` of the checkpoint) | **811 of 811** | **68 of 68** |
 | Preparation of 0.1.0 (`649ef74`, clean clone, 2026-12-24): 790 in the suite, 28 for the dashboard | **818 of 818** | **68 of 68** |
+| Payments asked for twice (`b3c88cc`, branch, clean clone, 2026-12-25; not merged): `verification/PAYMENTS-2026-12-25.md` | 855 of 855 (suite only) | 68 of 68 |
 
 (*) The first run of one branch had 1 failure of 592: test T-2, which is sensitive to load (see `SECURITY_FINDINGS.md`). The repeat passed.
 (**) The password test with a deadline of 150 ms failed while other work ran on the same computer. AIF refused the sign-in, which is the safe direction.
