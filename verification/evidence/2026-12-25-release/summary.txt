@@ -16,3 +16,20 @@
 17:23:34 sabotage audit-findings exit 0 34 of 34 noticed
 17:24:52 sabotage authority-and-egress exit 0 28 of 28 noticed
 17:28:17 sabotage connector-host exit 0 21 of 21 noticed
+17:30:01 restarted after the computer was restarted
+17:39:29 commit ff2f94f4aa78ade858f9dad36e8104fb39af2cfa (older sabotage sets)
+17:42:56 sabotage default-deny exit 1 49 of 50 noticed
+17:45:31 sabotage engine-owner exit 0 10 of 10 noticed
+18:23:27 sabotage execution-boundary exit 0 38 of 38 noticed
+18:24:36 sabotage host-agents exit 0 11 of 11 noticed
+18:26:00 sabotage inspection-keys-backup exit 0 21 of 21 noticed
+18:26:03 sabotage org-patterns exit 0 11 of 11 noticed
+18:28:02 sabotage second-factor exit 0 36 of 36 noticed
+18:28:19 sabotage unsent exit 0 4 of 4 noticed
+18:30:01 sabotage vouching exit 0 17 of 17 noticed
+18:30:24 sabotage platform exit 0 # 42 mutants: 40 killed, 1 survived, 1 not applied
+18:32:36 sabotage waits exit 0 6 of 6 noticed
+18:32:36 done
+18:33:48 sabotage session 3 exit 0 killed 74 survived 7 of 84 lines
+19:01:43 sabotage host exit 0 40 of 40 noticed; not noticed: []
+19:01:43 finished-2

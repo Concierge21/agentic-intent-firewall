@@ -8,8 +8,8 @@ Code: `src/` as in `fa8bcd3` (public `main`), tests and documents on branch `sta
 | Kind | State | What |
 |---|---|---|
 | Unit and integration tests | **done** | complete suite: 792 tests (791 until the last one was added); SQLite subset 68 of 68; dashboard 28 of 28; examples pass |
-| Clean copies | **done** | as root 2 of 2 runs, 791 passed. As an ordinary user 3 of 3 runs, 779 passed, 0 failed, 12 skipped because they need root |
-| GitHub | **done** | both jobs green on each commit pushed: `e075689`, `d563d54`, `ff2f94f`. A computer that is not the author's, the same tests |
+| Clean copies | **done** | seven runs, 0 failures: as root three (791, 791, 792 passed), as an ordinary user four (779 three times, then 780; 12 skipped because they need root). The last of each kind on `f26d926` |
+| GitHub | **done** | both jobs green on each commit pushed: `e075689`, `d563d54`, `ff2f94f`, `f26d926`. A computer that is not the author's, the same tests |
 | Several processes | **done, one computer** | eight processes on one database file; six for a copied request; four for speed |
 | Browser | **done** | seven scripts, 215 checks, all pass |
 | Attacks | **done** | the 60 cases of the audit: 55 held, 1 through, 4 wait for a person; with exact vouching 59 and 1. Inside the boundary 14 of 14. New attempts: `audit/2026-12-25-priorities/`, `audit/2026-12-25-idempotency/` |
@@ -21,7 +21,7 @@ Code: `src/` as in `fa8bcd3` (public `main`), tests and documents on branch `sta
 | Real operation | **nothing** | never deployed, no users |
 
 **Two runs that failed, and why.** Two more runs as an ordinary user had 2 failures each (`agent-room`: start of a room; `host/units`: file rights). The author's script had used an account number
-that has no entry on the computer, and Node cannot name the home folder of such an account. AIF refused to start, which is right. With a real account: three clean runs. The two are not counted as clean.
+that has no entry on the computer, and Node cannot name the home folder of such an account. AIF refused to start, which is right. With a real account: four clean runs. The two are not counted as clean.
 A restart of the computer interrupted the sabotage sets; finished sets were kept, the interrupted one was begun again.
 
 **The two repaired tests alone:** Q6 69 more times, the eight-process test and its control 55 more times, on one to four processors: 0 failures. (69 earlier runs of the second one are not counted: the name given for it matched no test.)
@@ -34,7 +34,7 @@ A restart of the computer interrupted the sabotage sets; finished sets were kept
 | platform (internal agents) | 40 of 42; one not noticed, one no longer fits the code |
 | Session 3, of 2026-12-05 | 74 of 84; seven not noticed, three no longer fit the code |
 | `layers` (new, see below) | 8 of 8 |
-| host runtime | @HOST@ |
+| host runtime | 40 of 40, three controls pass |
 
 The Session 3 and platform sets had not been repeated since the short-lived credentials came. Each case that was not noticed was examined:
 

@@ -1,0 +1,44 @@
+C1 control passes local
+C2 control passes remote
+C3 control passes units
+H01 noticed src/host/gate.ts
+H02 noticed src/host/gate.ts
+H03 noticed src/host/gate.ts
+H04 noticed src/host/gate.ts
+H05 noticed src/host/gate.ts
+H06 noticed src/host/gate.ts
+H07 noticed src/host/gate.ts
+H08 noticed src/host/gate.ts
+H09 noticed src/host/gate.ts
+H10 noticed src/host/gate.ts
+H11 noticed src/host/gate.ts
+H12 noticed src/host/manager.ts
+H13 noticed src/host/manager.ts
+H14 noticed src/host/manager.ts
+H15 noticed src/host/manager.ts
+H16 noticed src/host/manager.ts
+H17 noticed src/host/manager.ts
+H18 noticed src/host/manager.ts
+H19 noticed src/host/manager.ts
+H20 noticed src/host/manager.ts
+H21 noticed src/host/manager.ts
+H22 noticed src/host/manager.ts
+H23 noticed src/host/manager.ts
+H24 noticed src/host/manager.ts
+H25 noticed src/host/child.ts
+H26 noticed src/host/service.ts
+H27 noticed src/host/service.ts
+H28 noticed src/host/queue.ts
+H29 noticed src/host/queue.ts
+H30 noticed src/host/devices.ts
+H31 noticed src/host/devices.ts
+H32 noticed src/host/devices.ts
+H33 noticed src/host/devices.ts
+H34 noticed src/host/providers.ts
+H35 noticed src/host/providers.ts
+H36 noticed dashboard/serve.mjs
+H37 noticed src/platform.ts
+H38 noticed src/host/browser.ts
+H39 noticed src/host/service.ts
+H40 noticed src/host/config.ts
+40 of 40 noticed; not noticed: []

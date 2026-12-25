@@ -3,6 +3,9 @@
 2026-12-23. Made by the same AI agent that wrote the code, on one Linux computer (4 CPUs, Node 22). **Not an independent review.**
 Older evidence: `completion/AIF_TEST_EVIDENCE_INDEX.md` and the reports it names.
 
+
+**Newest, 2026-12-25:** all kinds of evidence, all 15 criteria and all sabotage sets in one place: `verification/RELEASE-EVIDENCE-2026-12-25.md`.
+
 ## Verdict
 **C. ENGINEERING PARTIALLY COMPLETE — CRITICAL WORK REMAINS**
 
