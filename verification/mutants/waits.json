@@ -1,0 +1,63 @@
+{
+ "tests": [
+  "test/security/audit-attacks.test.ts",
+  "test/sqlite/multiprocess.test.ts"
+ ],
+ "timeoutMs": 120000,
+ "mutants": [
+  {
+   "id": "T01 in-flight rule gone from the ledger question",
+   "file": "src/sqlite/stores.ts",
+   "old": "AND side_effecting=1 AND state IN ('PENDING','EXECUTING','UNKNOWN') ORDER",
+   "new": "AND side_effecting=1 AND state IN ('UNKNOWN') ORDER",
+   "tests": [
+    "test/sqlite/multiprocess.test.ts"
+   ]
+  },
+  {
+   "id": "T02 in-flight rule gone from the claim transaction",
+   "file": "src/gateway.ts",
+   "old": "const b = this.executions.blocking(orgId, agent.id, spec.name, insp.argsHash);",
+   "new": "const b = undefined as any;",
+   "tests": [
+    "test/sqlite/multiprocess.test.ts"
+   ]
+  },
+  {
+   "id": "T03 a replaced credential counts as a stop",
+   "file": "src/credentials.ts",
+   "old": "|| r.revokedFor === 'replaced by a new enrollment'",
+   "new": "",
+   "tests": [
+    "test/security/audit-attacks.test.ts"
+   ]
+  },
+  {
+   "id": "T04 nobody watches for a stop during the call",
+   "file": "src/gateway.ts",
+   "old": "if (why) rej(new Error",
+   "new": "if (false) rej(new Error",
+   "tests": [
+    "test/security/audit-attacks.test.ts"
+   ]
+  },
+  {
+   "id": "T05 the connection is not cut",
+   "file": "src/gateway.ts",
+   "old": "if (why) ac.abort(); return why;",
+   "new": "return why;",
+   "tests": [
+    "test/security/audit-attacks.test.ts"
+   ]
+  },
+  {
+   "id": "T06 the late answer after a stop is not written down",
+   "file": "src/gateway.ts",
+   "old": "if (timedOut || stopped) this.watchLateResult",
+   "new": "if (timedOut) this.watchLateResult",
+   "tests": [
+    "test/security/audit-attacks.test.ts"
+   ]
+  }
+ ]
+}
