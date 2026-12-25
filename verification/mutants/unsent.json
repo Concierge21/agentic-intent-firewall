@@ -31,10 +31,24 @@
    ]
   },
   {
-   "id": "UN4 duplicates in flight allowed",
-   "file": "src/gateway.ts",
-   "old": "      if (b) return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'",
-   "new": "      if (b && b.state === 'UNKNOWN') return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'"
+   "id": "UN4 duplicates in flight allowed: both layers off (the old rule, and the operation rule of 2026-12-25)",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "      if (b) return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'",
+     "new": "      if (b && b.state === 'UNKNOWN') return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "p.args, argsHash, now))?.open) {",
+     "new": "p.args, argsHash, now)) && false) {"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "if (turn?.open) { const o",
+     "new": "if (false) { const o"
+    }
+   ]
   }
  ]
 }
