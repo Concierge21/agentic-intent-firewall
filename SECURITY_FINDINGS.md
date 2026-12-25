@@ -33,6 +33,15 @@ Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an inv
 | IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Open |
 | IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Open |
 
+## New on 2026-12-25: other fields, other languages
+`audit/2026-12-25-priorities/README.md`. The repair is ready on branch `security/2026-12-25-contexts` and changes the engine, so it waits for the owner.
+
+| ID | Finding | Severity | State |
+|---|---|---|---|
+| CTX-1 | A password in pieces passes when the pieces stand in different fields or tools, in the middle of a text, or between other codes (W1 to W4, W6) | Medium | Repaired on the branch, not merged |
+| CTX-2 | A sentence in a language without spaces, or joined by underscores, in a trusted system does not count as a stranger's text (H1 to H4) | Medium | Repaired on the branch, not merged |
+| CTX-3 | Still open: pieces in base64, more than 60 messages apart, by two agents or a day later; sentences cut into short texts or under five words (W5, W7 to W9, H5 to H7) | Medium | Open. Text detection cannot close it; limits, listed addresses and approvals have to |
+
 ## New on 2026-12-23, with the boundary
 
 | ID | Finding | Severity | State |

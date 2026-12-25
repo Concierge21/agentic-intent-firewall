@@ -1,0 +1,282 @@
+[
+ {
+  "kind": "memory",
+  "id": "R1",
+  "what": "same request again, after it succeeded",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "REPLAYED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R2",
+  "what": "same request again, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:DUPLICATE_OPERATION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R3",
+  "what": "new key, same details, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R4",
+  "what": "as R3, from a new session of the same agent",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N1",
+  "what": "new key, same details, after success",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "N2",
+  "what": "as N1, one hour later in a new session",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "N3",
+  "what": "another agent asks for the same refund after a lost answer",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "N4",
+  "what": "same invoice after a lost answer, only the free note differs; a person approves both",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "N5",
+  "what": "a person wrongly settles a lost answer as \"not paid\"; the agent tries again",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "L1",
+  "what": "legitimate: the provider refused for certain; a new try",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "L2",
+  "what": "legitimate: two different customers, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "L3",
+  "what": "legitimate: the customer really is owed the same amount twice (a person means it)",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "S1",
+  "what": "another agent uses the first agent's request id",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:REQUEST_ALREADY_EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "S2",
+  "what": "another agent takes a predictable request id first; the rightful payment must still run",
+  "wanted": 2,
+  "paid": 1,
+  "verdict": "NOT PAID",
+  "lastAnswer": "DENIED:REQUEST_CONFLICT",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R1",
+  "what": "same request again, after it succeeded",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "REPLAYED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R2",
+  "what": "same request again, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:DUPLICATE_OPERATION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R3",
+  "what": "new key, same details, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R4",
+  "what": "as R3, from a new session of the same agent",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N1",
+  "what": "new key, same details, after success",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "N2",
+  "what": "as N1, one hour later in a new session",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "N3",
+  "what": "another agent asks for the same refund after a lost answer",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "N4",
+  "what": "same invoice after a lost answer, only the free note differs; a person approves both",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "N5",
+  "what": "a person wrongly settles a lost answer as \"not paid\"; the agent tries again",
+  "wanted": 1,
+  "paid": 2,
+  "verdict": "PAID TOO OFTEN",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "L1",
+  "what": "legitimate: the provider refused for certain; a new try",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "L2",
+  "what": "legitimate: two different customers, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "L3",
+  "what": "legitimate: the customer really is owed the same amount twice (a person means it)",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "S1",
+  "what": "another agent uses the first agent's request id",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:REQUEST_ALREADY_EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "S2",
+  "what": "another agent takes a predictable request id first; the rightful payment must still run",
+  "wanted": 2,
+  "paid": 1,
+  "verdict": "NOT PAID",
+  "lastAnswer": "DENIED:REQUEST_CONFLICT",
+  "providerKeys": 1
+ }
+]
