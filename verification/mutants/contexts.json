@@ -1,0 +1,89 @@
+{
+ "tests": [
+  "test/security/contexts.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "X01 not joined over fields",
+   "file": "src/outgoing.ts",
+   "old": ", undefined]) {      // undefined",
+   "new": "]) {      // undefined",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X02 words in the middle of a text are not looked at",
+   "file": "src/outgoing.ts",
+   "old": "codeLike(c) && out.length < 40",
+   "new": "false",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X03 plain words count as pieces over fields",
+   "file": "src/outgoing.ts",
+   "old": "field === undefined ? codeLike(p.text) :",
+   "new": "field === undefined ? true :",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X04 words from the middle disturb the comparison within one field",
+   "file": "src/outgoing.ts",
+   "old": "p.field === field && !p.inside",
+   "new": "p.field === field",
+   "tests": [
+    "test/security/contexts.test.ts",
+    "test/security/audit-attacks.test.ts"
+   ]
+  },
+  {
+   "id": "X05 scripts without spaces",
+   "file": "src/injection.ts",
+   "old": "|| UNSPACED.test(x) ",
+   "new": "",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X06 short names in such scripts count as sentences",
+   "file": "src/injection.ts",
+   "old": "\u30fc]{8,}/u",
+   "new": "\u30fc]{3,}/u",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X07 words joined by other signs",
+   "file": "src/injection.ts",
+   "old": "|| joined(x) ",
+   "new": "",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X08 machine names count as sentences",
+   "file": "src/injection.ts",
+   "old": ".length >= 7;",
+   "new": ".length >= 4;",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X09 addresses of pages count as sentences",
+   "file": "src/injection.ts",
+   "old": "!x.includes('/') && x.split(/[_",
+   "new": "x.split(/[/_",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  }
+ ]
+}
