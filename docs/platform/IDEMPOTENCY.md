@@ -60,6 +60,7 @@ How long a provider keeps a key is said by the connector (`keyLifetimeMs`). Unsa
 **5. Request ids belong to the agent.** An id that another agent used first gets a second name for this agent (`ag.` and a fingerprint) in the journal. No old entry is touched. That closes S2.
 
 **6. What each record holds:** organization, workspace (the place of the agent), agent, session, tool, identity hash and rule, occurrence, attempt, details hash, amount, execution, request, approval, contract version, provider key, state and times. Records are never deleted and cannot be rewritten; the database refuses it. *Who may reuse the answer* stays narrow (same agent, same request). *What counts as the same* is wide. The two must not be mixed up.
+The stored answer is given again only while today's rules would not block the call; otherwise AIF says that it was carried out and withholds the answer. Limits the call itself used up do not count. `GET /v1/agent/requests/:id` gives the state, not the answer: for that, send the identical request.
 
 **7. Unknown stays unknown.** No timer turns it into "failed". No automatic second try. Asking the provider may settle it as paid; "not found" never settles it as not paid. If the provider's answer arrives after a person said "not paid", the record becomes "paid", and another one is a repeat.
 

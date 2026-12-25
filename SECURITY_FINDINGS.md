@@ -31,7 +31,7 @@ Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an inv
 | IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Repaired on the branch, **if the tool declares `operation.identity`**. Without it, still so |
 | IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Repaired on the branch while the provider keeps the key; after that a person decides |
 | IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Repaired on the branch |
-| IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Open |
+| IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Repaired on branch `security/2026-12-25-stored-answers` (on top of the payment branch), not merged. The state query gave the answer too, and patterns added later were not applied; both closed there |
 
 ## New on 2026-12-25: other fields, other languages
 `audit/2026-12-25-priorities/README.md`. The repair is ready on branch `security/2026-12-25-contexts` and changes the engine, so it waits for the owner.

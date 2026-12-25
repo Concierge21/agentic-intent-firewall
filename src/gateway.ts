@@ -142,7 +142,11 @@ interface ExecClaims {
   /** the credential that authorized this; it must still be in force when the action starts */
   crd?: string;
 }
+/** Refusals that are about doing it once more, and not about the call itself. They do not concern an answer the agent was entitled to; every other one holds it back, new ones included. */
+const ABOUT_REPEATING = new Set(['REQUEST_ALREADY_EXECUTED', 'DUPLICATE_OPERATION', 'IDEMPOTENCY_KEY_REUSE', 'IN_FLIGHT_DUPLICATE', 'UNRESOLVED_EXECUTION', 'RATE_LIMITED', 'LOOP_DETECTED', 'TOOL_RATE_LIMITED', 'KIND_RATE_LIMITED', 'DAILY_SPEND_LIMIT',
+  'INTENT_CUMULATIVE_AMOUNT', 'INTENT_CUMULATIVE_ACTIONS', 'INTENT_CUMULATIVE_TOOL', 'SESSION_RESUMED_ONLY']);
 interface Inspection {
+  /** codes of what blocked it */ blockedBy: string[];
   decision: Decision; risk: Risk; riskScore: number; riskFactors: string[]; reasons: string[]; findings: Finding[];
   matchedRules: string[]; agent: AgentRecord; session?: SessionRecord; spec?: ToolSpec; amount?: number;
   resource?: string; argsHash: string; policyVersion: number; approval?: Approval; facts?: Record<string, unknown>;
@@ -297,8 +301,12 @@ export class Firewall {
         if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active' && call.tools.has(String(req.tool))
             && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
           this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
-          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: j.requestId, executionId: j.executionId }, this.now());
-          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: redactTerms(j.outcome, this.dlpPolicyOf(agent.orgId).terms).value, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };   // S3: current org terms apply to replays too
+          // IDM-6: that it was carried out is always said, so that nobody tries again. The answer itself only while the same call would not be blocked today
+          const pol = this.policies.current(agent.orgId); const today = await this.inspect({ agent, call, session: sess, tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey, requestId: req.requestId, rules: pol.rules, policyVersion: pol.version, replay: true });
+          const why = [...new Set(today.blockedBy.filter((c) => !ABOUT_REPEATING.has(c)))];
+          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: j.requestId, executionId: j.executionId, ...(why.length ? { withheld: why.join() } : {}) }, this.now());
+          return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again', ...(why.length ? [`The answer is withheld: today's rules would block this call (${why.join(', ')})`] : [])], findings: [],
+            result: why.length ? undefined : redactTerms(j.outcome, termsOf(this.dlpPolicyOf(agent.orgId))).value, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; ${why.length ? 'its answer is withheld' : 'returning its stored outcome'}.` };   // the organization's words and patterns of today apply
         }
       }
       const pol = this.policies.current(agent.orgId);
@@ -588,7 +596,7 @@ export class Firewall {
     const { a, covers } = this.agentFor(apiKey, 'request', { requestId });
     const j = this.backend.intents.journal.get(a.orgId, journalId(this.backend.intents.journal, a.orgId, a.id, String(requestId)));
     if (!j || j.agentId !== a.id || !covers(this.executions.get(j.executionId)?.sessionId)) throw new AifError('NOT_FOUND', 'request');
-    return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt, outcome: j.state === 'COMPLETED' ? j.outcome : undefined };
+    return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt };      // not the answer: that has one way out, the identical request, where today's rules are checked (IDM-6)
   }
   intentContract(userId: string, orgId: string, sessionId: string): StoredContract | undefined {
     this.guard(userId, orgId, 'session:open');
@@ -1216,22 +1224,23 @@ export class Firewall {
 
   private async inspect(p: {
     agent: AgentRecord; /** absent only in a simulation */ call?: AgentCall; session: SessionRecord | undefined; tool: string; args: Record<string, unknown>;
-    idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number; simulation?: boolean;
+    idempotencyKey?: string; approvalId?: string; requestId?: string; rules: PolicyRule[]; policyVersion: number; simulation?: boolean; /** only asks whether the call of a finished request would be blocked today; what the session read since then does not count */ replay?: boolean;
   }): Promise<Inspection> {
     const now = this.now(); const { agent, session } = p;
     // snapshot what the decision is based on; claim() re-verifies it atomically at commit
-    const epoch0 = agent.epoch, agentTaint = p.simulation && session ? { tainted: session.tainted, injectionSuspected: session.injectionSuspected, marks: session.taintSources.length, from: [], unseenOnly: false } : session && session.agentId === agent.id ? this.registry.agentTaint(session) : { tainted: false, injectionSuspected: false, marks: 0, from: [], unseenOnly: true }, taint0 = agentTaint.marks, inj0 = agentTaint.injectionSuspected;
+    const epoch0 = agent.epoch, agentTaint = p.simulation && session ? { tainted: session.tainted, injectionSuspected: session.injectionSuspected, marks: session.taintSources.length, from: [], unseenOnly: false } : session && session.agentId === agent.id && !p.replay ? this.registry.agentTaint(session) : { tainted: false, injectionSuspected: false, marks: 0, from: [], unseenOnly: true }, taint0 = agentTaint.marks, inj0 = agentTaint.injectionSuspected;
     const org = this.registry.orgs.get(agent.orgId)!;
-    const findings: Finding[] = []; const reasons: string[] = [];
+    const findings: Finding[] = []; const reasons: string[] = []; const blockedBy: string[] = [];
     let decision = 'ALLOW' as Decision;
     const tighten = (d: Decision, code: string, detail: string, severity: Severity = 'medium') => {
       findings.push({ code, severity, detail }); reasons.push(detail);
+      if (d === 'BLOCK') blockedBy.push(code);
       if (RANK[d] > RANK[decision]) decision = d;
     };
     const argsHash = hashOf(p.args);
     let spec: ToolSpec | undefined;
     const done = (extra: Partial<Inspection> = {}): Inspection => ({
-      decision, risk: 'HIGH', riskScore: -1, riskFactors: ['not classified: rejected before risk assessment'], reasons, findings,
+      decision, risk: 'HIGH', riskScore: -1, riskFactors: ['not classified: rejected before risk assessment'], reasons, findings, blockedBy,
       matchedRules: [], agent, session, spec, argsHash, policyVersion: p.policyVersion, agentEpoch: epoch0, taintCount: taint0, injection: inj0, call: p.call, ...extra,
     });
 
@@ -1433,7 +1442,7 @@ export class Firewall {
   }
 
   private rejectOversize(agent: AgentRecord, req: ProtectedRequest, policyVersion: number): Inspection {
-    return { decision: 'BLOCK', risk: 'HIGH', riskScore: -1, riskFactors: ['not classified'], reasons: ['Request exceeds the maximum size'], findings: [{ code: 'REQUEST_TOO_LARGE', severity: 'medium', detail: 'Request exceeds the maximum size' }], matchedRules: [], agent, session: this.registry.sessions.get(req.sessionId), argsHash: 'oversize', policyVersion, agentEpoch: agent.epoch, taintCount: 0, injection: false };
+    return { decision: 'BLOCK', blockedBy: ['REQUEST_TOO_LARGE'], risk: 'HIGH', riskScore: -1, riskFactors: ['not classified'], reasons: ['Request exceeds the maximum size'], findings: [{ code: 'REQUEST_TOO_LARGE', severity: 'medium', detail: 'Request exceeds the maximum size' }], matchedRules: [], agent, session: this.registry.sessions.get(req.sessionId), argsHash: 'oversize', policyVersion, agentEpoch: agent.epoch, taintCount: 0, injection: false };
   }
 
   private async commit(req: ProtectedRequest, insp: Inspection, correlationId: string): Promise<Outcome & { execToken?: string }> {

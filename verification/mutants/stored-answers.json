@@ -1,0 +1,49 @@
+{
+ "tests": [
+  "test/security/stored-answers.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "SA1 the stored answer does not ask today's rules",
+   "file": "src/gateway.ts",
+   "old": "const why = [...new Set(today.blockedBy.filter((c) => !ABOUT_REPEATING.has(c)))];",
+   "new": "const why: string[] = [];"
+  },
+  {
+   "id": "SA2 withheld is said, but the answer is given",
+   "file": "src/gateway.ts",
+   "old": "result: why.length ? undefined : redactTerms(",
+   "new": "result: redactTerms("
+  },
+  {
+   "id": "SA3 limits this call used up hold it back",
+   "file": "src/gateway.ts",
+   "old": "today.blockedBy.filter((c) => !ABOUT_REPEATING.has(c))",
+   "new": "today.blockedBy"
+  },
+  {
+   "id": "SA4 the state query gives the answer",
+   "file": "src/gateway.ts",
+   "old": "updatedAt: j.updatedAt };      // not",
+   "new": "updatedAt: j.updatedAt, outcome: j.outcome };      // not"
+  },
+  {
+   "id": "SA5 only words, not patterns, of today",
+   "file": "src/gateway.ts",
+   "old": "redactTerms(j.outcome, termsOf(this.dlpPolicyOf(agent.orgId))).value",
+   "new": "redactTerms(j.outcome, this.dlpPolicyOf(agent.orgId).terms).value"
+  },
+  {
+   "id": "SA6 what was read since then holds it back",
+   "file": "src/gateway.ts",
+   "old": " && session.agentId === agent.id && !p.replay ?",
+   "new": " && session.agentId === agent.id ?"
+  },
+  {
+   "id": "SA8 the audit does not say that it was withheld",
+   "file": "src/gateway.ts",
+   "old": ", ...(why.length ? { withheld: why.join() } : {}) }",
+   "new": " }"
+  }
+ ]
+}
