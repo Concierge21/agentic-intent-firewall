@@ -79,8 +79,8 @@
   {
    "id": "AA16 pieces in sentences not seen",
    "file": "src/outgoing.ts",
-   "old": "const w = t.split(/\\s+/).at(-1) ?? '';",
-   "new": "const w = /\\s/.test(t) ? '' : t;"
+   "old": "w = words.pop() ?? '';",
+   "new": "w = words.length > 1 ? '' : words.pop() ?? '';"
   },
   {
    "id": "AA17 pieces stored readable",
