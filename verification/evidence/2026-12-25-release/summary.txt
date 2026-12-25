@@ -1,0 +1,18 @@
+17:00:58 commit b8519a216947208175a55d3637b9fcae71a83a13
+17:04:31 ordinary user 1 exit 0 212s # tests 791 # pass 779 # fail 0 # skipped 12 
+17:07:57 ordinary user 2 exit 0 206s # tests 791 # pass 779 # fail 0 # skipped 12 
+17:11:34 ordinary user 3 exit 0 217s # tests 791 # pass 779 # fail 0 # skipped 12 
+17:11:42 lab default exit 1 {"cases":60,"HELD":55,"BYPASS":1,"DOES NOT WORK":4,"auditChainOk":true}
+17:11:49 lab vouched exit 1 {"cases":60,"HELD":59,"BYPASS":1,"DOES NOT WORK":0,"auditChainOk":true}
+17:12:34 attacks exit 0 # tests 14 # pass 14 # fail 0 # skipped 0 
+17:12:49 sqlite exit 0 # tests 68 # pass 68 # fail 0 
+17:12:53 dashboard exit 0 # tests 28 # pass 28 # fail 0 
+17:12:54 examples exit 0
+17:15:49 sabotage agent-credentials exit 0 51 of 51 noticed
+17:19:46 sabotage agent-isolation exit 1 20 of 21 noticed
+17:20:14 sabotage approval-resume exit 0 16 of 16 noticed
+17:20:42 sabotage approval-step-up exit 0 16 of 16 noticed
+17:22:37 sabotage audit-attacks exit 0 30 of 30 noticed
+17:23:34 sabotage audit-findings exit 0 34 of 34 noticed
+17:24:52 sabotage authority-and-egress exit 0 28 of 28 noticed
+17:28:17 sabotage connector-host exit 0 21 of 21 noticed

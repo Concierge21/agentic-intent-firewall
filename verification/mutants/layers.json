@@ -1,0 +1,191 @@
+{
+ "tests": [
+  "test/session3/survivors.test.ts"
+ ],
+ "timeoutMs": 180000,
+ "mutants": [
+  {
+   "id": "LY1 kill switch: inspection and credential check",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "if (org.suspended) { tighten('BLOCK', 'ORG_SUSPENDED'",
+     "new": "if (false) { tighten('BLOCK', 'ORG_SUSPENDED'"
+    },
+    {
+     "file": "src/credentials.ts",
+     "old": "if (this.d.backend.registry.orgs.get(a.orgId)?.suspended !== false) no('ORG_SUSPENDED'",
+     "new": "if (false) no('ORG_SUSPENDED'"
+    }
+   ],
+   "tests": [
+    "test/enforcement.test.ts",
+    "test/http/agent-credentials.test.ts",
+    "test/security/authz.test.ts",
+    "test/security/failure.test.ts",
+    "test/security/stolen-credentials.test.ts",
+    "test/session3/survivors.test.ts"
+   ]
+  },
+  {
+   "id": "LY2 session of another agent: inspection, credential check and comparison with the credential",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "if (!session || session.orgId !== agent.orgId || session.agentId !== agent.id)",
+     "new": "if (!session)"
+    },
+    {
+     "file": "src/credentials.ts",
+     "old": "if (!s || s.orgId !== a.orgId || s.agentId !== a.id) return no(",
+     "new": "if (!s) return no("
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "      if (call.sessionId !== req.sessionId) {",
+     "new": "      if (false) {"
+    }
+   ],
+   "tests": [
+    "test/enforcement.test.ts",
+    "test/http/agent-credentials.test.ts",
+    "test/security/authz.test.ts",
+    "test/security/failure.test.ts",
+    "test/security/stolen-credentials.test.ts",
+    "test/session3/survivors.test.ts"
+   ]
+  },
+  {
+   "id": "LY3 session at its end: inspection and credential checks",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "if (session.expiresAt <= now) { tighten",
+     "new": "if (false) { tighten"
+    },
+    {
+     "file": "src/credentials.ts",
+     "old": "if (s.expiresAt <= now) no('SESSION_EXPIRED'",
+     "new": "if (false) no('SESSION_EXPIRED'"
+    },
+    {
+     "file": "src/credentials.ts",
+     "old": "&& !!s && s.expiresAt > now; }",
+     "new": "&& !!s; }"
+    }
+   ],
+   "tests": [
+    "test/enforcement.test.ts",
+    "test/http/agent-credentials.test.ts",
+    "test/security/authz.test.ts",
+    "test/security/failure.test.ts",
+    "test/security/stolen-credentials.test.ts",
+    "test/session3/survivors.test.ts"
+   ]
+  },
+  {
+   "id": "LY4 organization's words in a result",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "const rt = redactTerms(red.value, termsOf(this.dlpPolicyOf(org)));",
+     "new": "const rt = { value: red.value, redacted: 0 };"
+    }
+   ],
+   "tests": [
+    "test/agent-room/isolation.test.ts",
+    "test/agent-room/outbound.test.ts",
+    "test/completion/dlp-org-patterns.test.ts",
+    "test/completion/dlp-corpus.test.ts",
+    "test/session3/survivors.test.ts",
+    "test/session3/dlp-split-corpus.test.ts",
+    "test/session3/replay-redaction.test.ts",
+    "test/security/audit-findings.test.ts",
+    "test/security/audit-attacks.test.ts"
+   ]
+  },
+  {
+   "id": "LY5 tools outside the owner's session offered over MCP",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "filter((t) => call.tools.has(t) && (!s.scopeTools || s.scopeTools.includes(t)))",
+     "new": "filter(() => true)"
+    }
+   ],
+   "tests": [
+    "test/completion/mcp-gateway.test.ts"
+   ]
+  },
+  {
+   "id": "LY6 the run key of an internal agent lives on, and its session",
+   "edits": [
+    {
+     "file": "src/ops/broker.ts",
+     "old": "this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, id);",
+     "new": ""
+    },
+    {
+     "file": "src/ops/broker.ts",
+     "old": "this.fw.endSession(HUMANS.owner, OPS_ORG, s); ",
+     "new": ""
+    }
+   ],
+   "tests": [
+    "test/ops/agents.test.ts",
+    "test/ops/boundary.test.ts",
+    "test/ops/changes.test.ts",
+    "test/ops/criteria-lock.test.ts",
+    "test/ops/independence.test.ts",
+    "test/ops/keyring-install.test.ts",
+    "test/ops/lab.test.ts",
+    "test/ops/layers.test.ts"
+   ]
+  },
+  {
+   "id": "LY7 the run key alone",
+   "edits": [
+    {
+     "file": "src/ops/broker.ts",
+     "old": "this.fw.rotateAgentKey(HUMANS.owner, OPS_ORG, id);",
+     "new": ""
+    }
+   ],
+   "tests": [
+    "test/ops/agents.test.ts",
+    "test/ops/boundary.test.ts",
+    "test/ops/changes.test.ts",
+    "test/ops/criteria-lock.test.ts",
+    "test/ops/independence.test.ts",
+    "test/ops/keyring-install.test.ts",
+    "test/ops/lab.test.ts",
+    "test/ops/layers.test.ts"
+   ]
+  },
+  {
+   "id": "LY8 emergency stop: both checks of the person",
+   "edits": [
+    {
+     "file": "src/ops/broker.ts",
+     "old": "emergencyStop(user: string, role?: OpsRole): void { this.human(user, 'org:manage');",
+     "new": "emergencyStop(user: string, role?: OpsRole): void {"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "    this.guard(userId, orgId, 'killswitch');\n",
+     "new": ""
+    }
+   ],
+   "tests": [
+    "test/ops/agents.test.ts",
+    "test/ops/boundary.test.ts",
+    "test/ops/changes.test.ts",
+    "test/ops/criteria-lock.test.ts",
+    "test/ops/independence.test.ts",
+    "test/ops/keyring-install.test.ts",
+    "test/ops/lab.test.ts",
+    "test/ops/layers.test.ts"
+   ]
+  }
+ ]
+}

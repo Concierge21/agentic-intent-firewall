@@ -9,15 +9,16 @@ import { SECRET, world } from '../helpers.ts';
 export const WORKER = path.resolve(import.meta.dirname, '../workers/worker.ts');
 export const tmpDb = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aif-')), 'aif.db');
 
-export interface Proc { child: ChildProcess; lines: string[]; waitLine(prefix: string, ms?: number): Promise<string>; result(ms?: number): Promise<any>; exited: Promise<number | null> }
+const begins = (l: string, prefix: string | string[]) => [prefix].flat().some((x) => l.startsWith(x));
+export interface Proc { child: ChildProcess; lines: string[]; waitLine(prefix: string | string[], ms?: number): Promise<string>; result(ms?: number): Promise<any>; exited: Promise<number | null> }
 export function startWorker(cfg: Record<string, unknown>): Proc {
   const child = spawn(process.execPath, ['--no-warnings', WORKER, JSON.stringify(cfg)], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const lines: string[] = []; const waiters: Array<{ prefix: string; res: (l: string) => void }> = []; let buf = ''; let err = '';
-  child.stdout!.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); lines.push(l); for (const w of [...waiters]) if (l.startsWith(w.prefix)) { waiters.splice(waiters.indexOf(w), 1); w.res(l); } } });
+  const lines: string[] = []; const waiters: Array<{ prefix: string | string[]; res: (l: string) => void }> = []; let buf = ''; let err = '';
+  child.stdout!.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); lines.push(l); for (const w of [...waiters]) if (begins(l, w.prefix)) { waiters.splice(waiters.indexOf(w), 1); w.res(l); } } });
   child.stderr!.on('data', (d) => { err += d; });
   const exited = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
-  const waitLine = (prefix: string, ms = 30_000) => new Promise<string>((res, rej) => {
-    const hit = lines.find((l) => l.startsWith(prefix)); if (hit) return res(hit);
+  const waitLine = (prefix: string | string[], ms = 30_000) => new Promise<string>((res, rej) => {
+    const hit = lines.find((l) => begins(l, prefix)); if (hit) return res(hit);
     const t = setTimeout(() => rej(new Error(`worker never printed '${prefix}'. stdout=${lines.join(' | ')} stderr=${err.slice(0, 500)}`)), ms);
     waiters.push({ prefix, res: (l) => { clearTimeout(t); res(l); } });
   });
@@ -44,7 +45,7 @@ export async function raceHeld(cfgs: Array<Record<string, unknown>>): Promise<{ 
   try {
     await Promise.all(ps.map((p) => p.waitLine('READY')));
     fs.writeFileSync(goFile, 'go');
-    const first = await Promise.all(ps.map((p) => Promise.race([p.waitLine('PAYING'), p.waitLine('RESULT ')])));
+    const first = await Promise.all(ps.map((p) => p.waitLine(['PAYING', 'RESULT '])));
     const answered = first.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7)));
     fs.writeFileSync(payFile, 'pay');
     const results = await Promise.all(ps.map((p) => p.result())); await Promise.all(ps.map((p) => p.exited));
