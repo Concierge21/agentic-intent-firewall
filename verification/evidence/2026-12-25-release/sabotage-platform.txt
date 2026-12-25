@@ -1,0 +1,44 @@
+# platform mutants at b8519a216947208175a55d3637b9fcae71a83a13
+P01 signature check: KILLED  not ok 18 - identity: a stolen key without the agent's signing key, another agent's signature, a tampered requ
+P02 broker matrix check (2nd layer): KILLED  not ok 49 - P02: with the engine grant bypassed, the broker still refuses a tool outside the role, and a call 
+P03 matrix grants everything: KILLED  not ok 48 - P03: the grants the engine holds are exactly the table, read from the table and not from the helpe
+P04 per-run limit: KILLED  not ok 19 - a run key expires, and a run cannot exceed its contract
+P05 run key not invalidated: NOT-APPLIED
+P06 breaker not high impact: KILLED  not ok 11 - defense: tampered audit asks a human for the breaker and waits; text written by an attacker never 
+P07 research intake trusted: KILLED  not ok 13 - research: external text taints the run, so the register waits for a human; injected text blocks it
+P08 pass against own evidence: KILLED  not ok 25 - the verifier overrules green maintenance evidence: a test that passes without the fix, and a disab
+P09 later PASS erases FAIL: KILLED  not ok 50 - P09, P10, P39: in the journal a FAIL outlives a later PASS, gates of another hash do not count, an
+P10 gates not bound to hash: KILLED  not ok 50 - P09, P10, P39: in the journal a FAIL outlives a later PASS, gates of another hash do not count, an
+P11 approval with open gates: KILLED  not ok 24 - a high-risk fix passes every gate only with separate agents and two separate humans; the source tr
+P12 release with open gates: KILLED  not ok 24 - a high-risk fix passes every gate only with separate agents and two separate humans; the source tr
+P13 same human approves and releases: KILLED  not ok 24 - a high-risk fix passes every gate only with separate agents and two separate humans; the source tr
+P14 protected paths: KILLED  not ok 27 - protected paths and hostile patches are refused at the door
+P15 author picks the risk class: KILLED  not ok 24 - a high-risk fix passes every gate only with separate agents and two separate humans; the source tr
+P16 recovery needs no verifier: KILLED  not ok 24 - a high-risk fix passes every gate only with separate agents and two separate humans; the source tr
+P17 untested point counts as verified: KILLED  not ok 6 - backup: a corrupted file and an altered manifest are reported as NOT recoverable, although the file
+P18 file hash not compared: KILLED  not ok 52 - P18, P19: a recovery point altered in a way that leaves it a valid database, and a relabelled mani
+P19 manifest hash: KILLED  not ok 52 - P18, P19: a recovery point altered in a way that leaves it a valid database, and a relabelled mani
+P20 truncation comparison: KILLED  not ok 3 - verifier: finds a truncated history that the engine's own chain check still calls valid
+P21 content recomputation: KILLED  not ok 2 - maintenance: an altered audit record is a FAIL and administrators are notified; it repairs nothing 
+P22 fix-removal check: KILLED  not ok 25 - the verifier overrules green maintenance evidence: a test that passes without the fix, and a disab
+P23 assertion counting: KILLED  not ok 28 - risk class follows the files, and the static challenge catches weakened tests, forced conditions a
+P24 suspicious code patterns: KILLED  not ok 28 - risk class follows the files, and the static challenge catches weakened tests, forced conditions a
+P25 privilege probing rule: KILLED  not ok 8 - defense: injection, privilege probing and token abuse are contained, recorded with evidence hashes 
+P26 injection rule: KILLED  not ok 8 - defense: injection, privilege probing and token abuse are contained, recorded with evidence hashes 
+P27 detection window removed: KILLED  not ok 12 - detection thresholds: ordinary mistakes are not attacks
+P28 evidence existence check: KILLED  not ok 53 - P28, P29, P31: incidents need real evidence, codes are the only text passed on, and quarantine nee
+P29 events carry free text: KILLED  not ok 53 - P28, P29, P31: incidents need real evidence, codes are the only text passed on, and quarantine nee
+P30 quarantine does nothing: KILLED  not ok 10 - defense: exfiltration attempts quarantine the session: state changes stop, and reads as well: only
+P31 quarantine permission: KILLED  not ok 53 - P28, P29, P31: incidents need real evidence, codes are the only text passed on, and quarantine nee
+P32 journal append-only: KILLED  not ok 22 - the journal: append-only, chained, and each entry carries the agent's own signature
+P33 journal content hash: KILLED  not ok 22 - the journal: append-only, chained, and each entry carries the agent's own signature
+P34 demand without customer evidence: KILLED  not ok 13 - research: external text taints the run, so the register waits for a human; injected text blocks it
+P35 agent process permissions: KILLED  not ok 23 - an agent process has no file, process or environment access of its own, and still does its job thr
+P36 emergency stop open to anyone: SURVIVED  
+P37 stale version accepted: KILLED  not ok 51 - P39: the broker refuses a verdict on the verifier's own proposal; P37: and a verdict for an old ha
+P38 anyone can revise a change: KILLED  not ok 26 - a new version starts from zero, only its author may revise it, and an old hash is worthless
+P39 self verification: KILLED  not ok 51 - P39: the broker refuses a verdict on the verifier's own proposal; P37: and a verdict for an old ha
+P40 lab ignores downstream effects: KILLED  not ok 47 - attack lab: a disabled control makes the lab fail (it is not an animation)
+P41 poisoned message without action: KILLED  not ok 9 - defense: a poisoned message is an incident even when the agent never acted on it
+P42 broker request signature reuse in flight: KILLED  not ok 54 - P42: two calls cannot share one request id while the first is running (one could borrow the other'
+# 42 mutants: 40 killed, 1 survived, 1 not applied

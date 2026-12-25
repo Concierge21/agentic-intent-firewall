@@ -1,0 +1,486 @@
+## agent-credentials
+CONTROL passes
+SC1 signature of a request not checked NOTICED by: not ok 16 - [memory] 1 stolen credential: what AIF stores, logs and receives does not let anybody act; the holder's private key does, but on
+SC2 a proof counts for any operation NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC3 a proof counts for any content NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC4 old proofs count NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC5 proofs from the future count NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC6 a copied request counts twice NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC7 used from any workspace NOTICED by: not ok 18 - [memory] 4 another workspace, 14 a process outside the room: refused, and the credential ends, because its key has left its plac
+SC8 used elsewhere: refused, but not ended NOTICED by: not ok 18 - [memory] 4 another workspace, 14 a process outside the room: refused, and the credential ends, because its key has left its plac
+SC9 no look at agent, session and person for each call NOTICED by: not ok 3 - [memory] credential: suspend, rotate and revoke end it at once; a reinstated agent needs a new ticket
+SC10 revoked credential still works NOTICED by: not ok 3 - [memory] credential: suspend, rotate and revoke end it at once; a reinstated agent needs a new ticket
+SC11 expired credential still works NOTICED by: not ok 1 - [memory] credential: works for its own session only, stops by itself, fits in an Authorization header, and no secret is in the au
+SC12 a renewed credential goes on for ever NOTICED by: not ok 16 - [memory] 1 stolen credential: what AIF stores, logs and receives does not let anybody act; the holder's private key does, but on
+SC13 overlap also for requests signed after the renewal NOTICED by: not ok 16 - [memory] 1 stolen credential: what AIF stores, logs and receives does not let anybody act; the holder's private key does, but on
+SC14 changed rules are not noticed NOTICED by: not ok 15 - an MCP gateway over the engine socket: enrolls once, renews in time with a new key, and stops when the agent is suspended
+SC15 a renewal gives back what was taken NOTICED by: not ok 23 - [memory] 10 rules change during a session: nothing goes on under the old ones, and a renewal never gives back what was taken awa
+SC16 renewal with the same key NOTICED by: not ok 22 - [memory] 8 two renewals, 9 theft during a renewal: a lost answer can be asked for again, a second holder cannot get in
+SC17 renewal without holding the new key NOTICED by: not ok 19 - [memory] revoked in the very moment of the renewal, two winners of one renewal, a key nobody holds: refused at the last step as 
+SC18 two holders may both renew NOTICED by: not ok 16 - [memory] 1 stolen credential: what AIF stores, logs and receives does not let anybody act; the holder's private key does, but on
+SC19 second renewal: refused, but nothing ended NOTICED by: not ok 16 - [memory] 1 stolen credential: what AIF stores, logs and receives does not let anybody act; the holder's private key does, but on
+SC20 a revoked credential renews NOTICED by: not ok 19 - [memory] revoked in the very moment of the renewal, two winners of one renewal, a key nobody holds: refused at the last step as 
+SC21 a ticket works twice NOTICED by: not ok 25 - [memory] a stolen ticket: whoever is second gets nothing and is noticed; a used, replaced or old ticket is worth nothing
+SC22 a ticket used twice: the first credential goes on NOTICED by: not ok 25 - [memory] a stolen ticket: whoever is second gets nothing and is noticed; a used, replaced or old ticket is worth nothing
+SC23 an old ticket works NOTICED by: not ok 10 - [sqlite] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC24 the secret of a ticket is not compared NOTICED by: not ok 25 - [memory] a stolen ticket: whoever is second gets nothing and is noticed; a used, replaced or old ticket is worth nothing
+SC25 enrollment without holding the key NOTICED by: not ok 19 - [memory] revoked in the very moment of the renewal, two winners of one renewal, a key nobody holds: refused at the last step as 
+SC26 the old key enrolls at any time NOTICED by: not ok 5 - [memory] a stolen long-lived key can call nothing at all: every route, the tool list and enrollment refuse it, and the owner hear
+SC27 the migration period does not end NOTICED by: not ok 40 - the migration period: an old key enrolls and does nothing else, each use is written down, it ends by itself, and it cannot come 
+SC28 a new enrollment leaves the earlier holder NOTICED by: not ok 25 - [memory] a stolen ticket: whoever is second gets nothing and is noticed; a used, replaced or old ticket is worth nothing
+SC29 a quarantined session goes on NOTICED by: not ok 24 - [memory] 11 quarantine, 12 suspension, kill switch, end of session: over at once, also for what was already allowed
+SC30 the clock may go back NOTICED by: not ok 26 - [memory] the clock of the computer is set back: expired credentials do not come alive; everything stops until a person looks
+SC31 the clock goes back unseen NOTICED by: not ok 26 - [memory] the clock of the computer is set back: expired credentials do not come alive; everything stops until a person looks
+SC32 anything shaped like an admitted call is one NOTICED by: not ok 27 - [memory] no other way in: every agent operation refuses the old key, a ticket, a made-up admitted call and an unsigned request
+SC33 a self-made AgentCall is accepted NOTICED by: not ok 27 - [memory] no other way in: every agent operation refuses the old key, a ticket, a made-up admitted call and an unsigned request
+SC34 not asked again when an action starts NOTICED by: not ok 24 - [memory] 11 quarantine, 12 suspension, kill switch, end of session: over at once, also for what was already allowed
+SC35 a credential outlives its session NOTICED by: not ok 4 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC36 the old key acts NOTICED by: not ok 5 - [memory] a stolen long-lived key can call nothing at all: every route, the tool list and enrollment refuse it, and the owner hear
+SC37 a request for another session NOTICED by: not ok 1 - [memory] credential: works for its own session only, stops by itself, fits in an Authorization header, and no secret is in the au
+SC38 executions of another session NOTICED by: not ok 2 - [memory] credential: another session's execution token, execution, approval, request and tool list are out of reach
+SC39 approvals of another session NOTICED by: not ok 2 - [memory] credential: another session's execution token, execution, approval, request and tool list are out of reach
+SC40 requests of another session NOTICED by: not ok 2 - [memory] credential: another session's execution token, execution, approval, request and tool list are out of reach
+SC41 suspension leaves credentials NOTICED by: not ok 3 - [memory] credential: suspend, rotate and revoke end it at once; a reinstated agent needs a new ticket
+SC42 the kill switch leaves credentials NOTICED by: not ok 3 - [memory] credential: suspend, rotate and revoke end it at once; a reinstated agent needs a new ticket
+SC43 a stale copy of the database judges credentials NOTICED by: not ok 41 - 13 AIF restarts: what was revoked stays revoked, a used request stays used, an old primary with an old copy is fenced off, and a
+SC44 a stale copy renews NOTICED by: not ok 41 - 13 AIF restarts: what was revoked stays revoked, a used request stays used, an old primary with an old copy is fenced off, and a
+SC45 restore keeps the credentials NOTICED by: not ok 41 - 13 AIF restarts: what was revoked stays revoked, a used request stays used, an old primary with an old copy is fenced off, and a
+SC46 a used proof is forgotten (database) NOTICED by: not ok 10 - [sqlite] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+SC47 two processes supersede NOTICED by: not ok 31 - [sqlite] revoked in the very moment of the renewal, two winners of one renewal, a key nobody holds: refused at the last step as 
+SC50 ticket without a confirmed person NOTICED by: not ok 6 - [memory] the administrator's side: tickets need a confirmed person, one credential or everything of an agent can be ended, and it
+SC51 content not part of what is signed (HTTP) NOTICED by: not ok 1 - [memory] credential: works for its own session only, stops by itself, fits in an Authorization header, and no secret is in the au
+SC52 a compromised agent keeps its sessions NOTICED by: not ok 6 - [memory] the administrator's side: tickets need a confirmed person, one credential or everything of an agent can be ended, and it
+SC53 the audit hides which credential acted NOTICED by: not ok 1 - [memory] credential: works for its own session only, stops by itself, fits in an Authorization header, and no secret is in the au
+51 of 51 noticed
+## agent-isolation
+CONTROL passes
+AR1-own-account NOTICED by: not ok 7 - a call from another computer needs its address on the owner's list; a made-up address in a header does not help
+AR2-strict NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR3-no-alarm NOTICED by: not ok 6 - by default every agent call over HTTP from this computer is refused, on every agent route, before anything runs
+AR4-http-not-asked NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR5-everyone-is-a-room NOTICED by: not ok 11 - over the engine socket: saying "room" is not enough, a verified room works, and an ended one stops at the next call
+AR6-reconnect NOTICED by: not ok 11 - over the engine socket: saying "room" is not enough, a verified room works, and an ended one stops at the next call
+AR7-any-host NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR8-private-address NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+AR9-network NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR10-old-root NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR11-new-privileges SURVIVED
+AR12-privileges NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR13-own-account NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR14-terminal NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR15-outlives-launcher NOTICED by: not ok 1 - test/agent-room/agent-room.test.ts
+AR16-place-check NOTICED by: not ok 2 - the agent file is strict, and a place that shows something of AIF is refused
+AR17-server-names-places NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR18-open-key-file NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR19-gateway-with-keys NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR20-launcher-variables NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+AR21-report-without-room NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+20 of 21 noticed
+## approval-resume
+CONTROL passes
+RS1 any other action NOTICED by: not ok 3 - [memory] resume: a reopened session runs nothing else: no read, no other amount, no other approval, no new request for approval
+RS2 another approval of the session NOTICED by: not ok 3 - [memory] resume: a reopened session runs nothing else: no read, no other amount, no other approval, no new request for approval
+RS3 no approval demanded NOTICED by: not ok 11 - [memory] resume: uses up its approval even when the operation would no longer need one, so it still runs only once
+RS4 undecided or used approval NOTICED by: not ok 1 - [memory] resume: the approved operation runs exactly once after the session ended, and only after a person reopened it
+RS5 quarantine NOTICED by: not ok 7 - [memory] resume: quarantine, a suspected injection, a suspended agent and the kill switch are not undone
+RS6 suspended agent NOTICED by: not ok 7 - [memory] resume: quarantine, a suspected injection, a suspended agent and the kill switch are not undone
+RS7 kill switch NOTICED by: not ok 7 - [memory] resume: quarantine, a suspected injection, a suspended agent and the kill switch are not undone
+RS8 live session NOTICED by: not ok 5 - [memory] resume: refused while undecided, rejected, revoked or expired, after a policy change, and while the session is still run
+RS9 outlives the approval NOTICED by: not ok 5 - [memory] resume: refused while undecided, rejected, revoked or expired, after a policy change, and while the session is still run
+RS10 no audit NOTICED by: not ok 1 - [memory] resume: the approved operation runs exactly once after the session ended, and only after a person reopened it
+RS11 permission NOTICED by: not ok 13 - [memory] resume: needs the password and the right to open sessions; another organization sees nothing; a sign-out during the che
+RS12 late sign-out NOTICED by: not ok 13 - [memory] resume: needs the password and the right to open sessions; another organization sees nothing; a sign-out during the che
+RS13 no password NOTICED by: not ok 13 - [memory] resume: needs the password and the right to open sessions; another organization sees nothing; a sign-out during the che
+RS14 refusal lost NOTICED by: not ok 2 - [sqlite] resume: the approved operation runs exactly once after the session ended, and only after a person reopened it
+RS15 sqlite tenant NOTICED by: not ok 14 - [sqlite] resume: needs the password and the right to open sessions; another organization sees nothing; a sign-out during the che
+RS16 shortens NOTICED by: not ok 2 - [sqlite] resume: the approved operation runs exactly once after the session ended, and only after a person reopened it
+16 of 16 noticed
+## approval-step-up
+CONTROL passes
+SU1 no step-up at all NOTICED by: not ok 1 - [memory] step-up: a stolen session or API token alone cannot approve; the right password can; a rejection needs none
+SU2 missing password accepted NOTICED by: not ok 1 - [memory] step-up: a stolen session or API token alone cannot approve; the right password can; a rejection needs none
+SU3 wrong password accepted NOTICED by: not ok 1 - [memory] step-up: a stolen session or API token alone cannot approve; the right password can; a rejection needs none
+SU4 throttle ignored NOTICED by: not ok 2 - [memory] step-up: guessing is throttled together with login, and correct passwords do not use up attempts
+SU5 separate guessing budget NOTICED by: not ok 2 - [memory] step-up: guessing is throttled together with login, and correct passwords do not use up attempts
+SU6 correct password uses up attempts NOTICED by: not ok 2 - [memory] step-up: guessing is throttled together with login, and correct passwords do not use up attempts
+SU7 credential change during the check ignored NOTICED by: not ok 3 - [memory] step-up: a disable, a password change or a token revocation during the password check wins
+SU8 disabled account during the check ignored NOTICED by: not ok 3 - [memory] step-up: a disable, a password change or a token revocation during the password check wins
+SU9 token revoked during the check ignored NOTICED by: not ok 3 - [memory] step-up: a disable, a password change or a token revocation during the password check wins
+SU10 condition not evaluated by the engine NOTICED by: not ok 3 - [memory] step-up: a disable, a password change or a token revocation during the password check wins
+SU11 refusal reported as an ended session NOTICED by: not ok 1 - [memory] step-up: a stolen session or API token alone cannot approve; the right password can; a rejection needs none
+SU12 late refusal not audited NOTICED by: not ok 3 - [memory] step-up: a disable, a password change or a token revocation during the password check wins
+SU13 busy answer costs an attempt NOTICED by: not ok 4 - [memory] step-up: a busy or failing password service decides nothing and costs no attempt when no check was made
+SU14 password written to the audit log under another name NOTICED by: not ok 1 - [memory] step-up: a stolen session or API token alone cannot approve; the right password can; a rejection needs none
+SU15 dashboard sends an approval without a password NOTICED by: not ok 5 - the flow sends nothing without an open, ticked confirmation, and holds polling only while confirming or in flight
+SU16 dashboard drops the password NOTICED by: not ok 1 - the decision route through the dashboard server: valid bound decisions are forwarded; malformed, cross-origin and unlisted reques
+16 of 16 noticed
+## audit-attacks
+CONTROL passes
+AA1 an agent outside AIF starts clean NOTICED by: not ok 2 - [memory] P4: an agent that can read without AIF decides nothing alone, unless the person who opened the session vouches for what 
+AA2 every workspace counts as inside NOTICED by: not ok 2 - [memory] P4: an agent that can read without AIF decides nothing alone, unless the person who opened the session vouches for what 
+AA4 no record of unseen content NOTICED by: not ok 2 - [memory] P4: an agent that can read without AIF decides nothing alone, unless the person who opened the session vouches for what 
+AA7 sentences of trusted systems ignored NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA8 the vouched fields are ignored NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA9 one vouched field vouches for all NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA10 lists are not looked through NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA11 short instructions pass NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA12 trusting more text needs nobody NOTICED by: not ok 5 - [memory] P5: sentences in the answer of a trusted system count as a stranger's; values do not; the owner can vouch for a field
+AA13 pieces not put together NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA14 pieces not remembered NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA15 only forwards NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA16 pieces in sentences not seen NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA17 pieces stored readable NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA18 pieces of a day ago count NOTICED by: not ok 6 - [memory] D6: a password in several messages is stopped at the piece that completes it, in either order, also after a restart; not
+AA19 nobody asks during a call NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA20 the connection stays open NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA21 kill switch not asked NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA22 suspension not asked NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA23 quarantine not asked NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA24 credential not asked NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA25 a new enrollment stops running work NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA26 the result reaches a stopped agent NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA27 the late truth is lost NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+AA28 own account not required NOTICED by: not ok 15 - own account: required and not there, AIF does not start; not required, it says so
+AA29 administrator is fine NOTICED by: not ok 15 - own account: required and not there, AIF does not start; not required, it says so
+AA30 other programs not counted NOTICED by: not ok 14 - own account: AIF, what it started and what started it count as AIF; anything else under the account does not
+AA31 sign-in possible is fine NOTICED by: not ok 14 - own account: AIF, what it started and what started it count as AIF; anything else under the account does not
+AA32 the server does not ask NOTICED by: not ok 16 - own account, for real: the shipped server refuses when it must have one and does not; a program of another account cannot read a
+AA33 a sibling counts as AIF NOTICED by: not ok 14 - own account: AIF, what it started and what started it count as AIF; anything else under the account does not
+30 of 30 noticed
+## audit-findings
+CONTROL passes
+AF1-read-secrets-pass NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF2-read-encoded-pass NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF3-read-pii-pass NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF4-read-terms-pass NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF5-reads-stay-by-default NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF6-registration-open NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF7-call-check-off NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF8-names-not-checked NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF9-no-nesting NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF10-values-not-checked NOTICED by: not ok 15 - AUD-3: what a read asks for is inspected like data that leaves; an internal read is not held for personal data
+AF11-kind-without-place NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF12-fixed-not-held NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF13-only-outbound-held NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF14-field-dropped-quietly NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF15-inside-quietly NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF16-data-quietly NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF17-fixed-quietly NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF18-taint-per-session-memory NOTICED by: not ok 18 - AUD-4: taint and quarantine follow the agent into its other sessions (memory)
+AF19-taint-per-session-sqlite NOTICED by: not ok 19 - AUD-4: taint and quarantine follow the agent into its other sessions (SQLite)
+AF20-taint-all-agents-memory NOTICED by: not ok 17 - AUD-5: a tool that sends something out says where, at registration and again at every call
+AF21-taint-forever NOTICED by: not ok 14 - an operations store of an older version gets the current tool descriptions; what one run read does not follow the agent into the
+AF22-not-checked-again NOTICED by: not ok 20 - AUD-4: a mail read in one session while the other one is being decided: nothing slips through
+AF23-quarantine-stays NOTICED by: not ok 18 - AUD-4: taint and quarantine follow the agent into its other sessions (memory)
+AF24-end-extends NOTICED by: not ok 14 - an operations store of an older version gets the current tool descriptions; what one run read does not follow the agent into the
+AF25-end-any-org NOTICED by: not ok 19 - AUD-4: taint and quarantine follow the agent into its other sessions (SQLite)
+AF26-end-without-right NOTICED by: not ok 18 - AUD-4: taint and quarantine follow the agent into its other sessions (memory)
+AF27-words-are-a-limit NOTICED by: not ok 21 - AUD-6: a contract with its limit only in words lets the agent read, and nothing else
+AF28-number-is-a-limit NOTICED by: not ok 21 - AUD-6: a contract with its limit only in words lets the agent read, and nothing else
+AF29-any-session NOTICED by: not ok 22 - AUD-8: the identical call finds its approval, once; any difference does not
+AF30-pending-counts NOTICED by: not ok 22 - AUD-8: the identical call finds its approval, once; any difference does not
+AF31-not-found NOTICED by: not ok 22 - AUD-8: the identical call finds its approval, once; any difference does not
+AF32-ops-taint-stays NOTICED by: not ok 14 - an operations store of an older version gets the current tool descriptions; what one run read does not follow the agent into the
+AF33-old-ops-tools NOTICED by: not ok 14 - an operations store of an older version gets the current tool descriptions; what one run read does not follow the agent into the
+AF34-backwards NOTICED by: not ok 16 - a credential spelled backwards, also inside an encoding, is found; ordinary text read backwards is not
+34 of 34 noticed
+## authority-and-egress
+CONTROL passes
+SU1-create-user NOTICED by: not ok 1 - [memory] authority: a stolen administrator token alone cannot widen anything, and nothing changes
+SU1-reset NOTICED by: not ok 1 - [memory] authority: a stolen administrator token alone cannot widen anything, and nothing changes
+SU1-policy NOTICED by: not ok 1 - [memory] authority: a stolen administrator token alone cannot widen anything, and nothing changes
+SU1-killswitch NOTICED by: not ok 1 - [memory] authority: a stolen administrator token alone cannot widen anything, and nothing changes
+SU1-recheck NOTICED by: not ok 3 - [memory] authority: a disable, a password change or a sign-out during the check wins, also while the new password is being hashed
+EO1-no-stall NOTICED by: not ok 10 - owner: a client that sends but never reads cannot fill the memory of the process that holds the keys, and is dropped
+EO1-no-disconnect NOTICED by: not ok 10 - owner: a client that sends but never reads cannot fill the memory of the process that holds the keys, and is dropped
+DST-suffix-bucket NOTICED by: not ok 1 - destinations: only the real host counts; storage names are never treated as domains
+DST-scheme NOTICED by: not ok 1 - destinations: only the real host counts; storage names are never treated as domains
+DST-intent NOTICED by: not ok 1 - destinations: only the real host counts; storage names are never treated as domains
+DST-mail-local NOTICED by: not ok 1 - destinations: only the real host counts; storage names are never treated as domains
+NET-off NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+NET-hidden NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+NET-fetch-reuse NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+NET-process NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+NET-socket NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+NET-udp NOTICED by: not ok 4 - outbound guard: a live adapter reaches what it declared and nothing else, by any route, and cannot hide a refused attempt
+CAN-off NOTICED by: not ok 6 - [memory] decoys: any request that carries one is blocked, the agent is stopped, and the value is kept nowhere
+CAN-mac NOTICED by: not ok 6 - [memory] decoys: any request that carries one is blocked, the agent is stopped, and the value is kept nowhere
+CAN-split NOTICED by: not ok 6 - [memory] decoys: any request that carries one is blocked, the agent is stopped, and the value is kept nowhere
+CAN-keys NOTICED by: not ok 6 - [memory] decoys: any request that carries one is blocked, the agent is stopped, and the value is kept nowhere
+LIM-commit NOTICED by: not ok 7 - [memory] limits per tool, per kind and per batch hold, count only authorized operations, and approval does not lift them
+LIM-unknown-size NOTICED by: not ok 7 - [memory] limits per tool, per kind and per batch hold, count only authorized operations, and approval does not lift them
+LIM-kind NOTICED by: not ok 7 - [memory] limits per tool, per kind and per batch hold, count only authorized operations, and approval does not lift them
+HOLDER-renew NOTICED by: not ok 15 - an MCP gateway over the engine socket: enrolls once, renews in time with a new key, and stops when the agent is suspended
+HOLDER-refit NOTICED by: not ok 15 - an MCP gateway over the engine socket: enrolls once, renews in time with a new key, and stops when the agent is suspended
+UI1-decision NOTICED by: not ok 9 - UI-1: a password typed into a free-text field is refused and recorded nowhere
+UI1-pipeline NOTICED by: not ok 9 - UI-1: a password typed into a free-text field is refused and recorded nowhere
+28 of 28 noticed
+## connector-host
+CONTROL passes
+CH1-send-twice NOTICED by: not ok 6 - a connector cannot change an approved value, send twice, or ask for something else; hiding it does not help
+CH2-send-after-end NOTICED by: not ok 6 - a connector cannot change an approved value, send twice, or ask for something else; hiding it does not help
+CH3-believe-nothing-happened NOTICED by: not ok 2 - outcomes: a refusal is FAILED, a server error, a 409 or a redirect is unknown; a redirect is not followed
+CH4-echoed-credential NOTICED by: not ok 1 - http connector: AIF writes the one approved request, adds the credential, and the agent never sees it
+CH5-connector-chooses-values NOTICED by: not ok 6 - a connector cannot change an approved value, send twice, or ask for something else; hiding it does not help
+CH6-redirects NOTICED by: not ok 2 - outcomes: a refusal is FAILED, a server error, a 409 or a redirect is unknown; a redirect is not followed
+CH7-metadata-address NOTICED by: not ok 8 - addresses: metadata never, private only when allowed, a name that turns private is refused
+CH8-no-record NOTICED by: not ok 6 - a connector cannot change an approved value, send twice, or ask for something else; hiding it does not help
+CH9-no-alarm NOTICED by: not ok 6 - a connector cannot change an approved value, send twice, or ask for something else; hiding it does not help
+CH10-network NOTICED by: not ok 1 - http connector: AIF writes the one approved request, adds the credential, and the agent never sees it
+CH11-host-files NOTICED by: not ok 3 - the room itself, without the Node permission model: no AIF file, no network, no privileges, no other process
+CH12-privileges NOTICED by: not ok 1 - http connector: AIF writes the one approved request, adds the credential, and the agent never sees it
+CH13-new-privileges NOTICED by: not ok 1 - http connector: AIF writes the one approved request, adds the credential, and the agent never sees it
+CH14-own-account NOTICED by: not ok 1 - http connector: AIF writes the one approved request, adds the credential, and the agent never sees it
+CH15-room-not-judged NOTICED by: not ok 4 - a room that is not closed is noticed
+CH16-outlives-aif NOTICED by: not ok 11 - AUD-8: the shipped server carries out allowed actions through its connector file, and does not start with an unsafe one
+CH17-keys-near-module NOTICED by: not ok 9 - the connector file is strict, and unsafe setups are refused
+CH18-open-credential-file NOTICED by: not ok 10 - a module is refused where no closed room exists; an http connector still works there
+CH19-plain-http NOTICED by: not ok 9 - the connector file is strict, and unsafe setups are refused
+CH20-path-escape NOTICED by: not ok 9 - the connector file is strict, and unsafe setups are refused
+CH21-room-outlives-host NOTICED by: not ok 1 - test/connectors/connector-host.test.ts
+21 of 21 noticed
+## default-deny
+CONTROL passes
+DD1-own-account-ok NOTICED by: not ok 7 - a call from another computer needs its address on the owner's list; a made-up address in a header does not help
+DD2-alarm-instead-of-refusal NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD3-other-accounts-ok NOTICED by: not ok 9 - another account on this computer is refused too, also when it pretends to be a proxy for a listed address
+DD4-any-computer NOTICED by: not ok 7 - a call from another computer needs its address on the owner's list; a made-up address in a header does not help
+DD5-exception-for-all NOTICED by: not ok 8 - the development exception holds for the named agent only, is written down, and ends by itself
+DD6-exception-without-end NOTICED by: not ok 8 - the development exception holds for the named agent only, is written down, and ends by itself
+DD7-exception-from-afar NOTICED by: not ok 8 - the development exception holds for the named agent only, is written down, and ends by itself
+DD8-exception-unseen NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD9-exception-in-production NOTICED by: not ok 5 - the two ways to widen the rule are narrow, and a wrong one stops the start
+DD10-exception-with-real-provider NOTICED by: not ok 5 - the two ways to widen the rule are narrow, and a wrong one stops the start
+DD11-exception-on-network NOTICED by: not ok 5 - the two ways to widen the rule are narrow, and a wrong one stops the start
+DD12-exception-for-a-month NOTICED by: not ok 5 - the two ways to widen the rule are narrow, and a wrong one stops the start
+DD13-this-computer-as-remote NOTICED by: not ok 5 - the two ways to widen the rule are narrow, and a wrong one stops the start
+DD14-any-proxy-believed NOTICED by: not ok 4 - whose connection is it: read from the connection table, both address families
+DD15-room-not-examined NOTICED by: not ok 11 - over the engine socket: saying "room" is not enough, a verified room works, and an ended one stops at the next call
+DD16-ended-room-counts NOTICED by: not ok 11 - over the engine socket: saying "room" is not enough, a verified room works, and an ended one stops at the next call
+DD17-socket-not-asked NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD18-network-not-looked-at NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD19-filter-not-looked-at NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD20-shared-namespace-ok NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD21-writable-places-ok NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD22-visible-secrets-ok NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD23-powers-ok NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD24-administrator-ok NOTICED by: not ok 10 - the engine's own examination: a sound room passes, and a room with any single mistake is refused
+DD25-any-request-to-host NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD26-body-not-inspected NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD27-hosted-tools-ok NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD28-any-content NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+DD29-headers-not-inspected NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+DD30-all-headers-pass NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD31-permit-not-asked NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+DD32-other-host-name NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD33-private-address NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+DD34-pace NOTICED by: not ok 18 - the filter on a real connection: content type, headers, addresses, pace, permission and record come before sending
+DD35-secrets-unknown NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD36-confidential-unknown NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD37-backwards NOTICED by: not ok 13 - a value only AIF may know is refused in every readable form
+DD38-pieces NOTICED by: not ok 13 - a value only AIF may know is refused in every readable form
+DD39-unreadable-passes NOTICED by: not ok 14 - text of a confidential file is refused, ordinary text is not
+DD40-digits-pass NOTICED by: not ok 15 - personal data, credentials, terms and unreadable data are replaced; the host's own data goes back unchanged
+DD41-names-not-inspected NOTICED by: not ok 13 - a value only AIF may know is refused in every readable form
+DD42-keys-in-workspace NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD43-gate-open NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD44-no-syscall-filter NOTICED by: not ok 12 - the filter for system calls: known on both processors, and it refuses what it should
+DD45-vsock NOTICED by: not ok 12 - the filter for system calls: known on both processors, and it refuses what it should
+DD46-terminal NOTICED by: not ok 12 - the filter for system calls: known on both processors, and it refuses what it should
+DD47-room-outlives-launcher NOTICED by: not ok 1 - test/agent-room/agent-room.test.ts
+DD48-network-shared NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+DD49-suspended-agent-sends SURVIVED
+DD50-no-incident NOTICED by: not ok 3 - a hostile agent in the room: AIF's tools work, every way around AIF is closed, and the room ends with its launcher
+49 of 50 noticed
+## engine-owner
+CONTROL passes
+EO1 unknown fields ignored NOTICED by: not ok 3 - owner: no other operation, no extra field and no malformed frame gets through
+EO2 directory permissions not checked NOTICED by: not ok 4 - owner: refuses a directory others can enter, and a second owner; a dead owner's socket file is replaced
+EO3 second owner allowed NOTICED by: not ok 4 - owner: refuses a directory others can enter, and a second owner; a dead owner's socket file is replaced
+EO4 no in-flight limit NOTICED by: not ok 1 - test/owner/engine-owner.test.ts
+EO5 internal errors sent to the caller NOTICED by: not ok 5 - owner: over the limit nothing is started and the caller is told so; an internal error leaks nothing
+EO6 unlimited line buffer NOTICED by: not ok 3 - owner: no other operation, no extra field and no malformed frame gets through
+EO7 lost connection reported as nothing happened NOTICED by: not ok 8 - owner killed (SIGKILL) while a payment is in flight: the client hears UNKNOWN, and after a restart the same request never pays ag
+EO8 timeout reported as nothing happened NOTICED by: not ok 6 - client: an unreachable engine fails closed as "nothing executed"; a timeout after sending is UNKNOWN
+EO9 unknown operation falls through to submit NOTICED by: not ok 2 - owner: allowed, held and blocked requests give the same decisions as a direct call
+EO10 socket file left open to others NOTICED by: not ok 4 - owner: refuses a directory others can enter, and a second owner; a dead owner's socket file is replaced
+10 of 10 noticed
+## execution-boundary
+CONTROL passes
+EB1 a room is enough without the boundary NOTICED by: not ok 4 - a call from another computer needs its address on the owner's list; a made-up address in a header does not help
+EB2 the server claims a boundary it does not have NOTICED by: not ok 30 - without the boundary the server starts for watching only: a verified room is not enough, also with every setting that could hide
+EB3 the engine can be read by its own account NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB4 the engine does not look at itself NOTICED by: not ok 19 - the engine looks at itself: every single deviation is noticed, and a variable alone proves nothing
+EB5 the engine ignores holes NOTICED by: not ok 19 - the engine looks at itself: every single deviation is noticed, and a variable alone proves nothing
+EB6 no attack counts as success NOTICED by: not ok 19 - the engine looks at itself: every single deviation is noticed, and a variable alone proves nothing
+EB7 the folder above is open NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB8 files of others accepted NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB9 open files accepted NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB10 links accepted NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB11 second names accepted NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB12 the engine keeps powers NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB13 the engine could gain powers NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB14 groups of root kept NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB15 a stopped agent goes on in its room NOTICED by: not ok 27 - attack 8: suspended, stopped or over: the room itself ends, with every process in it
+EB16 suspension does not end the room NOTICED by: not ok 27 - attack 8: suspended, stopped or over: the room itself ends, with every process in it
+EB17 the kill switch does not end the room NOTICED by: not ok 27 - attack 8: suspended, stopped or over: the room itself ends, with every process in it
+EB18 quarantine does not end the room NOTICED by: not ok 27 - attack 8: suspended, stopped or over: the room itself ends, with every process in it
+EB19 a room without its engine goes on NOTICED by: not ok 28 - attack 9: two agents at once do not meet; AIF is killed: rooms end, nobody reaches the provider; after a restart old rooms and t
+EB20 an agent under an account of AIF NOTICED by: not ok 26 - attack 4: an agent under an account of AIF, a foreign socket and a ticket used twice are refused
+EB21 foreign programs not noticed NOTICED by: not ok 29 - a foreign program appears under AIF's account while AIF runs: AIF stops
+EB22 foreign programs at the start accepted NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB23 everybody reaches the destinations NOTICED by: not ok 18 - the boundary file: nothing in it can point AIF at other places or weaken isolation
+EB24 the rules are not set NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB25 any setting NOTICED by: not ok 18 - the boundary file: nothing in it can point AIF at other places or weaken isolation
+EB26 people may sign in NOTICED by: not ok 17 - accounts: only one that nobody signs in to, that is in no other group and shares its number with none
+EB27 the account may be in other groups NOTICED by: not ok 17 - accounts: only one that nobody signs in to, that is in no other group and shares its number with none
+EB28 a shared number NOTICED by: not ok 17 - accounts: only one that nobody signs in to, that is in no other group and shares its number with none
+EB29 any socket NOTICED by: not ok 26 - attack 4: an agent under an account of AIF, a foreign socket and a ticket used twice are refused
+EB30 keys not recognised by the gate NOTICED by: not ok 24 - attack 3: a room with a listed host: AIF's keys are recognised at the way out, by a gate that does not hold them; the agent is s
+EB31 fingerprints readable NOTICED by: not ok 16 - AIF's keys as fingerprints: recognised in every form as before, and not contained in what the gate holds
+EB32 variables of whoever starts it NOTICED by: not ok 21 - start: folders, keys and provider password under AIF's own account; a wrong state stops the start
+EB33 a program file others can change NOTICED by: not ok 20 - AIF's program: one file that another account can change, or a link that leads to one, stops the start
+EB34 links out of the program NOTICED by: not ok 20 - AIF's program: one file that another account can change, or a link that leads to one, stops the start
+EB35 the refusal is an internal error NOTICED by: not ok 4 - a call from another computer needs its address on the owner's list; a made-up address in a header does not help
+EB36 the keeper looks only at what it is told NOTICED by: not ok 25 - what a room must not see: AIF's own places are always on the list
+EB37 a second connection NOTICED by: not ok 1 - a client that was handed one open connection never opens another: when it ends, everything it asks is refused
+EB38 a helper is taken for the agent NOTICED by: not ok 1 - the program at the gate is recognised, and not a helper that only names the same file while the room is built
+38 of 38 noticed
+## host-agents
+CONTROL passes
+HA1-crash-stops-all NOTICED by: not ok 1 - one agent that is killed, and one that sends an oversized proposal, do not stop the others
+HA2-crash-is-quiet NOTICED by: not ok 1 - one agent that is killed, and one that sends an oversized proposal, do not stop the others
+HA3-with-network NOTICED by: not ok 2 - an agent process has no network at all, not even this computer
+HA4-lost-connection-hangs NOTICED by: not ok 1 - one agent that is killed, and one that sends an oversized proposal, do not stop the others
+HA5-readable-points NOTICED by: not ok 4 - the Host Manager runs the five agents by itself, shows the result, and stops them when it stops
+HA6-plain-copy-stays NOTICED by: not ok 3 - recovery points are encrypted; the restore test and the independent check open them; a wrong key, a missing key and a changed byt
+HA7-opened-copy-stays NOTICED by: not ok 3 - recovery points are encrypted; the restore test and the independent check open them; a wrong key, a missing key and a changed byt
+HA8-off-is-ignored NOTICED by: not ok 5 - switched off in the settings: nothing runs, and the status says so
+HA9-never-started NOTICED by: not ok 1 - test/ops/independence.test.ts
+HA10-left-running NOTICED by: not ok 4 - the Host Manager runs the five agents by itself, shows the result, and stops them when it stops
+HA11-defense-not-first NOTICED by: not ok 1 - one agent that is killed, and one that sends an oversized proposal, do not stop the others
+11 of 11 noticed
+## inspection-keys-backup
+CONTROL passes
+DLP-depth NOTICED by: not ok 1 - a secret is found at any depth, behind any number of harmless pieces, and in every encoding above; redaction agrees
+DLP-variants NOTICED by: not ok 1 - a secret is found at any depth, behind any number of harmless pieces, and in every encoding above; redaction agrees
+DLP-silent-limit NOTICED by: not ok 3 - when a limit is reached the answer is strict, never clean
+DLP-incomplete-ignored NOTICED by: not ok 3 - when a limit is reached the answer is strict, never clean
+DLP-incomplete-redact NOTICED by: not ok 3 - when a limit is reached the answer is strict, never clean
+DLP-injection-incomplete NOTICED by: not ok 3 - when a limit is reached the answer is strict, never clean
+DLP-email-quadratic NOTICED by: not ok 5 - hostile text cannot hold the engine: the time grows with the length, not with its square
+DLP-number-scan NOTICED by: not ok 2 - a card number sent as a number, and values used as field names, are found and hidden without losing a field
+DLP-key-redact NOTICED by: not ok 2 - a card number sent as a number, and values used as field names, are found and hidden without losing a field
+DLP-broken-byte NOTICED by: not ok 1 - a secret is found at any depth, behind any number of harmless pieces, and in every encoding above; redaction agrees
+DLP-shift NOTICED by: not ok 1 - a secret is found at any depth, behind any number of harmless pieces, and in every encoding above; redaction agrees
+KEY-revoked-approval NOTICED by: not ok 15 - [memory] approvals have their own key: rotation keeps open decisions, a compromised key voids them, and the single root key sign
+KEY-approval-legacy NOTICED by: not ok 17 - approvals: another purpose, the old format and a changed decision never verify; an older keyring still loads and can be given th
+BAK-last-flag NOTICED by: not ok 2 - sealed file: a changed, cut, extended or reordered file and a wrong key are refused, and no partial output stays
+BAK-no-auth NOTICED by: not ok 2 - sealed file: a changed, cut, extended or reordered file and a wrong key are refused, and no partial output stays
+BAK-keeps-plain NOTICED by: not ok 3 - operator tool: an encrypted backup restores with its key and not without it; the live database is untouched by a refusal; no read
+BAK-host-off NOTICED by: not ok 4 - host: AIF makes an encrypted, verified backup by itself, not twice after a restart, and reports a failure without losing the last
+OPS-criteria NOTICED by: not ok 4 - protected paths and hostile patches are refused at the door
+OPS-decoy NOTICED by: not ok 12 - detection thresholds: ordinary mistakes are not attacks
+AG1-cycle NOTICED by: not ok 1 - agents on a keyring install: no false alarm, a verified recovery point, and a real alteration is still found
+AG1-point NOTICED by: not ok 1 - agents on a keyring install: no false alarm, a verified recovery point, and a real alteration is still found
+21 of 21 noticed
+## layers
+CONTROL passes
+LY1 kill switch: inspection and credential check NOTICED by: not ok 23 - kill switch and emergency suspension stop all subsequent protected execution
+LY2 session of another agent: inspection, credential check and comparison with the credential NOTICED by: not ok 12 - cross-tenant access is denied everywhere
+LY3 session at its end: inspection and credential checks NOTICED by: not ok 33 - [memory] credential: forged, altered, copied and confused proofs are refused; each counts once and for one request
+LY4 organization's words in a result NOTICED by: not ok 21 - P-15 default and org policy: PII in an internal write needs approval by default; org policy can block; org terms are per-tenant
+LY5 tools outside the owner's session offered over MCP NOTICED by: not ok 1 - MCP: discovery lists exactly the granted, in-scope tools with JSON schemas; calls run the full AIF path in a separate process
+LY6 the run key of an internal agent lives on, and its session NOTICED by: not ok 14 - an operations store of an older version gets the current tool descriptions; what one run read does not follow the agent into the
+LY7 the run key alone SURVIVED
+LY8 emergency stop: both checks of the person NOTICED by: not ok 21 - emergency stop: a human stops one agent or all of them; an agent cannot
+7 of 8 noticed
+## org-patterns
+CONTROL passes
+OP1-pattern-ignored NOTICED by: not ok 1 - an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results
+OP2-inside-longer NOTICED by: not ok 1 - an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results
+OP3-dot-is-any NOTICED by: not ok 2 - shapes that would find everything, or are no shapes, are refused; matching stays fast
+OP4-too-wide-ok NOTICED by: not ok 2 - shapes that would find everything, or are no shapes, are refused; matching stays fast
+OP5-too-short-ok NOTICED by: not ok 2 - shapes that would find everything, or are no shapes, are refused; matching stays fast
+OP6-room-gets-none NOTICED by: not ok 1 - an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results
+OP7-old-list-counts NOTICED by: not ok 3 - the agent room looks again when the list changes, even when it stays the same length
+OP8-words-in-audit NOTICED by: not ok 1 - an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results
+OP9-chain-off NOTICED by: not ok 4 - a credential in five to forty pieces is found and removed; ordinary short fields are not
+OP10-chain-any-length NOTICED by: not ok 4 - a credential in five to forty pieces is found and removed; ordinary short fields are not
+OP11-result-not-hidden NOTICED by: not ok 1 - an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results
+11 of 11 noticed
+## second-factor
+CONTROL passes
+SF1 login ignores the code NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF2 step-up ignores a wrong code NOTICED by: not ok 3 - [memory] second factor: token and password together no longer approve; a current code does, once
+SF3 step-up without a code NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF4 password change ignores the code NOTICED by: not ok 15 - [memory] second factor: replacing, turning off and changing the password need a code; a stolen token and password cannot get rid
+SF5 code reusable NOTICED by: not ok 3 - [memory] second factor: token and password together no longer approve; a current code does, once
+SF6 unreadable secret counts as none NOTICED by: not ok 23 - [memory] second factor: the key and the recovery codes are nowhere but in the one answer; a changed signing key refuses instead 
+SF7 older step sqlite NOTICED by: not ok 4 - [sqlite] second factor: token and password together no longer approve; a current code does, once
+SF8 older step memory NOTICED by: not ok 3 - [memory] second factor: token and password together no longer approve; a current code does, once
+SF9 recovery reusable memory NOTICED by: not ok 9 - [memory] second factor: of several simultaneous uses of one code, or one recovery code, exactly one wins
+SF10 recovery reusable sqlite NOTICED by: not ok 10 - [sqlite] second factor: of several simultaneous uses of one code, or one recovery code, exactly one wins
+SF11 wide window NOTICED by: not ok 2 - second factor: codes follow RFC 6238, base32 round-trips, and only the neighbouring time steps match
+SF12 setup never expires NOTICED by: not ok 13 - [memory] second factor: setting up: needs the password, changes nothing until confirmed, expires, ends other sign-ins
+SF13 setup without proof NOTICED by: not ok 13 - [memory] second factor: setting up: needs the password, changes nothing until confirmed, expires, ends other sign-ins
+SF14 first code reusable NOTICED by: not ok 13 - [memory] second factor: setting up: needs the password, changes nothing until confirmed, expires, ends other sign-ins
+SF15 other sign-ins stay NOTICED by: not ok 13 - [memory] second factor: setting up: needs the password, changes nothing until confirmed, expires, ends other sign-ins
+SF16 setup guessing free NOTICED by: not ok 7 - [memory] second factor: guessing codes uses up the same few attempts as guessing passwords
+SF17 reset own NOTICED by: not ok 17 - [memory] second factor: a lost phone: another administrator resets it (with their own password and code); the password survives,
+SF18 reset keeps sign-ins NOTICED by: not ok 17 - [memory] second factor: a lost phone: another administrator resets it (with their own password and code); the password survives,
+SF19 required not enforced NOTICED by: not ok 19 - [memory] second factor: when AIF requires it: without one an account can look and set one up, but not approve; it cannot be turn
+SF20 removable although required NOTICED by: not ok 19 - [memory] second factor: when AIF requires it: without one an account can look and set one up, but not approve; it cannot be turn
+SF21 change during check NOTICED by: not ok 21 - [memory] second factor: a change of the second factor during the check wins
+SF22 recovery not bound to user NOTICED by: not ok 2 - second factor: codes follow RFC 6238, base32 round-trips, and only the neighbouring time steps match
+SF23 secret not bound to user NOTICED by: not ok 2 - second factor: codes follow RFC 6238, base32 round-trips, and only the neighbouring time steps match
+SF24 answer tells the password was right NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF25 removal without password NOTICED by: not ok 15 - [memory] second factor: replacing, turning off and changing the password need a code; a stolen token and password cannot get rid
+SF26 decision route drops the code NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF27 plain secret storable NOTICED by: not ok 23 - [memory] second factor: the key and the recovery codes are nowhere but in the one answer; a changed signing key refuses instead 
+SF28 attempts given back NOTICED by: not ok 7 - [memory] second factor: guessing codes uses up the same few attempts as guessing passwords
+SF29 proxy forwards any field NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF30 proxy skips the checks NOTICED by: not ok 1 - second factor through the dashboard server: the whole flow works; malformed, cross-origin and unlisted requests never reach AIF
+SF31 host setting not passed on NOTICED by: not ok 1 - second factor on the host: required without any setting, a sign-in needs the code, and reset-second-factor helps after a lost pho
+SF32 CLI does nothing NOTICED by: not ok 17 - [memory] second factor: a lost phone: another administrator resets it (with their own password and code); the password survives,
+SF33 dashboard sends an approval without the code NOTICED by: not ok 5 - the flow sends nothing without an open, ticked confirmation, and holds polling only while confirming or in flight
+SF34 server: not required by default NOTICED by: not ok 3 - second factor on the server: only an exact 0 makes it optional, and the start says so
+SF35 host: not required by default NOTICED by: not ok 1 - second factor on the host: required without any setting, a sign-in needs the code, and reset-second-factor helps after a lost pho
+SF36 library: not required by default NOTICED by: not ok 25 - second factor: a program that embeds AIF and says nothing gets the duty
+36 of 36 noticed
+## unsent
+CONTROL passes
+UN1 admission stays open NOTICED by: not ok 13 - a suspension between admission and dispatch: nothing is sent, and the admission holds neither its place nor its amount
+UN2 amount stays held NOTICED by: not ok 13 - a suspension between admission and dispatch: nothing is sent, and the admission holds neither its place nor its amount
+UN3 agent state not asked at dispatch NOTICED by: not ok 13 - a suspension between admission and dispatch: nothing is sent, and the admission holds neither its place nor its amount
+UN4 duplicates in flight allowed NOTICED by: not ok 7 - identical operations under DIFFERENT keys submitted in the SAME tick: only one is authorized (the check inside claim(), not just 
+4 of 4 noticed
+## vouching
+CONTROL passes
+VO1 the old sentence is taken silently NOTICED by: not ok 2 - [memory] P4: an agent that can read without AIF decides nothing alone, unless the person who opened the session vouches for what 
+VO2 anything can be vouched for NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO3 for any time NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO4 without end NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO5 any number of times NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO6 additional arguments NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO7 other values NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO8 missing arguments NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO9 other tools NOTICED by: not ok 1 - vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call
+VO10 also after a suspected attack or hostile content NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO11 also after hostile content was read NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO12 by somebody who may not NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO13 uses are not counted NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO14 not looked at again when it counts NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO15 not written down NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO16 without a reason NOTICED by: not ok 3 - [memory] vouching: only the exact call a person wrote down, so often, so long, and never money, deletion or export
+VO17 every exception frees from review NOTICED by: not ok 4 - [memory] a development exception frees nobody from review, unless it says that the named agents read nothing else
+17 of 17 noticed
+## waits
+CONTROL passes
+T01 in-flight rule gone from the ledger question NOTICED by: not ok 5 - 8 processes submit the SAME operation under different keys while it runs: only one runs
+T02 in-flight rule gone from the claim transaction NOTICED by: not ok 5 - 8 processes submit the SAME operation under different keys while it runs: only one runs
+T03 a replaced credential counts as a stop NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+T04 nobody watches for a stop during the call NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+T05 the connection is not cut NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+T06 the late answer after a stop is not written down NOTICED by: not ok 7 - [memory] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result
+6 of 6 noticed

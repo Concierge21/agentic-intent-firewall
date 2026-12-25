@@ -1,0 +1,8 @@
+e2e-live exit 0 pass 58 fail 0 | 58/58 passed
+e2e-7.3 exit 0 pass 61 fail 0 | 61/61 passed
+e2e-7.4 exit 0 pass 49 fail 0 | 49/49 passed
+e2e-second-factor exit 0 pass 24 fail 0 | 24 passed, 0 failed
+xss-check exit 0 pass 8 fail 0 | 8/8 passed
+xss-check-7.3 exit 0 pass 9 fail 0 | 9/9 passed
+xss-check-7.4 exit 0 pass 6 fail 0 | 6/6 passed
+browser-end
