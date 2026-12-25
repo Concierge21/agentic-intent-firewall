@@ -21,6 +21,18 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-10 | The README commit made on GitHub (`5a4e3b1`) carries the owner's private address as author | Low (private repository) | That commit is not part of the history of 0.1.0. In the private repository the owner decides: leaving it, or rewriting `main`. Turn on "Keep my email addresses private" in GitHub first |
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
+## New on 2026-12-25: the same payment twice
+Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an invented provider. **All open. Nothing in `src/` was changed;** the proposed rules wait for the owner: `docs/platform/IDEMPOTENCY.md`.
+
+| ID | Finding | Severity | State |
+|---|---|---|---|
+| IDM-1 | An agent that asks for a finished payment again under a new key pays again, without a person (N1, N2). Within the limits, known since 7.4 as intended behaviour, not good enough for payments | High | Open. Until then: `maxActionsPerTool` and `maxTotalAmount` in the contract, a daily limit, approval for every payment |
+| IDM-2 | An unknown outcome blocks only the same agent. Another agent of the organization pays the same thing (N3) | High | Open |
+| IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Open |
+| IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Open |
+| IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Open |
+| IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Open |
+
 ## New on 2026-12-23, with the boundary
 
 | ID | Finding | Severity | State |
