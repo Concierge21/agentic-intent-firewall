@@ -58,7 +58,7 @@ test('the fixture really is a Batch 2.1-closed database (migrations 1-4, anchore
 
 test('fresh install: five migrations; admin_credentials accepts ONLY argon2id v=19 PHC strings, is org-scoped, immutable in identity, permanently disabled, never deleted; writes are guarded', () => {
   const p = tmpDb(); const b = openSqliteBackend({ path: p, key: SECRET, anchorDir: anchorDirTmp() });
-  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
   assert.equal(b.db.get<any>('SELECT checksum FROM schema_migrations WHERE id=5')!.checksum, checksum(MIGRATIONS[4]));
   b.registry.createOrg('orgA', 'A'); b.registry.createOrg('orgB', 'B'); b.registry.addUser('orgA', 'adminA', 'ORG_ADMIN'); b.registry.addUser('orgB', 'adminB', 'ORG_ADMIN');
   const ins = (user: string, org: string, hash: string) => b.db.run('INSERT INTO admin_credentials (user_id, org_id, password_hash, created_at, updated_at) VALUES (?,?,?,?,?)', user, org, hash, 100, 100);
@@ -93,8 +93,8 @@ test('upgrading a REAL Batch 2.1-closed database (schema 1-4): every existing ro
   const after = dump(p, Object.keys(before.rows));
   assert.deepEqual(after.rows, before.rows, 'no existing record changed (admin_tokens included)');
   assert.deepEqual(after.migrations.slice(0, 4), before.migrations, 'migrations 1-4 untouched (same checksums, same applied_at)');
-  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
-  assert.equal(gen(p), g0 + 6, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10 and credentials 11)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 6); assert.equal(a.pending_tx, null);
+  assert.deepEqual(after.migrations.map((m: any) => Number(m.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
+  assert.equal(gen(p), g0 + 7, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10, credentials 11 and operations 12)'); const a = anchorRow(dir); assert.equal(Number(a.gen), g0 + 7); assert.equal(a.pending_tx, null);
   assert.ok(b.auth!.activeToken('tok_fixture_active', facts.clock + 1000), 'a token stored by the previous release is still usable');
   assert.equal(b.auth!.activeToken('tok_fixture_revoked', facts.clock + 1000), undefined, 'a token revoked by the previous release stays revoked');
   const { fw, pay } = fwOnFixture(b);
@@ -119,10 +119,10 @@ test('SIX processes upgrading the same Batch 2.1-closed database at the same ins
     const { p, dir } = loadFixture(); const before = dump(p);
     const { stampede } = await import('./stampede.ts');
     const rs = await stampede(6, { mode: 'backend', path: p, key: SECRET, anchorDir: dir });
-    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6,7,9,10,11]'), `round ${round}: ${JSON.stringify(rs)}`);
+    assert.ok(rs.every((r) => r.ok && r.freshness === 'FRESH' && JSON.stringify(r.migrations) === '[1,2,3,4,5,6,7,9,10,11,12]'), `round ${round}: ${JSON.stringify(rs)}`);
     const after = dump(p, Object.keys(before.rows)); assert.deepEqual(after.rows, before.rows);
     assert.equal(after.migrations.filter((m: any) => Number(m.id) === 5).length, 1);
-    const a = anchorRow(dir); assert.equal(Number(a.gen), gen(p)); assert.equal(Number(a.gen), facts.generation + 6, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10 and credentials 11) across six processes'); assert.equal(a.pending_tx, null);
+    const a = anchorRow(dir); assert.equal(Number(a.gen), gen(p)); assert.equal(Number(a.gen), facts.generation + 7, 'exactly one guarded write per pending migration (5, completion 6, 7, second factor 9, index 10, credentials 11 and operations 12) across six processes'); assert.equal(a.pending_tx, null);
     assert.equal(verifyDatabase(p, SECRET, { anchorDir: dir }).ok, true);
   }
 });
@@ -141,14 +141,14 @@ test('a backup taken BEFORE the upgrade (schema 1-4): verifies only with allowSt
   const { p, dir } = loadFixture(); const v4 = p + '.pre-upgrade.bak'; fs.copyFileSync(p, v4);
   const live = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir }); live.close();
   const strict = verifyDatabase(v4, SECRET, { anchorDir: dir }); assert.equal(strict.ok, false);
-  assert.deepEqual(strict.schema.pending, [5, 6, 7, 9, 10, 11]); assert.equal(strict.freshness.status, 'ROLLBACK');
+  assert.deepEqual(strict.schema.pending, [5, 6, 7, 9, 10, 11, 12]); assert.equal(strict.freshness.status, 'ROLLBACK');
   assert.equal(verifyDatabase(v4, SECRET, { anchorDir: dir, allowStale: true }).ok, true);
   const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
   const rs = spawnSync(process.execPath, ['--no-warnings', cli, 'restore', '--from', v4], { env: { ...process.env, AIF_DB_PATH: p, AIF_SIGNING_KEY: SECRET, AIF_ANCHOR_DIR: dir }, encoding: 'utf8' });
   assert.equal(rs.status, 0, rs.stderr + rs.stdout); const o = JSON.parse(rs.stdout);
   assert.equal(o.freshnessBefore, 'ROLLBACK'); assert.equal(o.freshnessAfter, 'FRESH'); assert.equal(o.lockdown.adminTokensRevoked, 1, 'the one active token');
   const b = openSqliteBackend({ path: p, key: SECRET, anchorDir: dir });
-  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+  assert.deepEqual(b.db.all<any>('SELECT id FROM schema_migrations ORDER BY id').map((r) => Number(r.id)), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
   assert.equal(b.auth!.activeToken('tok_fixture_active', facts.clock + 1000), undefined, 'restore lockdown revoked it');
   assert.equal(b.auth!.getToken('orgA', 'tok_fixture_active')!.revokedBy, 'system:restore-lockdown');
   assert.equal(b.auth!.getToken('orgA', 'tok_fixture_revoked')!.revokedBy, 'adminA', 'an earlier revocation is kept as it was');

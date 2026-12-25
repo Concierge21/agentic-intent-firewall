@@ -1,5 +1,7 @@
 import type { LedgerPort } from './ports.ts';
 import type { ExecState } from './types.ts';
+import { OPERATION_MOVES, operationStateAfter } from './operations.ts';
+import type { OperationRecord, OperationState } from './operations.ts';
 
 export interface ExecutionRecord {
   /** Equals the execution token's jti: one token <-> one record <-> at most one adapter call. */
@@ -39,12 +41,29 @@ export class ExecutionLedger implements LedgerPort {
   /** active side-effecting ids by operation (org|agent|tool|argsHash): duplicate lookup is O(1), not a scan. */
   private byOp = new Map<string, Set<string>>();
 
-  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>): void {
+  private ops = new Map<string, OperationRecord>();
+  private opsByKey = new Map<string, OperationRecord[]>();
+  private opRules = new Map<string, Set<string>>();
+
+  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: Parameters<LedgerPort['open']>[1]): void {
     if (this.recs.has(r.id)) throw new Error('execution id already exists');
+    if (operation) {
+      const k = opKey(r.orgId, '', r.tool, operation.opKey); const l = this.opsByKey.get(k) ?? [];
+      if (l.some((x) => x.scopeId === operation.scopeId && (x.state === 'OPEN' || x.state === 'UNKNOWN'))) throw new Error('the same operation is already open');
+      const o: OperationRecord = { ...operation, executionId: r.id, orgId: r.orgId, tool: r.tool, agentId: r.agentId, sessionId: r.sessionId, amount: r.amount, approvalId: r.approvalId, state: 'OPEN', openedAt: r.authorizedAt, updatedAt: r.authorizedAt };
+      l.push(o); this.opsByKey.set(k, l); this.ops.set(r.id, o); const t = opKey(r.orgId, '', r.tool, ''); this.opRules.set(t, (this.opRules.get(t) ?? new Set()).add(o.rule));
+    }
     this.recs.set(r.id, { ...r, state: 'PENDING', history: [{ state: 'PENDING', at: r.authorizedAt }] });
     this.active.add(r.id); this.pending.set(r.id, true);
     if (r.sideEffecting) { const k = opKey(r.orgId, r.agentId, r.tool, r.argsHash); let set = this.byOp.get(k); if (!set) { set = new Set(); this.byOp.set(k, set); } set.add(r.id); }
   }
+  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[] {
+    return opKeys.flatMap((k) => this.opsByKey.get(opKey(orgId, '', tool, k)) ?? []).filter((o) => o.state !== 'NOT_SENT' && (agentId === undefined || o.agentId === agentId)).map((o) => ({ ...o })).sort((a, b) => a.openedAt - b.openedAt);
+  }
+  operationRules(orgId: string, tool: string): string[] { return [...(this.opRules.get(opKey(orgId, '', tool, '')) ?? [])]; }
+  operationOf(executionId: string): OperationRecord | undefined { const o = this.ops.get(executionId); return o && { ...o }; }
+  operationHappened(executionId: string, now: number): boolean { const o = this.ops.get(executionId); if (o?.state !== 'NOT_DONE') return false; o.state = 'DONE'; o.updatedAt = now; return true; }
+  private settle(id: string, to: OperationState, now: number): void { const o = this.ops.get(id); if (!o || o.state === to) return; if (!OPERATION_MOVES[o.state].includes(to)) throw new Error(`illegal operation move ${o.state} -> ${to}`); o.state = to; o.updatedAt = now; }
   has(id: string): boolean { return this.recs.has(id); }
   get(id: string): ExecutionRecord | undefined { const r = this.recs.get(id); return r ? { ...r, history: r.history.map((h) => ({ ...h })) } : undefined; }
   list(orgId: string, state?: ExecState): ExecutionRecord[] {
@@ -63,14 +82,15 @@ export class ExecutionLedger implements LedgerPort {
     return 'ok';
   }
   /** Compare-and-set: moves only if the current state is in `from`. Illegal target states are a programming error. */
-  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string): boolean {
+  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string, nothingSent?: boolean): boolean {
     const r = this.recs.get(id);
     if (!r || !from.includes(r.state)) return false;
     if (!TRANSITIONS[r.state].includes(to)) throw new Error(`illegal execution transition ${r.state} -> ${to}`);
-    this.move(r, to, now, detail);
+    this.move(r, to, now, detail, nothingSent);
     return true;
   }
-  private move(r: ExecutionRecord, to: ExecState, now: number, detail?: string): void {
+  private move(r: ExecutionRecord, to: ExecState, now: number, detail?: string, nothingSent?: boolean): void {
+    this.settle(r.id, operationStateAfter(r.state, to, nothingSent), now);
     r.state = to; r.history.push({ state: to, at: now, ...(detail ? { detail } : {}) });
     if (to === 'EXECUTING') r.startedAt = now;            // however it was entered, an EXECUTING record has a start time (so it can be recovered if its runner dies)
     if (detail !== undefined) r.detail = detail;

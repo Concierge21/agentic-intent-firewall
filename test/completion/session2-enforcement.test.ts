@@ -61,7 +61,7 @@ test('a COMPLETED request returns its original (redacted) stored outcome to the 
   const other = w.fw.registerAgent(w.A.admin, 'orgA', { name: 'other', grants: { issue_refund: { maxAmount: 100 } } });
   const so = w.fw.openSession({ orgId: 'orgA', agentId: other.agentId, userId: w.A.owner, instruction: 'x', intentContract: { objective: 'x', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] } });
   const r3 = await w.fw.submit({ apiKey: other.apiKey, sessionId: so.id, tool: 'issue_refund', args: { customer_id: 7, amount: 9 }, idempotencyKey: 'o-3', requestId: 'req-outcome-1' });
-  assert.notEqual(r3.status, 'EXECUTED'); assert.equal(r3.result, undefined); assert.ok(codes(r3).includes('REQUEST_ALREADY_EXECUTED'));
+  assert.notEqual(r3.status, 'EXECUTED'); assert.equal(r3.result, undefined); assert.deepEqual([r3.status, codes(r3)[0]], ['PENDING_APPROVAL', 'REPEAT_OF_COMPLETED']);   // request ids belong to the agent; that it is the same refund is noticed by what it does
   assert.equal(w.pay.calls.length, 1);
 });
 

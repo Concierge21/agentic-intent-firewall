@@ -1,0 +1,264 @@
+{
+ "tests": [
+  "test/security/operations.test.ts"
+ ],
+ "timeoutMs": 180000,
+ "mutants": [
+  {
+   "id": "OP1 an open operation stops nobody",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "p.args, argsHash, now))?.open) {",
+     "new": "p.args, argsHash, now)) && false) {"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "if (turn?.open) { const o",
+     "new": "if (false) { const o"
+    }
+   ]
+  },
+  {
+   "id": "OP2 what changed between check and claim is not noticed",
+   "file": "src/gateway.ts",
+   "old": "if (turn && afterOf(turn.earlier) !== afterOf(insp.earlier))",
+   "new": "if (false)"
+  },
+  {
+   "id": "OP3 every agent counts for itself",
+   "file": "src/gateway.ts",
+   "old": "scopeId = spec.operation?.scope === 'agent' ? agent.id : ''",
+   "new": "scopeId = agent.id"
+  },
+  {
+   "id": "OP4 the declared identity is ignored: every argument counts",
+   "file": "src/operations.ts",
+   "old": "(s.operation ? canonical([...new Set(s.operation.identity)].sort()) : ALL)",
+   "new": "ALL"
+  },
+  {
+   "id": "OP5 a repeat gets the number, and so the key, of the first one",
+   "file": "src/operations.ts",
+   "old": "occurrence = Math.max(occurrence, r.occurrence + 1)",
+   "new": "occurrence = 1"
+  },
+  {
+   "id": "OP6 after \"not paid\" a new provider key",
+   "file": "src/operations.ts",
+   "old": "const again = last.state === 'NOT_DONE' && last.detailsHash === c.detailsHash;",
+   "new": "const again = false;"
+  },
+  {
+   "id": "OP7 the old key is used with other details",
+   "file": "src/operations.ts",
+   "old": " && last.detailsHash === c.detailsHash;",
+   "new": ";"
+  },
+  {
+   "id": "OP8 request ids belong to everybody",
+   "file": "src/eij.ts",
+   "old": "return e?.agentId !== undefined && e.agentId !== agentId ?",
+   "new": "return false ?"
+  },
+  {
+   "id": "OP9 an agent can take one of the names AIF makes itself",
+   "file": "src/gateway.ts",
+   "old": " || rid.startsWith(RESERVED_ID)",
+   "new": ""
+  },
+  {
+   "id": "OP10 an approval is not bound to the earlier one",
+   "edits": [
+    {
+     "file": "src/approvals.ts",
+     "old": "after: b.after })",
+     "new": "after: undefined })"
+    },
+    {
+     "file": "src/operations.ts",
+     "old": "(e?.length ? e.map((x) => `${x.code}:${x.executionId}`).join(',') : undefined)",
+     "new": "undefined"
+    }
+   ]
+  },
+  {
+   "id": "OP11 a finished one is repeated without a person",
+   "file": "src/operations.ts",
+   "old": "if (done) say('REPEAT_OF_COMPLETED', done);",
+   "new": ""
+  },
+  {
+   "id": "OP12 the provider keeps keys for ever",
+   "file": "src/operations.ts",
+   "old": " || c.now - first >= c.keyLifetimeMs - MARGIN",
+   "new": ""
+  },
+  {
+   "id": "OP13 a provider without keys counts as one with keys",
+   "file": "src/gateway.ts",
+   "old": "cls === 'P1' || cls === 'P2' ? ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS : 0 }",
+   "new": "ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS }"
+  },
+  {
+   "id": "OP14 the late answer after \"not paid\" is forgotten",
+   "file": "src/gateway.ts",
+   "old": "          this.executions.operationHappened(e.id, this.now());",
+   "new": "          //"
+  },
+  {
+   "id": "OP15 a changed declaration makes AIF forget",
+   "file": "src/gateway.ts",
+   "old": "new Set([opKey, ...this.executions.operationRules(agent.orgId, spec.name).filter((r) => r !== rule).map((r) => operationKey(r, args, argsHash))])",
+   "new": "new Set([opKey])"
+  },
+  {
+   "id": "OP16 recognizing fewer repeats needs no second administrator",
+   "file": "src/gateway.ts",
+   "old": "  out.push(...loosensOperation(prev, next));\n",
+   "new": ""
+  },
+  {
+   "id": "OP17 another spelling is another operation",
+   "file": "src/operations.ts",
+   "old": "v.normalize('NFKC').replace(/\\s+/gu, ' ').replace(/[\\p{Cf}\\p{Cc}]/gu, '').trim().toLowerCase()",
+   "new": "v"
+  },
+  {
+   "id": "OP18 a finished one is remembered for ever",
+   "file": "src/operations.ts",
+   "old": "const since = c.now - c.rememberDays * DAY;",
+   "new": "const since = -Infinity;"
+  },
+  {
+   "id": "OP19 the provider key follows the request",
+   "file": "src/gateway.ts",
+   "old": "operation?.providerKey ?? (claims.rid ?",
+   "new": "(claims.rid ?"
+  },
+  {
+   "id": "OP20 a payment cut short is not unknown for the operation [sqlite]",
+   "file": "src/sqlite/stores.ts",
+   "old": "this.event(r.id, 'UNKNOWN', now, d); this.settle(r.id, 'UNKNOWN', now);",
+   "new": "this.event(r.id, 'UNKNOWN', now, d);",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP21 an unused authorization blocks for ever [sqlite]",
+   "file": "src/sqlite/stores.ts",
+   "old": "'authorization expired unused'); this.settle(r.id, 'NOT_SENT', now);",
+   "new": "'authorization expired unused');"
+  },
+  {
+   "id": "OP22 the outcome does not reach the operation [memory]",
+   "file": "src/executions.ts",
+   "old": "    this.settle(r.id, operationStateAfter(r.state, to, nothingSent), now);\n",
+   "new": ""
+  },
+  {
+   "id": "OP23 the outcome does not reach the operation [sqlite]",
+   "file": "src/sqlite/stores.ts",
+   "old": " this.settle(id, operationStateAfter(r.state as ExecState, to, nothingSent), now);",
+   "new": ""
+  },
+  {
+   "id": "OP24 no unique index behind the check",
+   "file": "src/sqlite/migrations.ts",
+   "old": "CREATE UNIQUE INDEX idx_operations_open ON",
+   "new": "CREATE INDEX idx_operations_open ON",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP25 the move forgets open outcomes",
+   "file": "src/sqlite/migrations.ts",
+   "old": "WHEN 'UNKNOWN' THEN 'UNKNOWN' WHEN 'FAILED'",
+   "new": "WHEN 'UNKNOWN' THEN 'NOT_SENT' WHEN 'FAILED'",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP26 the move loses the provider keys",
+   "file": "src/sqlite/migrations.ts",
+   "old": "(SELECT j.idem_key FROM intent_journal j WHERE j.org_id = e.org_id AND j.execution_id = e.id)",
+   "new": "NULL",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP27 the move takes over nothing that is finished",
+   "file": "src/sqlite/migrations.ts",
+   "old": "WHERE e.side_effecting = 1 AND length(e.args_hash) = 64",
+   "new": "WHERE e.side_effecting = 1 AND e.state <> 'SUCCEEDED' AND length(e.args_hash) = 64",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP28 operations can be deleted",
+   "file": "src/sqlite/migrations.ts",
+   "old": "CREATE TRIGGER operations_no_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT, 'operations are never deleted'); END;",
+   "new": "",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP29 a settled operation can be opened again",
+   "file": "src/sqlite/migrations.ts",
+   "old": "OR NOT ((OLD.state = 'OPEN' AND NEW.state IN ('UNKNOWN','DONE','REFUSED','NOT_SENT')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('DONE','NOT_DONE')) OR (OLD.state = 'NOT_DONE' AND NEW.state = 'DONE'))",
+   "new": "",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP30 the approver is not told about the earlier one",
+   "file": "src/gateway.ts",
+   "old": "[...(insp.earlier ?? []).map(describeEarlier), ...insp.reasons]",
+   "new": "insp.reasons",
+   "tests": [
+    "test/security/operations.test.ts",
+    "test/http/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP31 the agent is told whose it was",
+   "file": "src/gateway.ts",
+   "old": "tighten('REQUIRE_APPROVAL', e.code, sayEarlier(e), 'medium')",
+   "new": "tighten('REQUIRE_APPROVAL', e.code, describeEarlier(e), 'medium')",
+   "tests": [
+    "test/http/operations.test.ts"
+   ]
+  },
+  {
+   "id": "OP32 an optional field may identify an operation",
+   "file": "src/operations.ts",
+   "old": " || (s.required && !s.required.includes(f))",
+   "new": ""
+  },
+  {
+   "id": "OP33 the first doubt is forgotten after a refusal under another key",
+   "file": "src/operations.ts",
+   "old": " && r.providerKey === u.providerKey))) return;",
+   "new": ")))  return;"
+  },
+  {
+   "id": "OP34 the exact key is random, not derived",
+   "file": "src/operations.ts",
+   "old": "sha256(['operation', '1', r.orgId",
+   "new": "sha256(['operation', String(Math.random()), r.orgId"
+  },
+  {
+   "id": "OP35 a payment without declaration has no operation",
+   "file": "src/operations.ts",
+   "old": "s.operation !== undefined || s.kind === 'financial' || s.kind === 'destructive'",
+   "new": "s.operation !== undefined"
+  }
+ ]
+}

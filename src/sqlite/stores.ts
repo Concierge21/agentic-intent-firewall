@@ -6,6 +6,8 @@ import { applyDecision, type ApprovalKeys, bindingOf, boundFields, checkApproval
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from '../approvals.ts';
 import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
+import { operationStateAfter } from '../operations.ts';
+import type { OperationRecord, OperationState } from '../operations.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
 import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort, OutgoingPort } from '../ports.ts';
@@ -268,13 +270,29 @@ export class SqliteLedger implements LedgerPort {
       authorizedAt: Number(r.authorized_at), expiresAt: Number(r.expires_at), startedAt: r.started_at ?? undefined, finishedAt: r.finished_at ?? undefined, detail: r.detail ?? undefined, history,
     };
   }
-  open(r: Parameters<LedgerPort['open']>[0]): void {
+  open(r: Parameters<LedgerPort['open']>[0], o?: Parameters<LedgerPort['open']>[1]): void {
     this.db.tx(() => {
       this.db.run(`INSERT INTO executions (id,org_id,agent_id,session_id,tool,args_hash,side_effecting,amount,idem_key,approval_id,correlation_id,state,authorized_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)`,
         r.id, r.orgId, r.agentId, r.sessionId, r.tool, r.argsHash, r.sideEffecting, r.amount, r.idemKey, r.approvalId, r.correlationId, r.authorizedAt, r.expiresAt);
       this.event(r.id, 'PENDING', r.authorizedAt);
+      if (!o) return;
+      this.db.run(`INSERT INTO operations (execution_id,org_id,tool,op_key,rule,scope_id,occurrence,attempt,provider_key,details_hash,amount,agent_id,session_id,workspace,request_id,approval_id,contract_version,state,opened_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?,?)`,
+        r.id, r.orgId, r.tool, o.opKey, o.rule, o.scopeId, o.occurrence, o.attempt, o.providerKey, o.detailsHash, r.amount, r.agentId, r.sessionId, o.workspace, o.requestId, r.approvalId, o.contractVersion, r.authorizedAt, r.authorizedAt);
+      if (!this.db.get('SELECT 1 AS x FROM operation_rules WHERE org_id=? AND tool=? AND rule=?', r.orgId, r.tool, o.rule)) this.db.run('INSERT INTO operation_rules (org_id,tool,rule) VALUES (?,?,?)', r.orgId, r.tool, o.rule);
     });
   }
+  private op(r: Row): OperationRecord {
+    return { executionId: r.execution_id, orgId: r.org_id, tool: r.tool, opKey: r.op_key, rule: r.rule, scopeId: r.scope_id, occurrence: Number(r.occurrence), attempt: Number(r.attempt), providerKey: r.provider_key ?? undefined, detailsHash: r.details_hash, amount: r.amount ?? undefined,
+      agentId: r.agent_id, sessionId: r.session_id, workspace: r.workspace ?? undefined, requestId: r.request_id ?? undefined, approvalId: r.approval_id ?? undefined, contractVersion: r.contract_version ?? undefined, state: r.state as OperationState, openedAt: Number(r.opened_at), updatedAt: Number(r.updated_at) };
+  }
+  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[] {
+    return opKeys.flatMap((k) => this.db.all<Row>(`SELECT rowid AS n, * FROM operations WHERE org_id=? AND tool=? AND op_key=? AND state <> 'NOT_SENT'`, orgId, tool, k)).filter((r) => agentId === undefined || r.agent_id === agentId).sort((a, b) => Number(a.n) - Number(b.n)).map((r) => this.op(r));
+  }
+  operationRules(orgId: string, tool: string): string[] { return this.db.all<Row>('SELECT rule FROM operation_rules WHERE org_id=? AND tool=?', orgId, tool).map((r) => r.rule as string); }
+  operationOf(executionId: string): OperationRecord | undefined { const r = this.db.get<Row>('SELECT * FROM operations WHERE execution_id=?', executionId); return r ? this.op(r) : undefined; }
+  operationHappened(executionId: string, now: number): boolean { return this.db.run(`UPDATE operations SET state='DONE', updated_at=? WHERE execution_id=? AND state='NOT_DONE'`, now, executionId) === 1; }
+  /** Always inside the transaction that moved the execution. The trigger refuses an illegal move, which then rolls back both. */
+  private settle(id: string, to: OperationState, now: number): void { if (to !== 'OPEN') this.db.run('UPDATE operations SET state=?, updated_at=? WHERE execution_id=? AND state<>?', to, now, id, to); }
   has(id: string): boolean { return this.db.get('SELECT 1 AS x FROM executions WHERE id=?', id) !== undefined; }
   get(id: string): ExecutionRecord | undefined { const r = this.db.get<Row>('SELECT * FROM executions WHERE id=?', id); return r ? this.rec(r) : undefined; }
   list(orgId: string, state?: ExecState): ExecutionRecord[] {
@@ -293,7 +311,7 @@ export class SqliteLedger implements LedgerPort {
       return r.state !== 'PENDING' ? 'replayed' as const : 'expired' as const;
     });
   }
-  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string): boolean {
+  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string, nothingSent?: boolean): boolean {
     return this.db.tx(() => {
       const r = this.db.get<Row>('SELECT state FROM executions WHERE id=?', id);
       if (!r || !from.includes(r.state as ExecState)) return false;
@@ -302,7 +320,7 @@ export class SqliteLedger implements LedgerPort {
       // compare-and-set on the state we just read
       const n = this.db.run(`UPDATE executions SET state=?, finished_at=CASE WHEN ? THEN ? ELSE finished_at END, started_at=CASE WHEN ? = 'EXECUTING' THEN ? ELSE started_at END, detail=COALESCE(?, detail) WHERE id=? AND state=?`, to, terminal, now, to, now, detail, id, r.state);
       if (n !== 1) return false;
-      this.event(id, to, now, detail); return true;
+      this.event(id, to, now, detail); this.settle(id, operationStateAfter(r.state as ExecState, to, nothingSent), now); return true;
     });
   }
   blocking(orgId: string, agentId: string, tool: string, argsHash: string): ExecutionRecord | undefined {
@@ -315,7 +333,7 @@ export class SqliteLedger implements LedgerPort {
       const out: ExecutionRecord[] = [];
       for (const r of this.db.all<Row>(`SELECT id FROM executions WHERE state='PENDING' AND expires_at<=? ORDER BY expires_at, rowid LIMIT 500`, now))
         if (this.db.run(`UPDATE executions SET state='FAILED', finished_at=?, detail='authorization expired unused' WHERE id=? AND state='PENDING'`, now, r.id) === 1) {
-          this.event(r.id, 'FAILED', now, 'authorization expired unused'); out.push(this.get(r.id)!);
+          this.event(r.id, 'FAILED', now, 'authorization expired unused'); this.settle(r.id, 'NOT_SENT', now); out.push(this.get(r.id)!);
         }
       return out;
     });
@@ -325,7 +343,7 @@ export class SqliteLedger implements LedgerPort {
       const out: ExecutionRecord[] = [];
       for (const r of this.db.all<Row>(`SELECT id FROM executions WHERE state='EXECUTING' AND started_at<? ORDER BY started_at, rowid LIMIT 500`, olderThan)) {
         const d = 'recovered: execution was interrupted before its outcome was recorded';
-        if (this.db.run(`UPDATE executions SET state='UNKNOWN', detail=? WHERE id=? AND state='EXECUTING'`, d, r.id) === 1) { this.event(r.id, 'UNKNOWN', now, d); out.push(this.get(r.id)!); }
+        if (this.db.run(`UPDATE executions SET state='UNKNOWN', detail=? WHERE id=? AND state='EXECUTING'`, d, r.id) === 1) { this.event(r.id, 'UNKNOWN', now, d); this.settle(r.id, 'UNKNOWN', now); out.push(this.get(r.id)!); }
       }
       return out;
     });

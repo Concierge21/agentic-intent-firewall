@@ -47,6 +47,16 @@ export const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 export function opHash(tool: string, args: Record<string, unknown>): string { return sha256(canonical({ v: OP_HASH_VERSION, tool, args })); }
 export function idempotencyKeyFor(orgId: string, requestId: string, op: string): string { return sha256([orgId, requestId, op, String(OP_HASH_VERSION)].join('\u0000')); }
 
+/** Ids that AIF makes itself (below). An agent cannot choose one. */
+export const RESERVED_ID = 'ag.';
+/**
+ * A request id belongs to the agent that uses it. The journal has one row per (organization, id) and is never rewritten, so an id that another
+ * agent used first gets a second name for this agent. Entries of older versions without an agent keep their meaning for everybody.
+ */
+export function journalId(j: Pick<IntentJournalPort, 'get'>, orgId: string, agentId: string, requestId: string): string {
+  const e = j.get(orgId, requestId); return e?.agentId !== undefined && e.agentId !== agentId ? RESERVED_ID + sha256(agentId + '\u0000' + requestId).slice(0, 48) : requestId;
+}
+
 export class MemoryIntentJournal implements IntentJournalPort {
   private m = new Map<string, IntentEntry>();
   private k(o: string, r: string) { return o + '\u0000' + r; }

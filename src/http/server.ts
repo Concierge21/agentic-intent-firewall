@@ -10,6 +10,7 @@
  * Execution safety: a handler never aborts an execution because the client went away; the ledger records the truth and the
  * status endpoints report it. TLS is NOT terminated here (see HANDOFF, TLS and deployment): bind to loopback behind a proxy.
  */
+import { operationWarnings } from '../operations.ts';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -110,6 +111,7 @@ const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapte
   resourceField: id(RE.tool), outputTrust: { t: 'string', max: 30, enum: ['OWNER', 'TRUSTED_SYSTEM', 'UNTRUSTED_EXTERNAL'] },
   requiresIdempotencyKey: { t: 'bool' }, reversible: { t: 'bool' }, countField: id(RE.tool),
   argumentsStayInside: { t: 'bool' }, trustedText: { t: 'array', max: 40, items: S.text(80, 1) }, notDestinations: { t: 'array', max: 20, items: id(RE.tool) }, fixedDestination: S.text(253, 1),
+  operation: { t: 'json-object' },      // checked by checkOperation (src/operations.ts)
 } };
 const agentReqSchema: Schema = { t: 'object', required: ['sessionId', 'tool', 'args'], props: {
   sessionId: id(RE.session), tool: id(RE.tool), args: { t: 'json-object' }, idempotencyKey: id(RE.idem), approvalId: id(RE.approval),
@@ -185,7 +187,7 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
       handler: async (c) => { await auth.resetPassword(me(c), c.params.userId, c.body.password, c.confirmed); return ok({ reset: true }); } },
     { method: 'POST', path: '/v1/admin/users/:userId/second-factor/reset', access: A('org:manage'), stepUp: true, params: { userId: RE.name }, body: ONLY_CONFIRM, handler: (c) => ok(auth.resetSecondFactor(me(c), c.params.userId)) },
     { method: 'GET', path: '/v1/admin/users/:userId/tokens', access: A('org:manage'), params: { userId: RE.name }, handler: (c) => ok(auth.listUserTokens(me(c), c.params.userId)) },
-    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM, confirmCode: CODE } } as Schema, handler: (c) => { checkToolParams(c.body); return ok(fw.registerTool(me(c).userId, me(c).orgId, c.body), 201); } },
+    { method: 'POST', path: '/v1/tools', access: A('integration:manage'), stepUp: true, body: { ...toolSpecSchema, props: { ...(toolSpecSchema as any).props, confirmPassword: CONFIRM, confirmCode: CODE } } as Schema, handler: (c) => { checkToolParams(c.body); const t = fw.registerTool(me(c).userId, me(c).orgId, c.body), warnings = operationWarnings(t); return ok(warnings.length ? { ...t, warnings } : t, 201); } },
     { method: 'POST', path: '/v1/agents', access: A('agent:manage'), stepUp: true,
       body: { t: 'object', required: ['name', 'grants'], props: { confirmPassword: CONFIRM, confirmCode: CODE, name: S.text(100, 1), grants: { t: 'json-object' }, limits: { t: 'object', props: { perMinute: { t: 'int', min: 1, max: 100_000 }, dailySpend: { t: 'number', min: 0, max: 1e12 }, perMinuteByKind: { t: 'object', props: Object.fromEntries(KINDS.map((k) => [k, { t: 'int', min: 1, max: 100_000 }])) as Record<string, Schema> } } }, environment: id(RE.name) } },
       handler: (c) => ok({ ...fw.registerAgent(me(c).userId, me(c).orgId, { name: c.body.name, grants: checkGrants(c.body.grants), limits: c.body.limits, environment: c.body.environment }), note: 'the API key is shown once; store it in the agent runtime secret store' }, 201) },

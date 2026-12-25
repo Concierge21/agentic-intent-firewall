@@ -46,6 +46,9 @@ export interface ToolSpec {
   notDestinations?: string[];
   /** AUD-5: the one place this tool always sends to, when no argument names it. Must be on the organization's list like any other. */
   fixedDestination?: string;
+  /** Which arguments say that two calls mean the SAME business event (src/operations.ts). Financial and destructive tools always have one:
+   *  without this, every argument counts. `scope` 'agent' compares only one agent's own calls. `remember`: days, or 'always' for a real business reference. */
+  operation?: { identity: string[]; scope?: 'organization' | 'agent'; remember?: 'always' | number };
 }
 
 export interface OrgRecord {

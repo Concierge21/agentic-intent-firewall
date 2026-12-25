@@ -115,8 +115,8 @@ test('P-6: cumulative drift across steps: per-action amounts fit, the session to
   w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
   const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'small refunds',
     intentContract: { objective: 'refund order 77 in small parts', allowedTools: ['issue_refund'], maxAmountPerAction: 50, maxTotalAmount: 100, maxActions: 3 } });
-  for (const amt of [40, 40]) assert.equal((await w.refund(s.id, amt)).status, 'EXECUTED');
-  const third = await w.refund(s.id, 40);
+  for (const amt of [40, 39]) assert.equal((await w.refund(s.id, amt)).status, 'EXECUTED');
+  const third = await w.refund(s.id, 38);                  // three different parts: an identical one would already wait for a person (test/security/operations.test.ts)
   assert.equal(third.status, 'DENIED'); assert.ok(codes(third).includes('INTENT_CUMULATIVE_AMOUNT'));
   assert.ok(codes(await w.refund(s.id, 60)).includes('INTENT_AMOUNT'));
 });

@@ -279,6 +279,41 @@ export const MIGRATIONS: Migration[] = [
     CREATE TABLE agent_outgoing (seq INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL REFERENCES orgs(id), agent_id TEXT NOT NULL REFERENCES agents(id), at INTEGER NOT NULL, sealed TEXT NOT NULL) STRICT;
     CREATE INDEX idx_agent_outgoing ON agent_outgoing(agent_id, seq);
     CREATE INDEX idx_agent_outgoing_at ON agent_outgoing(at);` },
+  // One intention, one effect (docs/platform/IDEMPOTENCY.md). One row per authorization of a payment, deletion or other declared operation.
+  //  - rows are never deleted: the count of earlier ones is part of the key the provider gets, and a key must not be used again for a new payment;
+  //  - the partial unique index is the second line behind the check in the claim: one open operation per scope, whoever asks;
+  //  - an earlier version knew only the hash of all arguments. What is still in its ledger (open, done in the last day, settled by a person as
+  //    not done) is taken over under the rule 'legacy' and keeps its provider key.
+  { id: 12, name: 'one intention, one effect: operations with their identity, occurrence and provider key', sql: `
+    CREATE TABLE operations (
+      execution_id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL,
+      op_key TEXT NOT NULL CHECK (length(op_key) IN (64, 69)), rule TEXT NOT NULL, scope_id TEXT NOT NULL,
+      occurrence INTEGER NOT NULL CHECK (occurrence >= 1), attempt INTEGER NOT NULL CHECK (attempt >= 1),
+      provider_key TEXT CHECK (provider_key IS NULL OR length(provider_key) = 64), details_hash TEXT NOT NULL, amount REAL,
+      agent_id TEXT NOT NULL, session_id TEXT NOT NULL, workspace TEXT, request_id TEXT, approval_id TEXT, contract_version INTEGER,
+      state TEXT NOT NULL CHECK (state IN ('OPEN','UNKNOWN','DONE','REFUSED','NOT_DONE','NOT_SENT')),
+      opened_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      CHECK (provider_key IS NOT NULL OR rule = 'legacy')
+    ) STRICT;
+    CREATE TABLE operation_rules (org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL, rule TEXT NOT NULL, PRIMARY KEY (org_id, tool, rule)) STRICT, WITHOUT ROWID;
+    INSERT INTO operations (execution_id, org_id, tool, op_key, rule, scope_id, occurrence, attempt, provider_key, details_hash, amount, agent_id, session_id, approval_id, state, opened_at, updated_at)
+      SELECT e.id, e.org_id, e.tool, 'args:' || e.args_hash, 'legacy', '', 1, 1, (SELECT j.idem_key FROM intent_journal j WHERE j.org_id = e.org_id AND j.execution_id = e.id), e.args_hash, e.amount, e.agent_id, e.session_id, e.approval_id,
+        CASE e.state WHEN 'SUCCEEDED' THEN 'DONE' WHEN 'UNKNOWN' THEN 'UNKNOWN' WHEN 'FAILED' THEN 'NOT_DONE' ELSE 'OPEN' END, e.authorized_at, COALESCE(e.finished_at, e.authorized_at)
+      FROM executions e WHERE e.side_effecting = 1 AND length(e.args_hash) = 64
+        AND (e.state <> 'FAILED' OR EXISTS (SELECT 1 FROM execution_events v WHERE v.exec_id = e.id AND v.state = 'UNKNOWN')) ORDER BY e.rowid;
+    INSERT INTO operation_rules SELECT DISTINCT org_id, tool, rule FROM operations;
+    CREATE UNIQUE INDEX idx_operations_open ON operations(org_id, tool, op_key, scope_id) WHERE state IN ('OPEN','UNKNOWN') AND rule <> 'legacy';
+    CREATE INDEX idx_operations_same ON operations(org_id, tool, op_key) WHERE state <> 'NOT_SENT';
+    CREATE TRIGGER operations_guard BEFORE UPDATE ON operations
+      WHEN NEW.execution_id IS NOT OLD.execution_id OR NEW.org_id IS NOT OLD.org_id OR NEW.tool IS NOT OLD.tool OR NEW.op_key IS NOT OLD.op_key OR NEW.rule IS NOT OLD.rule OR NEW.scope_id IS NOT OLD.scope_id
+        OR NEW.occurrence IS NOT OLD.occurrence OR NEW.attempt IS NOT OLD.attempt OR NEW.provider_key IS NOT OLD.provider_key OR NEW.details_hash IS NOT OLD.details_hash OR NEW.amount IS NOT OLD.amount
+        OR NEW.agent_id IS NOT OLD.agent_id OR NEW.session_id IS NOT OLD.session_id OR NEW.workspace IS NOT OLD.workspace OR NEW.request_id IS NOT OLD.request_id OR NEW.approval_id IS NOT OLD.approval_id
+        OR NEW.contract_version IS NOT OLD.contract_version OR NEW.opened_at IS NOT OLD.opened_at
+        OR NOT ((OLD.state = 'OPEN' AND NEW.state IN ('UNKNOWN','DONE','REFUSED','NOT_SENT')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('DONE','NOT_DONE')) OR (OLD.state = 'NOT_DONE' AND NEW.state = 'DONE'))
+      BEGIN SELECT RAISE(ABORT, 'operations: what an operation was is immutable, and a settled one is not reopened'); END;
+    CREATE TRIGGER operations_no_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT, 'operations are never deleted'); END;
+    CREATE TRIGGER operation_rules_no_update BEFORE UPDATE ON operation_rules BEGIN SELECT RAISE(ABORT, 'operation rules are append-only'); END;
+    CREATE TRIGGER operation_rules_no_delete BEFORE DELETE ON operation_rules BEGIN SELECT RAISE(ABORT, 'operation rules are append-only'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

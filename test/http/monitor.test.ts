@@ -49,7 +49,7 @@ async function traffic(w: AW, n: number, opts: { stepMs?: number; blockEvery?: n
     const k = i % 10;
     const o = i % every === every - 1 ? await w.refund(sid, 5000 + i, `t-${i}`)                  // BLOCK (above the 1000 cap)
       : k < 5 ? await w.call(sid, 'get_customer', { id: 1000 + i })                              // ALLOW
-      : k < 7 ? await w.refund(sid, 10 + (i % 50), `t-${i}`)                                     // ALLOW (<= 100)
+      : k < 7 ? await w.refund(sid, 10 + (i % 50) + i / 1e4, `t-${i}`)                           // ALLOW (<= 100); unique too: an identical one would wait for a person
       : await w.refund(sid, 200 + (i % 700) + i / 1e4, `t-${i}`);                                // REQUIRE_APPROVAL (> 100, under the cap); unique args, so the engine's dedupe of identical pending requests does not merge them
     seen[o.decision]++;
     w.clock.t += opts.stepMs ?? 2_000;                                                             // stay under the per-agent rate limit

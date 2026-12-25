@@ -1,3 +1,4 @@
+import { checkOperation } from './operations.ts';
 import { randomId, randomSecret, sha256, safeEqual } from './crypto.ts';
 import type { AgentTaint } from './ports.ts';
 import { AifError, UNSEEN } from './types.ts';
@@ -30,6 +31,7 @@ export function buildOrg(id: string, name: string, opts: Partial<Pick<OrgRecord,
 export function normalizeTool(spec: ToolSpec): ToolSpec {
   if (spec.kind === 'disclose' && !spec.destinationField) throw new AifError('INVALID', 'disclose tools must declare destinationField');
   if (spec.amountField && spec.params[spec.amountField] !== 'number') throw new AifError('INVALID', 'amountField must be a number param');
+  checkOperation(spec);
   return { ...spec, requiresIdempotencyKey: spec.requiresIdempotencyKey ?? spec.kind === 'financial' };
 }
 export function mintAgent(orgId: string, p: { name: string; grants: AgentRecord['grants']; limits?: AgentRecord['limits']; environment?: string }): { agent: AgentRecord; apiKey: string } {

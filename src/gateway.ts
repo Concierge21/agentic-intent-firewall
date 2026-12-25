@@ -15,7 +15,9 @@ import { PAYLOAD } from './agent-proof.ts';
 import type { IssuedCredential } from './agent-proof.ts';
 import { hasActionLimit, checkAction, validateContract, checkVouches, vouchFor, vouchKey } from './intent.ts';
 import type { IntentContract, StoredContract, VouchedCall } from './intent.ts';
-import { REQUEST_ID_RE, OP_HASH_VERSION, idempotencyKeyFor, opHash, providerPolicy, storableOutcome } from './eij.ts';
+import { REQUEST_ID_RE, OP_HASH_VERSION, RESERVED_ID, idempotencyKeyFor, journalId, opHash, providerPolicy, storableOutcome } from './eij.ts';
+import { DEFAULT_KEY_LIFETIME_MS, afterOf, checkOperation, describeEarlier, isOperation, loosensOperation, nextTurn, operationKey, operationWarnings, providerKeyFor, rememberDays, ruleOf, sayEarlier } from './operations.ts';
+import type { Earlier, Turn } from './operations.ts';
 import type { ProviderClass } from './eij.ts';
 import { leaves, undeclaredAtRegistration, undeclaredInCall } from './tool-destinations.ts';
 import type { ToolKind } from './types.ts';
@@ -47,6 +49,7 @@ function loosens(prev: ToolSpec, next: ToolSpec): string[] {
   if ((prev.urlFields ?? []).some((f) => !next.urlFields?.includes(f))) out.push('address field dropped');
   if (next.argumentsStayInside && !prev.argumentsStayInside) out.push('arguments declared internal');
   if ((next.notDestinations ?? []).some((f) => !prev.notDestinations?.includes(f))) out.push('address field declared as data');
+  out.push(...loosensOperation(prev, next));
   return out;
 }
 import { detectInjection, sentenceIn } from './injection.ts';
@@ -148,6 +151,7 @@ interface Inspection {
   requestId?: string; opHash?: string; destinationDomains?: string[];
   call?: AgentCall;
   /** the call was written down in advance, word for word */ vouch?: VouchedCall;
+  /** earlier ones of the same operation; claim() finds the same ones again, or nothing is authorized */ earlier?: Earlier[]; operation?: { key: string; occurrence: number; attempt: number };
 }
 /** Marks, in a session's history, the approval it was reopened for. */
 const RESUMED = 'resumed:';
@@ -287,13 +291,13 @@ export class Firewall {
       // Session 2: an identical retry of a COMPLETED logical request returns the ORIGINAL stored outcome; nothing executes again.
       const rid0 = stableRequestId(agent.id, req.requestId, req.idempotencyKey);
       if (typeof rid0 === 'string' && REQUEST_ID_RE.test(rid0) && size <= MAX_REQUEST_BYTES && req.args && typeof req.args === 'object') {
-        const j = this.backend.intents.journal.get(agent.orgId, rid0);
+        const j = this.backend.intents.journal.get(agent.orgId, journalId(this.backend.intents.journal, agent.orgId, agent.id, rid0));
         const sess = this.registry.sessions.get(req.sessionId);
         const sig = String(req.tool) + ':' + hashOf(req.args);
         if (j && j.state === 'COMPLETED' && j.agentId === agent.id && j.opHash === opHash(String(req.tool), req.args) && sess && sess.agentId === agent.id && agent.status === 'active' && call.tools.has(String(req.tool))
             && !this.containment.rateExceeded(agent.id, this.now(), agent.limits.perMinute ?? this.o.rateLimitPerMinute) && !this.containment.loopDetected(agent.id, sig, this.now())) {
           this.backend.tx(() => this.containment.recordCall(agent.id, sig, this.now()));   // replays count toward rate and loop containment
-          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: rid0, executionId: j.executionId }, this.now());
+          this.audit.append(agent.orgId, 'request.replayed', correlationId, { agentId: agent.id, tool: String(req.tool).slice(0, 80), requestId: j.requestId, executionId: j.executionId }, this.now());
           return { decision: 'ALLOW', status: 'EXECUTED', correlationId, risk: 'LOW', reasons: ['REQUEST_REPLAYED: identical retry of a completed request; the stored outcome is returned and nothing was executed again'], findings: [], result: redactTerms(j.outcome, this.dlpPolicyOf(agent.orgId).terms).value, executionState: 'SUCCEEDED', explanation: `Request ${rid0} already completed; returning its stored outcome.` };   // S3: current org terms apply to replays too
         }
       }
@@ -347,7 +351,7 @@ export class Firewall {
       const adapter = this.adapters.get(spec.adapter);
       if (!adapter || adapter.mode === 'unconfigured') {
         // nothing was sent, so this is a definitive FAILED and the reservation can be released
-        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'integration unavailable; nothing was sent')) this.releaseSpendFor(rec); });
+        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'integration unavailable; nothing was sent', true)) this.releaseSpendFor(rec); });
         return refuse('INTEGRATION_UNAVAILABLE', `Integration '${spec.adapter}' is not configured; refusing to execute (fail closed)`, 'medium');
       }
 
@@ -358,19 +362,23 @@ export class Firewall {
       // misbehaving (possibly half-applying effects): stop dispatching to it until the window passes. Durable counters (shared
       // by processes on one database). Reserved subject namespace "adapter:<org>" (never an agent id).
       if (rec.sideEffecting && this.backend.counters.count(`adapter:${org}`, 'sig', `failure:${spec.adapter}`, now - this.o.breakerWindowMs) >= this.o.adapterFailureThreshold) {
-        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'adapter breaker open; nothing was sent')) this.releaseSpendFor(rec); });
+        this.backend.tx(() => { if (this.executions.transition(claims.jti, 'FAILED', ['PENDING'], now, 'adapter breaker open; nothing was sent', true)) this.releaseSpendFor(rec); });
         return refuse('ADAPTER_BREAKER_OPEN', `Integration '${spec.adapter}' failed repeatedly; dispatch is suspended for this window (nothing was sent)`, 'high');
       }
+      let operation: ReturnType<LedgerPort['operationOf']>;
+      const stableKeyFor = () => operation?.providerKey ?? (claims.rid ? idempotencyKeyFor(org, claims.rid, claims.oph!) : undefined);   // an operation keeps its key whatever the request is called
       const begun = await this.backend.txDurable(() => {   // S3: group commit; the adapter is called only after this is durable
         const a2 = this.registry.agents.get(claims.agent); const o2 = this.registry.orgs.get(org);
         if (!a2 || a2.status !== 'active' || a2.epoch !== claims.epoch || !o2 || o2.suspended) return 'agent_changed' as const;
         if (!this.creds.inForce(claims.crd, claims.session)) return 'credential' as const;
         const b = this.executions.begin(claims.jti, now);
-        if (b !== 'ok' || !claims.rid) return b;
+        if (b !== 'ok') return b;
+        operation = isOperation(spec) ? this.executions.operationOf(claims.jti) : undefined;
+        if (!claims.rid) return b;
         // Completion C4 (R17RD E3, single-node form): the dispatch compare-and-set for the logical request, in the SAME
         // transaction as consuming the token. At most one dispatch per (org, requestId), ever; a conflict rolls back the begin.
         const d = this.backend.intents.journal.dispatch({ orgId: org, requestId: claims.rid, opHash: claims.oph!, opHashVersion: OP_HASH_VERSION, executionId: claims.jti, agentId: agent.id,
-          idemKey: idempotencyKeyFor(org, claims.rid, claims.oph!), providerClass: this.effectiveProviderClass(adapter), createdAt: now });
+          idemKey: stableKeyFor()!, providerClass: this.effectiveProviderClass(adapter), createdAt: now });
         if (!d.ok) throw new DispatchRefused(d.code);
         return b;
       });
@@ -379,7 +387,7 @@ export class Firewall {
       if (begun !== 'ok') return refuse(begun === 'replayed' ? 'TOKEN_REPLAYED' : begun === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_UNKNOWN', begun === 'replayed' ? 'Execution token was already used' : 'Execution token cannot be used');
 
       const ac = new AbortController();
-      const stableKey = claims.rid ? idempotencyKeyFor(org, claims.rid, claims.oph!) : undefined;
+      const stableKey = stableKeyFor();
       const net = adapter.mode === 'live' ? guardFor(adapter.name, adapter.network) : undefined;   // C9: a live adapter reaches only what it declared or egress.ts validated
       const guarded = <T>(fn: () => T): T => (net ? runGuarded(net, fn) : fn());
       const call: Promise<unknown> = Promise.resolve().then(() => guarded(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal })));
@@ -448,7 +456,7 @@ export class Firewall {
     } catch (e) {
       if (e instanceof DispatchRefused) {
         // the begin() was rolled back with the transaction: settle the authorization as FAILED (nothing was sent)
-        this.backend.tx(() => { const r = this.executions.get(claims.jti); if (r && this.executions.transition(claims.jti, 'FAILED', ['PENDING', 'EXECUTING'], this.now(), 'logical request already dispatched; nothing was sent')) this.releaseSpendFor(r); });
+        this.backend.tx(() => { const r = this.executions.get(claims.jti); if (r && this.executions.transition(claims.jti, 'FAILED', ['PENDING', 'EXECUTING'], this.now(), 'logical request already dispatched; nothing was sent', true)) this.releaseSpendFor(r); });
         return refuse(e.code, e.code === 'REQUEST_CONFLICT' ? 'This request id was already used for a different operation' : 'This logical request was already dispatched once; it is never re-dispatched (query its outcome instead)', 'high');
       }
       return this.failClosed(correlationId, { tool: claims.tool } as ProtectedRequest, e, org);
@@ -478,6 +486,7 @@ export class Firewall {
           // the money moved although a human recorded "did not happen": count it again (no limit check: it already happened),
           // record the contradiction and raise an incident. The ledger record stays terminal; reconcile downstream.
           if (e.amount !== undefined) this.containment.reserve(e.agentId, e.amount, e.authorizedAt);
+          this.executions.operationHappened(e.id, this.now());      // from now on another one is a repeat, and a person is asked
           this.audit.append(claims.org, 'execution.late_result_conflict', correlationId, { agentId: claims.agent, tool: spec.name, executionId: claims.jti, resultHash: hashOf(late), resolution: e.detail, amountRecounted: e.amount, note: 'the adapter reported SUCCESS after the execution was resolved as FAILED' }, this.now());
           this.raiseIncident(claims.org, 'EXECUTION_RESOLUTION_CONFLICT', 'high', claims.agent, claims.session, correlationId,
             `Execution ${claims.jti} of '${spec.name}' was resolved as FAILED, but the adapter later reported success: the operation probably happened. Its amount is counted against the daily limit again; reconcile downstream (possible duplicate if it was retried).`);
@@ -577,7 +586,7 @@ export class Firewall {
   /** Session 2: an agent reads the state (and stored outcome) of ITS OWN logical request only. */
   agentRequestStatus(apiKey: unknown, requestId: string) {
     const { a, covers } = this.agentFor(apiKey, 'request', { requestId });
-    const j = this.backend.intents.journal.get(a.orgId, String(requestId));
+    const j = this.backend.intents.journal.get(a.orgId, journalId(this.backend.intents.journal, a.orgId, a.id, String(requestId)));
     if (!j || j.agentId !== a.id || !covers(this.executions.get(j.executionId)?.sessionId)) throw new AifError('NOT_FOUND', 'request');
     return { requestId: j.requestId, state: j.state, executionId: j.executionId, createdAt: j.createdAt, updatedAt: j.updatedAt, outcome: j.state === 'COMPLETED' ? j.outcome : undefined };
   }
@@ -626,6 +635,7 @@ export class Firewall {
       throw new AifError('INVALID', `CLASSIFICATION_TOO_LOW: '${spec.name}' looks like a ${floor} operation; register it as '${floor}' or a higher-impact kind`);
     const open = spec && spec.params && typeof spec.params === 'object' ? undeclaredAtRegistration(spec) : [];
     if (open.length) throw new AifError('INVALID', `DESTINATION_UNDECLARED: '${spec.name}': ${open.join('; ')}. Name the field in destinationField or urlFields, set fixedDestination, or list it in notDestinations when it is only data`);
+    if (spec?.params && typeof spec.params === 'object') checkOperation(spec);      // before it is compared with the earlier one
     const prev = this.registry.tool(orgId, spec?.name);
     const loosening = prev ? loosens(prev, spec) : [];
     if (loosening.length) {
@@ -635,7 +645,7 @@ export class Firewall {
     }
     return this.backend.tx(() => {
       const s = this.registry.registerTool(orgId, spec);
-      this.adminAudit(orgId, 'admin.tool.registered', { by: userId, tool: s.name, kind: s.kind, previousKind: prev?.kind, loosened: loosening.length ? loosening : undefined, loosenApprovedBy: loosening.length ? opts.loosenApprovedBy : undefined });
+      this.adminAudit(orgId, 'admin.tool.registered', { by: userId, tool: s.name, kind: s.kind, previousKind: prev?.kind, loosened: loosening.length ? loosening : undefined, loosenApprovedBy: loosening.length ? opts.loosenApprovedBy : undefined, operation: s.operation, ...(operationWarnings(s).length ? { warnings: operationWarnings(s) } : {}) });
       return s;
     });
   }
@@ -785,7 +795,7 @@ export class Firewall {
     try {
       return this.backend.tx(() => {
         condition?.(); const now = this.now(); const a = this.approvals.get(orgId, approvalId); if (!a) throw new AifError('NOT_FOUND', 'approval');
-        const v = this.approvals.validate(orgId, approvalId, { orgId, agentId: a.agentId, sessionId: a.sessionId, tool: a.tool, args: a.args, policyVersion: this.policies.current(orgId).version }, now);
+        const v = this.approvals.validate(orgId, approvalId, { orgId, agentId: a.agentId, sessionId: a.sessionId, tool: a.tool, args: a.args, policyVersion: this.policies.current(orgId).version, after: afterOf(a.summary.earlier) }, now);
         if (!v.ok) return no(v.code === 'APPROVAL_MISMATCH' ? 'the policy changed since this was approved; it needs a new approval' : v.detail);
         const agent = this.registry.agents.get(a.agentId), s = this.registry.sessions.get(a.sessionId);
         if (!agent || !s || s.orgId !== orgId) throw new AifError('NOT_FOUND', 'session');
@@ -1291,14 +1301,17 @@ export class Firewall {
         if (prior) tighten('BLOCK', prior === argsHash ? 'DUPLICATE_OPERATION' : 'IDEMPOTENCY_KEY_REUSE', 'This operation (or its idempotency key) was already authorized; duplicate financial operation prevented', 'medium');
       }
     }
+    let turn: Turn | undefined;
     if (spec.kind !== 'read') {
       const b = this.executions.blocking(agent.orgId, agent.id, p.tool, argsHash);
       if (b) tighten('BLOCK', b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE',
         b.state === 'UNKNOWN' ? 'An identical operation has an unresolved outcome (timeout or ambiguous failure); a timeout is NOT proof it was cancelled. An administrator must reconcile it before it can be retried'
           : 'An identical operation is already authorized or executing; wait for its outcome instead of retrying', 'medium');
+      else if ((turn = this.turnOf(agent, spec, p.args, argsHash, now))?.open) { const o = this.operationOpen(turn); tighten('BLOCK', o.code, o.detail, 'medium'); }
     }
     if (amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + amount > agent.limits.dailySpend)
       tighten('BLOCK', 'DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
+    for (const e of turn?.earlier ?? []) tighten('REQUIRE_APPROVAL', e.code, sayEarlier(e), 'medium');
     // Completion C1 (criterion 7, finding P-14): secrets never leave through ANY state-changing action, not only outbound kinds.
     if (dlp.hasSecrets && spec.kind !== 'read') tighten('BLOCK', 'DLP_SECRETS', outbound ? 'Outbound payload contains credentials or secrets' : 'Payload of a state-changing action contains credentials or secrets', 'high');
     // Completion C1 (criteria 1 and 7, findings P-3, P-16): sensitive data hidden by encoding or obfuscation is itself a signal.
@@ -1330,10 +1343,11 @@ export class Firewall {
     }
     // Completion C4: stable logical request identity. A request id already dispatched is never dispatched again.
     let oph: string | undefined;
-    const rid = stableRequestId(agent.id, p.requestId, p.idempotencyKey);
+    let rid = stableRequestId(agent.id, p.requestId, p.idempotencyKey);
     if (rid !== undefined) {
-      if (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid)) tighten('BLOCK', 'INVALID_REQUEST_ID', 'requestId must be 8-128 characters of [A-Za-z0-9._:-]', 'medium');
+      if (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid) || rid.startsWith(RESERVED_ID)) tighten('BLOCK', 'INVALID_REQUEST_ID', `requestId must be 8-128 characters of [A-Za-z0-9._:-] and must not begin with '${RESERVED_ID}'`, 'medium');
       else {
+        rid = journalId(this.backend.intents.journal, agent.orgId, agent.id, rid);
         oph = opHash(p.tool, p.args);
         const j = this.backend.intents.journal.get(agent.orgId, rid);
         if (j && j.opHash !== oph) tighten('BLOCK', 'REQUEST_CONFLICT', 'This request id was already used for a different operation', 'high');
@@ -1370,15 +1384,30 @@ export class Firewall {
     if (resumed.length) tighten('REQUIRE_APPROVAL', 'SESSION_RESUMED', 'The session had ended and was reopened only for an approved operation', 'low');
     let approval: Approval | undefined;
     // AUD-8: an ordinary agent does not know AIF's approval id. The identical call (same agent, session, tool, arguments, policy) finds its own approval; each is used once.
-    const same = { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion };
+    const same = { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion, after: afterOf(turn?.earlier) };
     const approvalId = p.approvalId ?? (decision === 'REQUIRE_APPROVAL' && !p.simulation ? this.approvals.list(agent.orgId, 'APPROVED').find((a) => a.agentId === agent.id && a.sessionId === session.id && a.dedupeKey === hashOf(same) && a.expiresAt > now)?.id : undefined);
     if (decision === 'REQUIRE_APPROVAL' && approvalId) {
-      const v = this.approvals.validate(agent.orgId, approvalId, { orgId: agent.orgId, agentId: agent.id, sessionId: session.id, tool: p.tool, args: p.args, policyVersion: p.policyVersion }, now);
+      const v = this.approvals.validate(agent.orgId, approvalId, same, now);
       if (v.ok) { approval = v.approval; decision = 'ALLOW'; reasons.push(`Human approval ${v.approval.id} by ${v.approval.decidedBy} covers this exact operation`); }
       else { findings.push({ code: v.code, severity: v.severity, detail: v.detail }); reasons.push(`Approval not accepted: ${v.detail}`); }
     }
     if (resumed.length && !(approval && resumed.includes(RESUMED + approval.id))) { approval = undefined; tighten('BLOCK', 'SESSION_RESUMED_ONLY', 'This session was reopened for another, already approved operation; open a new session for anything else', 'low'); }
-    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains, vouch: approval ? undefined : vouch });
+    return done({ risk: rk.level, riskScore: rk.score, riskFactors: rk.factors, matchedRules: pr.matched, spec, amount, resource, approval, facts, requestId: oph ? rid : undefined, opHash: oph, destinationDomains: domains, vouch: approval ? undefined : vouch, earlier: turn?.earlier });
+  }
+
+  /** What this call would be among the others of the same operation. Undefined for tools that have none (most writes, every read). */
+  private turnOf(agent: AgentRecord, spec: ToolSpec, args: Record<string, unknown>, argsHash: string, now: number): (Turn & { opKey: string; rule: string; scopeId: string }) | undefined {
+    if (!isOperation(spec)) return undefined;
+    const rule = ruleOf(spec), opKey = operationKey(rule, args, argsHash), scopeId = spec.operation?.scope === 'agent' ? agent.id : '';
+    const keys = new Set([opKey, ...this.executions.operationRules(agent.orgId, spec.name).filter((r) => r !== rule).map((r) => operationKey(r, args, argsHash))]);   // also under what the owner declared before
+    const ad = this.adapters.get(spec.adapter), cls = ad ? this.effectiveProviderClass(ad) : 'P4';
+    const t = nextTurn(this.executions.operations(agent.orgId, spec.name, [...keys], scopeId || undefined), { detailsHash: argsHash, now, rememberDays: rememberDays(spec), keyLifetimeMs: ad && ad.mode !== 'live' ? Infinity : cls === 'P1' || cls === 'P2' ? ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS : 0 });   // as for PROVIDER_CLASS_INSUFFICIENT: what is not live moves nothing
+    return { ...t, opKey, rule, scopeId };
+  }
+  private operationOpen(t: Turn): { code: string; detail: string } {
+    return t.open!.state === 'UNKNOWN'
+      ? { code: 'UNRESOLVED_EXECUTION', detail: 'The same operation was already started and its outcome is unknown; a lost answer is NOT proof that nothing happened. An administrator must reconcile it first, and no approval replaces that' }
+      : { code: 'IN_FLIGHT_DUPLICATE', detail: 'The same operation is already authorized or executing; wait for its outcome instead of retrying' };
   }
 
   /** Narrow on purpose: only while nothing untrusted was actually SEEN, and only while the person who wrote it down may still open sessions. */
@@ -1449,6 +1478,9 @@ export class Firewall {
         ? 'An identical operation has an unresolved outcome; an administrator must reconcile it first'
         : 'An identical operation is already authorized or executing; wait for its outcome instead of retrying');
     }
+    const turn = this.turnOf(fresh, spec, r.args, insp.argsHash, now);
+    if (turn?.open) { const o = this.operationOpen(turn); return fail(o.code, o.detail); }
+    if (turn && afterOf(turn.earlier) !== afterOf(insp.earlier)) return fail('OPERATION_CHANGED', 'The same operation was carried out or settled while the request was being evaluated; submit it again');
     if (r.idemKey) {
       const prior = this.containment.idemLookup(orgId, agent.id, r.idemKey);
       if (prior !== undefined) return fail(prior === insp.argsHash ? 'DUPLICATE_OPERATION' : 'IDEMPOTENCY_KEY_REUSE', 'This operation (or its idempotency key) was already authorized; duplicate prevented');
@@ -1477,7 +1509,9 @@ export class Firewall {
     // reserve() re-applies the limit in the same step as the increment (a conditional UPDATE in SQL). The pre-check above makes a
     // failure impossible; if the invariant is ever violated we throw, and the transaction rolls EVERYTHING back (approval included).
     if (insp.amount !== undefined && !this.containment.reserve(agent.id, insp.amount, now, agent.limits.dailySpend)) throw new Error('spend reservation invariant violated');
-    this.executions.open({ id: execId, orgId, agentId: agent.id, sessionId: session.id, tool: spec.name, argsHash: insp.argsHash, sideEffecting: spec.kind !== 'read', amount: insp.amount, idemKey: r.idemKey, approvalId: insp.approval?.id, correlationId: r.correlationId, authorizedAt: now, expiresAt: now + this.o.execTokenTtlMs });
+    this.executions.open({ id: execId, orgId, agentId: agent.id, sessionId: session.id, tool: spec.name, argsHash: insp.argsHash, sideEffecting: spec.kind !== 'read', amount: insp.amount, idemKey: r.idemKey, approvalId: insp.approval?.id, correlationId: r.correlationId, authorizedAt: now, expiresAt: now + this.o.execTokenTtlMs },
+      turn && { opKey: turn.opKey, rule: turn.rule, scopeId: turn.scopeId, occurrence: turn.occurrence, attempt: turn.attempt, providerKey: turn.providerKey ?? providerKeyFor({ orgId, tool: spec.name, ...turn }), detailsHash: insp.argsHash, workspace: insp.call?.workspace, requestId: insp.requestId, contractVersion: contract?.version });
+    if (turn) insp.operation = { key: turn.opKey, occurrence: turn.occurrence, attempt: turn.attempt };
     return { ok: true, execId };
   }
 
@@ -1500,7 +1534,7 @@ export class Firewall {
       const claims: ExecClaims = { v: 1, jti: execId, org: orgId, agent: agent.id, session: session.id, tool: spec.name, aud: spec.adapter, argsHash: insp.argsHash, epoch: insp.agentEpoch, polv: insp.policyVersion, apr: insp.approval?.id, amt: insp.amount, idem: typeof req.idempotencyKey === 'string' ? req.idempotencyKey.slice(0, 200) : undefined, rk: insp.risk, iat: now, exp: now + this.o.execTokenTtlMs, rid: insp.requestId, oph: insp.opHash, crd: insp.call?.credentialId, cv: this.backend.intents.getContract(session.id)?.version, hp: session.userId };
       execToken = this.kr.signToken(claims); status = 'AUTHORIZED';
     } else if (insp.decision === 'REQUIRE_APPROVAL' && spec && session) {
-      const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, summary: { risk: insp.risk, reasons: insp.reasons, impact } }, now, this.o.approvalTtlMs);
+      const a = this.approvals.create({ orgId, agentId: agent.id, sessionId: session.id, requestedBy: session.userId, tool: spec.name, args: req.args, policyVersion: insp.policyVersion, after: afterOf(insp.earlier), summary: { risk: insp.risk, reasons: [...(insp.earlier ?? []).map(describeEarlier), ...insp.reasons], impact, ...(insp.earlier?.length ? { earlier: insp.earlier } : {}) } }, now, this.o.approvalTtlMs);
       approvalId = a.id; status = 'PENDING_APPROVAL'; notify = a;
     } else status = 'DENIED';
 
@@ -1527,7 +1561,7 @@ export class Firewall {
       provenance: { instructionHash: session ? hashOf(session.instruction) : undefined, tainted: session?.tainted, taintSources: session?.taintSources, injectionSuspected: session?.injectionSuspected, influence: 'inferred (session-level taint, not observed causation)' },
       policyVersion: insp.policyVersion, matchedRules: insp.matchedRules, risk: insp.risk, riskScore: insp.riskScore, riskFactors: insp.riskFactors,
       decision: insp.decision, reasons: insp.reasons, findings: insp.findings, approvalId, status,
-      requestId: insp.requestId, opHash: insp.opHash, intentContract: session ? this.backend.intents.getContract(session.id)?.contractHash : undefined,
+      requestId: insp.requestId, opHash: insp.opHash, operation: insp.operation, intentContract: session ? this.backend.intents.getContract(session.id)?.contractHash : undefined,
     }, now);
     return { execToken, approvalId, status, notify };
   }

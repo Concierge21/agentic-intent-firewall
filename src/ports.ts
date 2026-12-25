@@ -1,3 +1,4 @@
+import type { OperationRecord } from './operations.ts';
 import type { AuditEntry } from './audit.ts';
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from './approvals.ts';
 import type { ExecutionRecord, BeginResult } from './executions.ts';
@@ -72,13 +73,22 @@ export interface AuditPort {
 
 /** Execution ledger + replay guard. Every state change is a compare-and-set on the record's state. */
 export interface LedgerPort {
-  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>): void;
+  /** With `operation`: throws when the same operation is already open in its scope. The record then moves together with the execution. */
+  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: Omit<OperationRecord, 'executionId' | 'orgId' | 'tool' | 'agentId' | 'sessionId' | 'amount' | 'approvalId' | 'state' | 'openedAt' | 'updatedAt'>): void;
+  /** Every record of these operations that left AIF or still may, oldest first (no NOT_SENT); with agentId, only that agent's. */
+  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[];
+  /** The rules under which records of this tool exist: a changed declaration must not make AIF forget. */
+  operationRules(orgId: string, tool: string): string[];
+  operationOf(executionId: string): OperationRecord | undefined;
+  /** The provider's late answer proves that an operation settled as "not done" did happen. */
+  operationHappened(executionId: string, now: number): boolean;
   has(id: string): boolean;
   get(id: string): ExecutionRecord | undefined;
   list(orgId: string, state?: ExecState): ExecutionRecord[];
   /** THE authority to call an adapter: PENDING -> EXECUTING, granted to exactly one caller across ALL processes. */
   begin(id: string, now: number): BeginResult;
-  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string): boolean;
+  /** nothingSent: the adapter was certainly never called (it matters for the operation, not for the execution) */
+  transition(id: string, to: ExecState, from: ExecState[], now: number, detail?: string, nothingSent?: boolean): boolean;
   blocking(orgId: string, agentId: string, tool: string, argsHash: string): ExecutionRecord | undefined;
   hasExpiredPending(now: number): boolean;
   expirePending(now: number): ExecutionRecord[];

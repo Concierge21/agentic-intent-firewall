@@ -70,12 +70,12 @@ test('lock contention fails CLOSED and leaves no half-open transaction; a busy `
   const w = fileWorld({ limits: { dailySpend: 1000 } }, 50); const s = w.session();
   const tok = await w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 20 }, idempotencyKey: 'a' });
   const blocker = new Db({ path: w.path }); blocker.exec('BEGIN IMMEDIATE');                                      // another process holds the write lock
-  assert.equal((await w.refund(s.id, 20, 'b')).status, 'FAILED_CLOSED'); assert.equal(w.pay.calls.length, 0);   // cannot decide => denies
+  assert.equal((await w.refund(s.id, 21, 'b')).status, 'FAILED_CLOSED'); assert.equal(w.pay.calls.length, 0);   // cannot decide => denies
   assert.equal((await w.fw.execute(tok.execToken!, { customer_id: 7, amount: 20 })).status, 'FAILED_CLOSED'); assert.equal(w.pay.calls.length, 0);   // cannot consume the token => does not run
   blocker.exec('ROLLBACK'); blocker.close();
   assert.doesNotThrow(() => { w.backend.db.exec('BEGIN IMMEDIATE'); w.backend.db.exec('ROLLBACK'); });             // no leaked transaction on our connection
   assert.equal((await w.fw.execute(tok.execToken!, { customer_id: 7, amount: 20 })).status, 'EXECUTED');          // the SAME token still works, once
-  assert.equal((await w.refund(s.id, 20, 'b')).status, 'EXECUTED'); assert.equal(w.pay.calls.length, 2); w.fw.close();
+  assert.equal((await w.refund(s.id, 21, 'b')).status, 'EXECUTED'); assert.equal(w.pay.calls.length, 2); w.fw.close();
 });
 test('a closed database and a read-only database both fail CLOSED (never allow, never throw)', async () => {
   const w = fileWorld(); const s = w.session();

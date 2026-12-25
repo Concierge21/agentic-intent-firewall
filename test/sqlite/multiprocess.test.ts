@@ -23,7 +23,7 @@ test(`${N} processes, ONE approval: exactly one execution, one payment`, async (
     assert.equal(executed(rs), 1, JSON.stringify(rs.map((r) => r.codes))); assert.equal(payCalls(rs), 1);
     assert.equal(w.fw.approvals.get('orgA', p.approvalId!)!.status, 'CONSUMED');
     assert.deepEqual(w.fw.executions.list('orgA').filter((e) => e.tool === 'issue_refund' && e.amount === 750).map((e) => e.state), ['SUCCEEDED']);
-    for (const r of rs.filter((x) => x.status !== 'EXECUTED')) assert.ok(r.codes.some((c: string) => c === 'APPROVAL_REUSED' || c === 'IN_FLIGHT_DUPLICATE'), r.codes.join());
+    for (const r of rs.filter((x) => x.status !== 'EXECUTED')) assert.ok(r.codes.some((c: string) => c === 'APPROVAL_REUSED' || c === 'IN_FLIGHT_DUPLICATE' || c === 'OPERATION_CHANGED'), r.codes.join());   // the last: it finished between this one's check and its claim
     w.fw.close();
   }
 });

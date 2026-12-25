@@ -2,6 +2,7 @@ import type { Keyring } from './keyring.ts';
 import { hashOf, hmacHex, randomId, safeEqual } from './crypto.ts';
 import { AifError } from './types.ts';
 import type { ImpactReport } from './impact.ts';
+import type { Earlier } from './operations.ts';
 import type { UserRecord } from './types.ts';
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'REVOKED' | 'CONSUMED';
@@ -10,12 +11,13 @@ export interface Approval {
   tool: string; args: Record<string, unknown>; policyVersion: number;
   dedupeKey: string; bindingHash: string; status: ApprovalStatus;
   createdAt: number; expiresAt: number; decidedBy?: string; decidedAt?: number; reason?: string; sig?: string;
-  summary: { risk: string; reasons: string[]; impact?: ImpactReport };
+  summary: { risk: string; reasons: string[]; impact?: ImpactReport; earlier?: Earlier[] };
 }
-export interface BindingInput { orgId: string; agentId: string; sessionId: string; tool: string; args: Record<string, unknown>; policyVersion: number }
+export interface BindingInput { orgId: string; agentId: string; sessionId: string; tool: string; args: Record<string, unknown>; policyVersion: number;
+  /** the earlier operations the approver was told about (src/operations.ts, afterOf). Absent: there were none, and an approval given then does not cover a repeat. */ after?: string }
 export const bindingOf = (b: BindingInput, expiresAt: number) => hashOf({ ...b, expiresAt });
 const binding = bindingOf;
-export const boundFields = (b: BindingInput): BindingInput => ({ orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion });
+export const boundFields = (b: BindingInput): BindingInput => ({ orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion, after: b.after });
 type Signed = Pick<Approval, 'id' | 'status' | 'decidedBy' | 'bindingHash'>;
 /** Criterion 4: with a keyring that has an approval key, decisions are signed by it (rotatable, revocable); otherwise by the single key. */
 export interface ApprovalKeys { root: Buffer | string; keyring?: Keyring }
@@ -65,7 +67,7 @@ export class ApprovalStore {
   constructor(key: Buffer | string, keyring?: Keyring) { this.key = { root: key, keyring }; }
 
   create(b: BindingInput & { requestedBy: string; summary: Approval['summary'] }, now: number, ttlMs: number): Approval {
-    const bound: BindingInput = { orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion };
+    const bound = boundFields(b);
     const dedupeKey = hashOf(bound);
     for (const a of this.items.values()) if (a.dedupeKey === dedupeKey && a.status === 'PENDING' && a.expiresAt > now) return a;
     const expiresAt = now + ttlMs;

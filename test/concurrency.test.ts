@@ -61,14 +61,15 @@ test('one idempotency key cannot be reused concurrently for DIFFERENT operations
   assert.equal(executed(rs), 1); assert.equal(w.pay.calls.length, 1);
   assert.ok(rs.filter((r) => r.status !== 'EXECUTED').every((r) => codes(r).includes('IDEMPOTENCY_KEY_REUSE')));
 });
-test('identical operations under DIFFERENT keys never overlap in flight; a later one (after the first finished) is a legitimate new operation', async () => {
+test('identical operations under DIFFERENT keys never overlap in flight; a later one (after the first finished) runs when a person means it', async () => {
   const w = world(); const s = w.session(); let inflight = 0, maxInflight = 0; let began!: () => void, finish!: () => void; const running = new Promise<void>((r) => (began = r)), end = new Promise<void>((r) => (finish = r));
   (w.pay as any).execute = async (tool: string, args: any) => { inflight++; maxInflight = Math.max(maxInflight, inflight); w.pay.calls.push({ tool, args }); began(); await end; inflight--; return { refunded: args.amount }; };
   const first = w.refund(s.id, 50, 'a'); await Promise.race([running, first]);
   const second = await w.refund(s.id, 50, 'b');                                                  // same args, new key, while the first is still executing
   assert.equal(codes(second)[0], 'IN_FLIGHT_DUPLICATE'); assert.equal(second.status, 'DENIED'); assert.equal(inflight, 1, 'answered while the first is still under way'); finish();
   assert.equal((await first).status, 'EXECUTED');
-  assert.equal((await w.refund(s.id, 50, 'c')).status, 'EXECUTED');                              // first is SUCCEEDED now: a distinct payment is allowed
+  const later = await w.refund(s.id, 50, 'c'); assert.deepEqual([later.status, codes(later)[0], w.pay.calls.length], ['PENDING_APPROVAL', 'REPEAT_OF_COMPLETED', 1]);   // first is SUCCEEDED now: it can be right, but only a person knows
+  w.fw.decideApproval(w.A.approver, 'orgA', later.approvalId!, 'APPROVED', 'owed twice'); assert.equal((await w.refund(s.id, 50, 'c')).status, 'EXECUTED');
   assert.equal(maxInflight, 1); assert.equal(w.pay.calls.length, 2);
   const [x, y] = await Promise.all([w.call(s.id, 'issue_refund', { customer_id: 1, amount: 5 }, { idempotencyKey: 'd' }), w.call(s.id, 'issue_refund', { customer_id: 2, amount: 5 }, { idempotencyKey: 'e' })]);
   assert.deepEqual([x.status, y.status], ['EXECUTED', 'EXECUTED']);                              // different operations may run concurrently

@@ -46,7 +46,7 @@ test('tokens carry the token key id; rotation during an active token keeps it va
   w.kr.rotate('token');
   assert.notEqual(w.kr.active('token').kid, kid1);
   assert.equal((await w.fw.execute(a.execToken, { customer_id: 7, amount: 5 })).status, 'EXECUTED', 'a token issued under the old key still executes inside the overlap');
-  const b = await auth(w, s, 'rot-2'); assert.ok(b.execToken.startsWith(`v2.${w.kr.active('token').kid}.`), 'new tokens use the new key');
+  const b = await auth(w, s, 'rot-2', 6); assert.ok(b.execToken.startsWith(`v2.${w.kr.active('token').kid}.`), 'new tokens use the new key');
   // a token under the old key that outlives the overlap window is refused
   const w2 = setup(); const s2 = w2.session(); const c = await auth(w2, s2, 'rot-3');
   w2.kr.rotate('token'); w2.clock.t += w2.kr.tokenOverlapMs + 1;
