@@ -145,6 +145,12 @@ both('it is paid, or its outcome is lost, between the check and the claim of ano
     assert.equal(code(await slow), 'DENIED:' + want); assert.equal(x.paid.length, n + 1); }
 });
 
+let waiting = 0; const once = { fw: { intentJudge: async () => { if (!waiting++) await new Promise<void>((r) => { release = r; }); return { consistent: true, reason: '' }; } } };
+both('the copy of a request that was carried out meanwhile hears that, not "something changed"', once, async (x) => {
+  waiting = 0; const a = x.agent('one'), id = { requestId: 'request-copy-1', idempotencyKey: 'copy-1' }, slow = a.ask({}, id); await new Promise((r) => setTimeout(r, 20)); assert.equal(code(await a.ask({}, id)), 'EXECUTED'); release();
+  assert.equal(code(await slow), 'DENIED:DUPLICATE_OPERATION'); assert.equal(x.paid.length, 1);
+});
+
 /* ---------------------------------------------------------------- the declaration */
 both('without a declaration every argument counts for 7 days, and registration says so', { tool: { operation: undefined } }, async (x) => {
   const a = x.agent('one'), b = x.agent('two'); await a.ask({ note: 'x' }); assert.equal(code(await b.ask({ note: 'X ' })), REPEAT); assert.equal(code(await a.ask({ note: 'y' })), 'EXECUTED', 'known limit: another note is another payment');

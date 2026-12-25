@@ -1489,11 +1489,11 @@ export class Firewall {
     }
     const turn = this.turnOf(fresh, spec, r.args, insp.argsHash, now);
     if (turn?.open) { const o = this.operationOpen(turn); return fail(o.code, o.detail); }
-    if (turn && afterOf(turn.earlier) !== afterOf(insp.earlier)) return fail('OPERATION_CHANGED', 'The same operation was carried out or settled while the request was being evaluated; submit it again');
     if (r.idemKey) {
       const prior = this.containment.idemLookup(orgId, agent.id, r.idemKey);
       if (prior !== undefined) return fail(prior === insp.argsHash ? 'DUPLICATE_OPERATION' : 'IDEMPOTENCY_KEY_REUSE', 'This operation (or its idempotency key) was already authorized; duplicate prevented');
     }
+    if (turn && afterOf(turn.earlier) !== afterOf(insp.earlier)) return fail('OPERATION_CHANGED', 'The same operation was carried out or settled while the request was being evaluated; submit it again');
     if (insp.amount !== undefined && agent.limits.dailySpend !== undefined && this.containment.spentToday(agent.id, now) + insp.amount > agent.limits.dailySpend)
       return fail('DAILY_SPEND_LIMIT', `Would exceed the agent's daily spending limit of ${agent.limits.dailySpend}`, 'high');
     // Completion C3: cumulative contract limits are re-checked INSIDE the commit transaction (two concurrent requests cannot both fit)
