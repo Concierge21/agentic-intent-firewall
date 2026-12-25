@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { defaultRules } from '../../src/index.ts';
 import { verifyDatabase } from '../../src/sqlite/index.ts';
 import { SECRET } from '../helpers.ts';
-import { base, mpWorld, race } from './mp.ts';
+import { base, mpWorld, race, raceHeld } from './mp.ts';
 import type { MW } from './mp.ts';
 
 const N = 8;
@@ -65,9 +65,15 @@ test(`${N} processes, daily limit 100: reservations can never jointly exceed it`
 
 test(`${N} processes submit the SAME operation under different keys while it runs: only one runs`, async () => {
   const w = mpWorld(); const s = w.session();
-  const rs = await race(Array.from({ length: N }, (_, i) => submit(w, s.id, i, { payDelayMs: 300 })));
-  assert.equal(executed(rs), 1); assert.equal(payCalls(rs), 1);
-  assert.ok(rs.filter((r) => r.status !== 'EXECUTED').every((r) => r.codes.includes('IN_FLIGHT_DUPLICATE'))); w.fw.close();
+  const { paying, answered, results: rs } = await raceHeld(Array.from({ length: N }, (_, i) => submit(w, s.id, i, {})));
+  assert.equal(paying, 1, 'one payment under way'); assert.equal(answered.length, N - 1, 'the others were answered while it was');
+  assert.ok(answered.every((r) => r.status === 'DENIED' && r.codes.includes('IN_FLIGHT_DUPLICATE')), JSON.stringify(answered.map((r) => r.codes)));
+  assert.equal(distinctProcesses(rs), N); assert.equal(executed(rs), 1); assert.equal(payCalls(rs), 1); w.fw.close();
+});
+test(`control: without that rule the same measurement sees ${N} payments under way at the same moment`, async () => {
+  const w = mpWorld(); const s = w.session();
+  const { paying, results: rs } = await raceHeld(Array.from({ length: N }, (_, i) => submit(w, s.id, i, { broken: 'in-flight' })));
+  assert.equal(paying, N); assert.equal(payCalls(rs), N); w.fw.close();
 });
 
 test('concurrent approvers in different processes: exactly one decision is recorded', async () => {

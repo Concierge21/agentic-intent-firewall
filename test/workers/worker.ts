@@ -26,6 +26,7 @@ const pay = new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.am
 (pay as any).execute = async (tool: string, args: Record<string, unknown>) => {
   pay.calls.push({ tool, args });
   if (cfg.payMode === 'hang') { say('EXECUTING'); return new Promise(() => {}); }
+  if (cfg.payFile) { say('PAYING'); while (!fs.existsSync(cfg.payFile)) await sleep(2); }                // the provider answers when the test says so, not after a guessed time
   if (cfg.payDelayMs) await sleep(cfg.payDelayMs);
   return { refunded: args.amount };
 };
@@ -34,6 +35,7 @@ for (const n of ['crm', 'mail', 'net']) fw.registerAdapter(new SimulatedAdapter(
 const codes = (o: any) => (o.findings ?? []).map((f: any) => f.code);
 const brief = (o: any) => ({ status: o.status, decision: o.decision, codes: codes(o), executionState: o.executionState, replayed: (o.reasons ?? []).some((x: string) => String(x).startsWith('REQUEST_REPLAYED')) });
 
+if (cfg.broken === 'in-flight') (fw.executions as any).blocking = () => undefined;     // the control: AIF without its rule against the same operation twice at once
 say('READY'); waitGo();
 let out: any;
 switch (cfg.scenario) {

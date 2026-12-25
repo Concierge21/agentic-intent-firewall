@@ -22,6 +22,16 @@ const agent = (w: W, contract: object, from: string, agentId = w.agentId) => {
 };
 const open = { objective: 'help', allowedKinds: KINDS }; const code = (r: any) => (r.status === 'EXECUTED' ? 'EXECUTED' : r.findings[0]?.code);
 const update = (a: ReturnType<typeof agent>, id = 1) => a.call('bulk_update', { ids: [id] });
+const waited = (w: W) => (w.fw.audit.query('orgA', { type: 'execution' }).at(-1) as any).data.timedOut;
+/** An outside call that begins when AIF makes it and ends when the test says so: no guess about how fast this computer is. */
+const heldCall = (w: W, listens = false) => {
+  let started!: () => void, finish!: (v: unknown) => void, looks = 0; const on = new Promise<void>((r) => (started = r)), end = new Promise((r) => (finish = r)); const f = w.fw as any, look = f.stoppedSince.bind(f); f.stoppedSince = (x: unknown) => { looks++; return look(x); };
+  const h = { cutAt: 0, end: () => finish({ ok: true, private: 'result' }),
+    begun: (p: Promise<any>) => Promise.race([on, p.then((r) => assert.fail(`answered before the outside call began: ${code(r)}`))]),
+    looked: async (n: number, p: Promise<unknown>) => { let over = false; void p.then(() => { over = true; }); const to = looks + n; while (looks < to && !over) await new Promise((r) => setTimeout(r, 10)); } };
+  (w.crm as any).execute = (_t: string, _a: unknown, c: any) => { started(); return new Promise((ok, no) => { void end.then(ok); if (listens) c.signal.addEventListener('abort', () => { h.cutAt = Date.now(); no(new Error('connection cut')); }); }); };
+  return h;
+};
 
 test('vouching, the comparison itself: another tool, one argument more, one less, another type or another value is another call', () => {
   const v = { tool: 'send', args: { to: ['a'], n: [1] }, uses: 1, until: 100, reason: 'a reason for the test' }, c: any = { objective: 'x', vouched: [v] }, none: any = { actions: 0, amount: 0, perTool: {} }; const hit = (tool: string, args: any, kind: any = 'write', now = 1, u = none) => vouchFor(c, u, { tool, kind, args }, now) === v;
@@ -80,18 +90,23 @@ for (const kind of ['memory', 'sqlite'] as const) {
   });
   test(`[${kind}] Q6: stopped during an outside call: the connection is cut at once, the truth is recorded, and the agent gets no result`, async () => {
     for (const [what, stop] of [['kill switch', (w: W) => w.fw.setKillSwitch('adminA', 'orgA', true)], ['suspended', (w: W) => w.fw.suspendAgent('adminA', 'orgA', w.agentId, 'x')], ['quarantined', (w: W, s: string) => w.fw.quarantineSession('adminA', 'orgA', s, 'x')], ['session ended', (w: W, s: string) => w.fw.endSession('adminA', 'orgA', s)], ['credential', (w: W, _s: string, id: string) => w.fw.revokeAgentCredential('adminA', 'orgA', id, 'x')]] as const) {
-      const w = make(kind); let cutAt = 0, done = false; const slow = (honours: boolean) => (_t: string, _a: unknown, c: any) => new Promise((ok, no) => { const t = setTimeout(() => { done = true; ok({ ok: true, private: 'result' }); }, 900); if (honours) c.signal.addEventListener('abort', () => { cutAt = Date.now(); clearTimeout(t); no(new Error('connection cut')); }); });
-      const a = agent(w, open, 'in-process'); (w.crm as any).execute = slow(true); const p = update(a); await new Promise((r) => setTimeout(r, 150)); const at = Date.now(); stop(w, a.s, a.id); const r = await p; assert.equal(r.status, 'FAILED_CLOSED', what); assert.equal(r.executionState, 'UNKNOWN', what); assert.equal(code(r), 'STOPPED_DURING_CALL', what); assert.ok(cutAt && cutAt - at < 400, `${what}: cut after ${cutAt - at} ms`); assert.equal(done, false); assert.ok((w.fw.audit.query('orgA', { type: 'execution' }).at(-1) as any).data.stoppedBy, what);
+      const w = make(kind), a = agent(w, open, 'in-process'), c = heldCall(w, true), p = update(a); await c.begun(p); const at = Date.now(); stop(w, a.s, a.id); const r = await p;      // this call never ends by itself: only a cut can answer
+      assert.equal(r.status, 'FAILED_CLOSED', what); assert.equal(r.executionState, 'UNKNOWN', what); assert.equal(code(r), 'STOPPED_DURING_CALL', what); assert.ok(c.cutAt && c.cutAt - at < 400, `${what}: cut after ${c.cutAt - at} ms`); assert.equal(r.result, undefined); assert.ok((w.fw.audit.query('orgA', { type: 'execution' }).at(-1) as any).data.stoppedBy, what);
     }
     // a connector that does not listen: the late answer is recorded as what it is, and still nobody gets the result
-    const w = make(kind); const a = agent(w, open, 'in-process'); (w.crm as any).execute = () => new Promise((ok) => setTimeout(() => ok({ ok: true }), 500)); const p = update(a); await new Promise((r) => setTimeout(r, 120)); w.fw.setKillSwitch('adminA', 'orgA', true); const r = await p; assert.equal(r.executionState, 'UNKNOWN'); assert.equal(r.result, undefined); await new Promise((x) => setTimeout(x, 500)); assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result' }).length, 1); assert.equal((w.fw.executions.list('orgA') as any[])[0].state, 'SUCCEEDED');
+    const w = make(kind), a = agent(w, open, 'in-process'), late = heldCall(w), p = update(a); await late.begun(p); w.fw.setKillSwitch('adminA', 'orgA', true); const r = await p; assert.equal(r.executionState, 'UNKNOWN'); assert.equal(r.result, undefined); const lates = () => w.fw.audit.query('orgA', { type: 'execution.late_result' }).length; assert.equal(lates(), 0); assert.equal(waited(w), false, 'answered because it was stopped, not because the time was up');
+    late.end(); for (const until = Date.now() + 10_000; !lates() && Date.now() < until;) await new Promise((x) => setTimeout(x, 5)); assert.equal(lates(), 1); assert.equal((w.fw.executions.list('orgA') as any[])[0].state, 'SUCCEEDED');
     // stopped in the last moment: done, but the agent does not learn the result
     const y = make(kind); const c = agent(y, open, 'in-process'); (y.crm as any).execute = async () => { y.fw.setKillSwitch('adminA', 'orgA', true); return { id: 1, private: 'x' }; }; const q = await c.call('get_customer', { id: 1 }); assert.equal(q.status, 'FAILED_CLOSED'); assert.equal(code(q), 'STOPPED_DURING_CALL'); assert.equal(q.executionState, 'SUCCEEDED'); assert.equal(q.result, undefined);
     // each reason to stop is looked at by itself, not only through the credential that normally ends with it
     if (kind === 'memory') for (const [why, f] of [['kill switch', (q: W) => { q.fw.registry.orgs.get('orgA')!.suspended = true; }], ['suspended', (q: W) => { q.fw.registry.agents.get(q.agentId)!.status = 'suspended'; }], ['epoch', (q: W) => { q.fw.registry.agents.get(q.agentId)!.epoch++; }], ['quarantined', (q: W, id: string) => { q.fw.registry.sessions.get(id)!.taintSources.push('quarantine:x'); }]] as const) {
-      const q = make(kind), e = agent(q, open, 'in-process'); (q.crm as any).execute = () => new Promise((ok) => setTimeout(() => ok({ ok: true }), 400)); const p1 = update(e); await new Promise((r1) => setTimeout(r1, 50)); f(q, e.s); assert.equal(code(await p1), 'STOPPED_DURING_CALL', why);
+      const q = make(kind), e = agent(q, open, 'in-process'), h = heldCall(q), p1 = update(e); await h.begun(p1); f(q, e.s); assert.equal(code(await p1), 'STOPPED_DURING_CALL', why); assert.equal(waited(q), false, why);
     }
-    const g = make(kind), h = agent(g, open, 'in-process'); (g.crm as any).execute = () => new Promise((ok) => setTimeout(() => ok({ ok: true }), 350)); const going = update(h); await new Promise((r1) => setTimeout(r1, 50)); h.again(); assert.equal((await going).status, 'EXECUTED', 'an agent that enrolls again does not stop its own running work');
+    // an agent that enrolls again does not stop its own running work. AIF has looked twice since, before the call ends.
+    // The control: an AIF that takes the replaced credential for a stop is noticed by the same steps
+    for (const [broken, want] of [[false, 'EXECUTED'], [true, 'STOPPED_DURING_CALL']] as const) {
+      const g = make(kind), h = agent(g, open, 'in-process'), k = heldCall(g), going = update(h); await k.begun(going); const id = h.id; if (broken) (g.fw as any).creds.revokedFor = (x: string) => (x === id && g.fw.backend.credentials.get(x)!.revokedAt !== undefined ? 'replaced' : undefined); h.again(); assert.notEqual(g.fw.backend.credentials.get(id)!.revokedAt, undefined, 'the old one was replaced'); await k.looked(2, going); k.end(); assert.equal(code(await going), want);
+    }
     // controls: a slow call nobody stops, and one that outlives its own credential
     const z = make(kind); const b = agent(z, open, 'in-process'); (z.crm as any).execute = () => new Promise((ok) => setTimeout(() => { z.clock.t += 6 * 60_000; ok({ ok: true }); }, 350)); assert.equal((await update(b)).status, 'EXECUTED');
   });

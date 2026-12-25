@@ -34,6 +34,24 @@ export async function race(cfgs: Array<Record<string, unknown>>): Promise<any[]>
   return out;
 }
 
+/**
+ * race(), but no payment ends before EVERY worker has either been answered or has begun to pay. Whatever is allowed to overlap
+ * therefore does overlap, on a slow computer too. `paying`: payments under way at that one moment; `answered`: answers given while they were.
+ */
+export async function raceHeld(cfgs: Array<Record<string, unknown>>): Promise<{ paying: number; answered: any[]; results: any[] }> {
+  const dir = path.dirname(String(cfgs[0].path)), id = Math.random().toString(36).slice(2), goFile = path.join(dir, 'go-' + id), payFile = path.join(dir, 'pay-' + id);
+  const ps = cfgs.map((c) => startWorker({ timeoutMs: 60_000, ...c, goFile, payFile }));
+  try {
+    await Promise.all(ps.map((p) => p.waitLine('READY')));
+    fs.writeFileSync(goFile, 'go');
+    const first = await Promise.all(ps.map((p) => Promise.race([p.waitLine('PAYING'), p.waitLine('RESULT ')])));
+    const answered = first.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7)));
+    fs.writeFileSync(payFile, 'pay');
+    const results = await Promise.all(ps.map((p) => p.result())); await Promise.all(ps.map((p) => p.exited));
+    return { paying: cfgs.length - answered.length, answered, results };
+  } finally { for (const p of ps) if (p.child.exitCode === null) p.child.kill('SIGKILL'); }
+}
+
 /** The standard test world on a FILE database with the REAL clock (child processes cannot share a fake clock). */
 export const mpWorld = (extra: Record<string, unknown> = {}) => {
   const p = tmpDb(); const backend = openSqliteBackend({ path: p, key: SECRET, busyTimeoutMs: 20_000 });
