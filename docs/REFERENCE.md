@@ -161,6 +161,7 @@ Always open databases through `openSqliteBackend` (it attaches the rollback guar
 | 9 | second factor of administrators | `87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4` |
 | 10 | index: tainted sessions of an agent | `46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa` |
 | 11 | agent tickets, credentials, used proofs, latest time seen, sent pieces | `fa2e3c92030351962e439dd74e423cd8015dac94aecc1b53b64255a3da6f0382` |
+| 12 | operations, their rules and provider keys | `51c39ef8ed841ae59caf2f0e6b8ccdaf9742ed0dff5640f2266d7a9655317958` |
 
 (Details: HANDOFF sections 6, 2.2-C and 3-A; the rollback-lineage table `aif_lineage` is managed by `src/sqlite/anchor.ts`.) Tables are `STRICT` with CHECK constraints, composite foreign keys that include `org_id`, and triggers that make audit, policy history and execution events append-only.
 
@@ -286,7 +287,7 @@ The full table with the permission, the allowed roles and the body fields of eve
 - proven rejection (`AdapterRejected`) or a failed read-only tool → `FAILED`, reservation released;
 - timeout, connection error, invalid or unrecordable result of a side-effecting tool → **`UNKNOWN`**: the spend and idempotency key stay reserved, identical operations are refused (`UNRESOLVED_EXECUTION`), nothing is retried. A timeout is never treated as cancellation.
 - a late adapter success after a timeout settles UNKNOWN as `SUCCEEDED`; if an administrator had already resolved it `FAILED`, the amount is counted against the limit again, `execution.late_result_conflict` is audited and an incident is raised (detected only while the process that started the call is still running).
-- only an administrator with `execution:resolve` and an evidence note can resolve UNKNOWN (`POST /v1/executions/:id/resolve`). After a FAILED verdict the same operation is allowed again: that is where D-2 applies.
+- only an administrator with `execution:resolve` and an evidence note can resolve UNKNOWN (`POST /v1/executions/:id/resolve`). After a FAILED verdict the same operation is allowed again, with the same provider key: that is where D-2 applies.
 - interrupted executions (crash, `kill -9`) are found and marked UNKNOWN on the next start (`recoverExecutions`), never FAILED.
 
 **Idempotency and limits:** an idempotency key yields at most one execution (a reuse with other arguments is `IDEMPOTENCY_KEY_REUSE`); the daily spend is reserved at authorization and can never jointly exceed the limit across processes.
@@ -300,7 +301,7 @@ The full table with the permission, the allowed roles and the body fields of eve
 ## 9. Known limitations and security risks
 
 - **No real adapters.** Only `SimulatedAdapter` and `UnconfiguredAdapter` exist; the server binary registers none, so every tool answers `INTEGRATION_UNAVAILABLE` until an adapter is written. All execution behavior was tested with **mock** adapters and synthetic data.
-- **D-2: no exactly-once external payments.** After a wrong FAILED reconciliation a non-idempotent provider can charge twice (tested with a mock provider).
+- **D-2: no exactly-once external payments.** After a wrong FAILED reconciliation a non-idempotent provider can charge twice (tested with a mock provider). A new try then waits for a person, unless the provider is known to recognize the key (`docs/platform/IDEMPOTENCY.md`).
 - **Late-success detection (F4) is in-process only;** if the process that started the call died, a wrong FAILED verdict is not detected by AIF.
 - **Injection detection is regex based and bypassable** (homoglyphs, spacing, base64, non-English text are missed). Safety relies on taint + policy, not on detection.
 - **Taint is coarse and depends on trust labels:** any untrusted content taints the whole session; a tool mislabelled as trusted is not inspected at all.

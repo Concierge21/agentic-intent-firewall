@@ -121,7 +121,7 @@
   {
    "id": "OP17 another spelling is another operation",
    "file": "src/operations.ts",
-   "old": "v.normalize('NFKC').replace(/\\s+/gu, ' ').replace(/[\\p{Cf}\\p{Cc}]/gu, '').trim().toLowerCase()",
+   "old": "v.normalize('NFKC').replace(/[\\p{DI}\\p{Cf}]/gu, '').replace(/[\\s\\p{Cc}]+/gu, ' ').trim().toLowerCase()",
    "new": "v"
   },
   {
@@ -259,6 +259,12 @@
    "file": "src/operations.ts",
    "old": "s.operation !== undefined || s.kind === 'financial' || s.kind === 'destructive'",
    "new": "s.operation !== undefined"
+  },
+  {
+   "id": "OP36 invisible characters hide a repeat",
+   "file": "src/operations.ts",
+   "old": "replace(/[\\p{DI}\\p{Cf}]/gu, '')",
+   "new": "replace(/[\\u200b]/gu, '')"
   }
  ]
 }

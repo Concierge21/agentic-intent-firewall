@@ -82,3 +82,8 @@ Continues `completion/AIF_MASTER_DECISION_REGISTER.md` (Sessions 1 to 3), which 
 | DEC-1276 | 2026-12-23 | The lab keeps running AIF without the boundary, so B2 stays "got through" there | The 60 cases are not to be changed. The same attack inside the boundary is recorded apart | Done |
 | DEC-1277 | 2026-12-23 | No criterion changes its status | The work passed its author's tests only | Done |
 | DEC-1278 | 2026-12-23 | The program at the gate is recognised by its whole command line | Under load a helper that built the room was taken for the agent, and a legitimate start was refused (4 of 12 test runs under fourfold load failed, at least 3 of them for this reason; afterwards 0 of 20) | Done |
+| DEC-1279 | 2026-12-25 | `main` of the public repository moved to `0fc3d90` by fast-forward | Owner's order. No tag, no release | Done |
+| DEC-1280 | 2026-12-25 | A repeat of a finished payment goes to a person; an open or unknown one holds the payment for every agent | A global block would stop payments that are owed twice; no block pays twice (IDM-1 to IDM-3). `docs/platform/IDEMPOTENCY.md` | Built on `payments/one-intention`, waits for the owner |
+| DEC-1281 | 2026-12-25 | Chosen by the author, not by the owner: a person decides about repeats, 7 days without a declaration, a warning when `operation.identity` is missing | Values of the proposal; each can be changed before the merge | Waits for the owner |
+| DEC-1282 | 2026-12-25 | Database step 12: new tables only, records that cannot be deleted or rewritten | Their number is part of the provider key; a forgotten one could pay twice | Built, not merged |
+| DEC-1283 | 2026-12-25 | No criterion changes its status | The work passed its author's tests only, with an invented provider | Done |

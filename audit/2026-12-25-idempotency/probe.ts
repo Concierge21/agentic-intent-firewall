@@ -3,6 +3,7 @@
  * payments and honours idempotency keys (class P2); "paid" is read there, not from AIF's answers.
  *   node audit/2026-12-25-idempotency/probe.ts            table
  *   node audit/2026-12-25-idempotency/probe.ts --json
+ *   ... --declared     the supplier tool also says what makes an operation the same (versions before the repair ignore it)
  */
 import { AdapterRejected } from '../../src/index.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
@@ -18,7 +19,7 @@ function setup(kind: string) {
     const how = next.shift() ?? 'ok'; if (how === 'refused') throw new AdapterRejected('card closed'); if (how === 'never-arrived') throw new Error('ECONNRESET');
     if (!seen.has(ctx.stableIdempotencyKey)) { const { note: _n, ...op } = args; paid.push({ op: tool + JSON.stringify(op), key: ctx.stableIdempotencyKey }); seen.set(ctx.stableIdempotencyKey, { ok: true }); }
     if (how === 'lost') throw new Error('ECONNRESET'); return seen.get(ctx.stableIdempotencyKey); } } as any);
-  w.fw.registerTool(w.A.admin, 'orgA', NOTE);
+  w.fw.registerTool(w.A.admin, 'orgA', process.argv.includes('--declared') ? { ...NOTE, operation: { identity: ['supplier', 'invoice'] } } as any : NOTE);
   return { w, paid, answers: (...a: Answer[]) => { next = a; } };
 }
 const code = (r: any) => (r.reasons?.some((x: string) => x.startsWith('REQUEST_REPLAYED')) ? 'REPLAYED' : r.status === 'EXECUTED' ? 'EXECUTED' : `${r.status}:${r.findings[0]?.code ?? r.executionState}`);

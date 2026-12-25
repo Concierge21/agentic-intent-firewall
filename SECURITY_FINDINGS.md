@@ -22,15 +22,15 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
 ## New on 2026-12-25: the same payment twice
-Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an invented provider. **All open. Nothing in `src/` was changed;** the proposed rules wait for the owner: `docs/platform/IDEMPOTENCY.md`.
+Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an invented provider. IDM-1 to IDM-5 are **repaired on branch `payments/one-intention`, not merged:** it changes the engine and waits for the owner. On `main` they are open. Rules, tests and limits: `docs/platform/IDEMPOTENCY.md`.
 
 | ID | Finding | Severity | State |
 |---|---|---|---|
-| IDM-1 | An agent that asks for a finished payment again under a new key pays again, without a person (N1, N2). Within the limits, known since 7.4 as intended behaviour, not good enough for payments | High | Open. Until then: `maxActionsPerTool` and `maxTotalAmount` in the contract, a daily limit, approval for every payment |
-| IDM-2 | An unknown outcome blocks only the same agent. Another agent of the organization pays the same thing (N3) | High | Open |
-| IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Open |
-| IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Open |
-| IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Open |
+| IDM-1 | An agent that asks for a finished payment again under a new key pays again, without a person (N1, N2). Within the limits, known since 7.4 as intended behaviour, not good enough for payments | High | Repaired on the branch: waits for a person who sees the first one. On `main`: `maxActionsPerTool` and `maxTotalAmount` in the contract, a daily limit, approval for every payment |
+| IDM-2 | An unknown outcome blocks only the same agent. Another agent of the organization pays the same thing (N3) | High | Repaired on the branch |
+| IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Repaired on the branch, **if the tool declares `operation.identity`**. Without it, still so |
+| IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Repaired on the branch while the provider keeps the key; after that a person decides |
+| IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Repaired on the branch |
 | IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Open |
 
 ## New on 2026-12-25: other fields, other languages

@@ -59,7 +59,7 @@ both('N1 N2 S1: a finished one is not repeated without a person: not at once, no
 });
 both('N4: a changed note, amount or spelling does not hide it, and an approval does not override an unknown outcome', {}, async (x) => {
   x.answers('lost'); const a = x.agent('one'); await a.ask({ note: 'first' });
-  for (const other of [{ note: 'second' }, { amount: 49 }, { invoice: 'inv-1 ' }, { supplier: 'ＡＣＭＥ' }, { invoice: 'INV\u200b-1' }]) assert.equal(code(await a.ask(other)), UNRESOLVED, JSON.stringify(other));
+  for (const other of [{ note: 'second' }, { amount: 49 }, { invoice: 'inv-1 ' }, { supplier: 'ＡＣＭＥ' }, { invoice: 'INV\u200b-1' }, { invoice: 'INV\ufeff-1' }, { invoice: 'I\ufe0fNV-1' }, { invoice: 'INV\u00ad-1' }, { invoice: '\u3164INV-1' }]) assert.equal(code(await a.ask(other)), UNRESOLVED, JSON.stringify(other));
   assert.equal(x.paid.length, 1); assert.equal(code(await a.ask({ invoice: 'INV-2' })), 'EXECUTED', 'another invoice is not held up');
 });
 both('N5: settled as "not paid" by mistake: the new try carries the same key, and the provider recognizes it', {}, async (x) => {

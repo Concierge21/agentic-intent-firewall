@@ -16,6 +16,7 @@ owner's browser ─► front door ─► dashboard server ─► HTTP API
 |---|---|---|
 | Enforcement engine | `src/gateway.ts` and the modules it calls | The only place that allows, holds or blocks. Deterministic: no AI model decides |
 | Storage | `src/sqlite/` | Seven migrations; detects an older database being put back; backup and restore with lockdown |
+| Operations | `src/operations.ts`, `src/sqlite/` | One intention, one effect: recognizes a repeat whoever asks, and gives the provider a key that follows the operation |
 | Execution journal | `src/eij.ts`, `src/sqlite/` | Records intent before an outside call. An unknown outcome is held for a person, never repeated |
 | Keys | `src/keys.ts`, `src/keyring.ts` | Separate keys per purpose, rotation. Stored on the same host |
 | Agent credentials | `src/credentials.ts`, `src/agent-proof.ts` | One-time ticket, five-minute credential on the agent's own key, a signed proof per request. Every way in goes through `Firewall.admitted` (`docs/platform/CREDENTIALS.md`) |

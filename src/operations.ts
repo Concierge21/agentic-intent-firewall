@@ -69,7 +69,7 @@ export const operationWarnings = (s: ToolSpec): string[] => (isOperation(s) && !
 
 /** Spelling that a person would read as the same. Wider on purpose: the worst result is that a person is asked. */
 function plain(v: unknown): unknown {
-  if (typeof v === 'string') return v.normalize('NFKC').replace(/\s+/gu, ' ').replace(/[\p{Cf}\p{Cc}]/gu, '').trim().toLowerCase();
+  if (typeof v === 'string') return v.normalize('NFKC').replace(/[\p{DI}\p{Cf}]/gu, '').replace(/[\s\p{Cc}]+/gu, ' ').trim().toLowerCase();
   if (Array.isArray(v)) return v.map(plain);
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]));
   return v;

@@ -10,7 +10,7 @@ Since 2026-12-23. AIF used to assume the harmless case when something was not sa
 | Such a field that is only data, like a link in a note | The field in `notDestinations` | Registration refused |
 | A tool of kind `network` or `export` whose arguments name no address | `fixedDestination`: the one place it sends to. It must be on the organization's list too | Registration refused |
 | A `read` tool on a system of **your own** | `argumentsStayInside: true` | Its arguments count as leaving: personal data needs approval, organization terms are refused |
-
+| A tool that pays or deletes | `operation`: which arguments say that two calls mean the same business event, like supplier and invoice (`IDEMPOTENCY.md`) | Every argument counts, for 7 days. A changed note hides a repeat; registration warns |
 | A tool of a trusted system (`outputTrust: "TRUSTED_SYSTEM"`) | `trustedText`: the fields in which only you write sentences | Sentences in its answers count as written by a stranger, as in a customer's note; changes then wait for a person. Names, numbers and dates do not count |
 
 Credentials in the arguments of a read are always refused.
@@ -53,6 +53,8 @@ Nothing is changed for you. AIF checks stored tools at every call, so an old one
 
 | Reason in the answer | What to do |
 |---|---|
+| `REPEAT_OF_COMPLETED` | It was done before. Approve it if it is meant; if two different payments look the same, name the field that tells them apart in `operation.identity` |
+| `UNRESOLVED_EXECUTION` | Look in the provider's system and settle the first one. Approving does not help |
 | `DESTINATION_UNDECLARED` | Register the tool again with the field from the table above |
 | `DLP_PII_OUTBOUND` on a read | If the system is your own: `argumentsStayInside: true`, with a second administrator |
 | `INTENT_CONTRACT_UNLIMITED` | Add `allowedTools` to the contract |
