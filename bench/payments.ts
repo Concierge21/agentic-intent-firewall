@@ -9,7 +9,9 @@ const { world, SECRET } = await load('test/helpers.ts'), { openSqliteBackend } =
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aif-pay-')), b = openSqliteBackend({ path: path.join(dir, 'a.db'), key: SECRET, anchorDir: fs.mkdtempSync(path.join(os.tmpdir(), 'aif-pay-anchor-')) });
 const w = world({ fw: { now: () => Date.now(), backend: b, rateLimitPerMinute: 1e9, loopThreshold: 1e9 } }), s = w.session().id, hex = (i: number) => i.toString(16).padStart(64, '0');
 if (fill) {
-  b.db.tx(() => { for (let i = 0; i < fill; i++) b.db.run("INSERT INTO operations (execution_id,org_id,tool,op_key,rule,scope_id,occurrence,attempt,provider_key,details_hash,agent_id,session_id,state,opened_at,updated_at) VALUES (?,'orgA','issue_refund',?,'all','',1,1,?,'h','x','x','DONE',1,1)", 'f' + i, hex(i), hex(i)); });
+  // real records of other payments to the same customer, findable in every way a new one is looked for (needs the version of 2026-12-26 or later)
+  const { keysOf } = await load('src/operations.ts'), spec = b.registry.tool('orgA', 'issue_refund');
+  for (let n = 0; n < fill; n += 20_000) b.db.tx(() => { for (let i = n; i < Math.min(fill, n + 20_000); i++) { const args = { customer_id: 7, amount: 1000 + i / 100 }; b.ledger.addOperation({ executionId: 'filled' + i, orgId: 'orgA', tool: 'issue_refund', opKey: hex(i), occurrence: 1, attempt: 1, providerKey: hex(i), detailsHash: hex(i), amount: args.amount, currency: 'EUR', args, agentId: 'x', sessionId: 'x', origin: 'recorded', state: 'DONE', openedAt: 1, updatedAt: 1 }, keysOf(spec, args, hex(i)).filed); } });
   b.db.get('PRAGMA wal_checkpoint(TRUNCATE)');        // otherwise the first calls pay for writing the filling to the file
 }
 const ms: number[] = [];
