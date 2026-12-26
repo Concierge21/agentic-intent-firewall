@@ -1,0 +1,148 @@
+{
+ "tests": [
+  "test/completion/audit-exposure.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "AX1 whole record is searched again, so chance raises an alarm",
+   "file": "test/support/audit-exposure.ts",
+   "old": "if (filledUp(s, digits)) hit(path); return",
+   "new": "if (shows(s, digits)) hit(path); return"
+  },
+  {
+   "id": "AX2 any text in a field for ids is left out",
+   "file": "test/support/audit-exposure.ts",
+   "old": "OPAQUE[path].some((r) => r.test(s))",
+   "new": "OPAQUE[path].length"
+  },
+  {
+   "id": "AX3 any text with the form of an id is left out, wherever it stands",
+   "file": "test/support/audit-exposure.ts",
+   "old": "Object.hasOwn(OPAQUE, path) && OPAQUE[path].some(",
+   "new": "Object.values(OPAQUE).flat().some("
+  },
+  {
+   "id": "AX4 a number filled up to an id counts as an id",
+   "file": "test/support/audit-exposure.ts",
+   "old": "if (filledUp(s, digits)) hit(path); return",
+   "new": "return"
+  },
+  {
+   "id": "AX5 field names are not searched",
+   "file": "test/support/audit-exposure.ts",
+   "old": "if (!Array.isArray(v) && shows(k, digits)) hit(p);",
+   "new": ""
+  },
+  {
+   "id": "AX6 pieces across fields are not joined",
+   "file": "test/support/audit-exposure.ts",
+   "old": "if (found.length === before && shows(all, digits)) hit(path); return all;",
+   "new": "return all;"
+  },
+  {
+   "id": "AX7 separators hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "plain(s).replace(/[^\\p{L}\\p{N}]/gu, '')",
+   "new": "plain(s)"
+  },
+  {
+   "id": "AX8 circled and raised digits hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "s.normalize('NFKC')",
+   "new": "s"
+  },
+  {
+   "id": "AX9 digits of other scripts hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "return String(n % 10);",
+   "new": "return c;"
+  },
+  {
+   "id": "AX10 backwards hides it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "|| c.includes([...n].reverse().join(''))",
+   "new": ""
+  },
+  {
+   "id": "AX11 codes are not opened",
+   "file": "test/support/audit-exposure.ts",
+   "old": "(depth > 0 && decoded(s)",
+   "new": "(false && decoded(s)"
+  },
+  {
+   "id": "AX12 a code within a code is not opened",
+   "file": "test/support/audit-exposure.ts",
+   "old": "depth = 3",
+   "new": "depth = 1"
+  },
+  {
+   "id": "AX13 base64 only at the beginning of a word",
+   "file": "test/support/audit-exposure.ts",
+   "old": "for (let i = 0; i < 4; i++)",
+   "new": "for (let i = 0; i < 1; i++)"
+  },
+  {
+   "id": "AX14 hexadecimal only at the beginning of a word",
+   "file": "test/support/audit-exposure.ts",
+   "old": "for (let i = 0; i < 2; i++)",
+   "new": "for (let i = 0; i < 1; i++)"
+  },
+  {
+   "id": "AX15 percent codes hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "Buffer.from(m.replaceAll('%', ''), 'hex').toString('utf8')",
+   "new": "m"
+  },
+  {
+   "id": "AX16 HTML codes hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "String.fromCodePoint(n) : m; }));",
+   "new": "m : m; }));"
+  },
+  {
+   "id": "AX17 \\u codes hide it",
+   "file": "test/support/audit-exposure.ts",
+   "old": "String.fromCharCode(parseInt(u ?? x, 16))",
+   "new": "_"
+  },
+  {
+   "id": "AX18 numbers are not searched",
+   "file": "test/support/audit-exposure.ts",
+   "old": "const s = String(v ?? '');",
+   "new": "const s = typeof v === 'string' ? v : '';"
+  },
+  {
+   "id": "AX19 an empty record proves something",
+   "file": "test/support/audit-exposure.ts",
+   "old": "if (!jsonl) throw new Error('an empty record proves nothing');",
+   "new": "if (!jsonl) return [];"
+  },
+  {
+   "id": "AX20 a line that is no record is accepted",
+   "file": "test/support/audit-exposure.ts",
+   "old": " || JSON.stringify(entry) !== line",
+   "new": ""
+  },
+  {
+   "id": "AX21 the report repeats the number",
+   "file": "test/support/audit-exposure.ts",
+   "old": "shows(path, digits) ? '(field name)' : path || '(entry)'",
+   "new": "path || '(entry)'"
+  },
+  {
+   "id": "AX22 the engine writes the arguments as they are",
+   "file": "src/gateway.ts",
+   "old": ": hide(req.args),",
+   "new": ": req.args,",
+   "tests": [
+    "test/completion/dlp-org-patterns.test.ts"
+   ]
+  },
+  {
+   "id": "AX23 the same, noticed by the new controls",
+   "file": "src/gateway.ts",
+   "old": ": hide(req.args),",
+   "new": ": req.args,"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # One intention, one effect: payments and other high-impact actions
 
-2026-12-26, second version. **Built and tested on branch `candidate/2026-12-26-payments`, not merged.** Class High (`CHANGE_GOVERNANCE.md`): the owner decides.
+2026-12-26, second version. **On public `main` since 2026-12-26 (`1b5feb4`)**, class High (`CHANGE_GOVERNANCE.md`), approved by the owner for development. Not for production: no real provider was tried and nobody but the author has reviewed it.
 The owner rejected three defaults of the first version (branch `payments/one-intention`): forgetting after 7 days, a 24-hour window for older payments, and only a warning when nobody says what identifies a payment. All three are gone.
 
 ## In short

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { countTerms, redactTerms, scanValue, splitScan, redactValue, termsOf, validateDlpPolicy } from '../../src/dlp.ts';
 import { Inspector } from '../../src/agent-room/outbound.ts';
 import { fakeSecret, world } from '../helpers.ts';
+import { exposures } from '../support/audit-exposure.ts';
 const codes = (r: any) => r.findings.map((f: any) => f.code);
 
 test('an organization describes its own numbers; they are held on the way out, also encoded, and hidden in results', async () => {
@@ -11,7 +12,7 @@ test('an organization describes its own numbers; they are held on the way out, a
   for (const b of ['see KD-104711 please', 'kd-104711', 'K\u0414-104711'.replace('\u0414', 'D'), Buffer.from('customer KD-104711 owes').toString('base64'), 'ref AB 1234-x.']) assert.ok(codes(await mail(b)).includes('DLP_ORG_TERM'), b);
   const calm = world(); calm.fw.setDlpPolicy(calm.A.admin, 'orgA', { patterns: ['KD-######'] }, 0); for (const b of ['KD-10471', 'KD-1047112', 'XKD-104711', 'KD 104711']) assert.equal((await calm.call(calm.session().id, 'send_email', { to: 'sam@acme.com', subject: 'x', body: b })).status, 'EXECUTED', b);
   const q = world(); q.fw.setDlpPolicy(q.A.admin, 'orgA', { patterns: ['KD-######', '@@ ####-X'] }, 0); const sq = q.session().id;
-  q.crm.handlers.get_customer = () => ({ id: 7, ref: 'KD-104711', name: 'Ada' }); const r = await q.call(sq, 'get_customer', { id: 7 }); assert.equal((r.result as any).ref, '[REDACTED:ORG_TERM]'); assert.equal((r.result as any).name, 'Ada'); assert.ok(![w, q].some((x) => x.fw.audit.exportJsonl('orgA').includes('104711'))); assert.deepEqual(q.fw.agentOutboundPermit(q.apiKey, sq).patterns, ['KD-######', '@@ ####-X']);
+  q.crm.handlers.get_customer = () => ({ id: 7, ref: 'KD-104711', name: 'Ada' }); const r = await q.call(sq, 'get_customer', { id: 7 }); assert.equal((r.result as any).ref, '[REDACTED:ORG_TERM]'); assert.equal((r.result as any).name, 'Ada'); for (const x of [w, q]) { assert.equal(x.fw.audit.verify('orgA').ok, true); assert.deepEqual(exposures(x.fw.audit.exportJsonl('orgA'), '104711'), [], 'the number is nowhere in the record'); } assert.deepEqual(q.fw.agentOutboundPermit(q.apiKey, sq).patterns, ['KD-######', '@@ ####-X']);
 });
 test('shapes that would find everything, or are no shapes, are refused; matching stays fast', () => {
   for (const p of [['####'], ['######'], ['KD-#'], ['KD-12345'], [' KD-####'], ['K\nD####'], [5], 'KD-####', Array(51).fill('KD-####')]) assert.throws(() => validateDlpPolicy({ patterns: p }), /patterns/, JSON.stringify(p)); assert.deepEqual(validateDlpPolicy({ terms: ['abc'] }), { piiInWrites: 'approve', piiOutbound: 'approve', terms: ['abc'] }, 'an older policy keeps its exact form');
