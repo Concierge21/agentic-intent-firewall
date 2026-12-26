@@ -161,7 +161,7 @@ Always open databases through `openSqliteBackend` (it attaches the rollback guar
 | 9 | second factor of administrators | `87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4` |
 | 10 | index: tainted sessions of an agent | `46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa` |
 | 11 | agent tickets, credentials, used proofs, latest time seen, sent pieces | `fa2e3c92030351962e439dd74e423cd8015dac94aecc1b53b64255a3da6f0382` |
-| 12 | payments and other operations: identity, provider keys, evidence, history gaps | `19adcb59527f5aea241d3d8bed534b6ebbc39f09e691a3383fff8f240d27761d` |
+| 12 | payments and other operations: identity, provider keys, evidence, history gaps | `a711d3c2588eb2c5425513d67bb36e08bf87c89f8f40ec86ecc9421e7f0549ec` |
 
 (Details: HANDOFF sections 6, 2.2-C and 3-A; the rollback-lineage table `aif_lineage` is managed by `src/sqlite/anchor.ts`.) Tables are `STRICT` with CHECK constraints, composite foreign keys that include `org_id`, and triggers that make audit, policy history and execution events append-only.
 

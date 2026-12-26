@@ -6,21 +6,49 @@
  "timeoutMs": 120000,
  "mutants": [
   {
-   "id": "T01 in-flight rule gone from the ledger question",
-   "file": "src/sqlite/stores.ts",
-   "old": "AND side_effecting=1 AND state IN ('PENDING','EXECUTING','UNKNOWN') ORDER",
-   "new": "AND side_effecting=1 AND state IN ('UNKNOWN') ORDER",
+   "id": "T01 in-flight rule gone from the ledger question (and the payment rule and its index of 2026-12-26 behind it)",
    "tests": [
     "test/sqlite/multiprocess.test.ts"
+   ],
+   "edits": [
+    {
+     "file": "src/sqlite/stores.ts",
+     "old": "AND side_effecting=1 AND state IN ('PENDING','EXECUTING','UNKNOWN') ORDER",
+     "new": "AND side_effecting=1 AND state IN ('UNKNOWN') ORDER"
+    },
+    {
+     "file": "src/operations.ts",
+     "old": "let stop = open && stopFor(open);",
+     "new": "let stop = open?.record.state === 'UNKNOWN' ? stopFor(open) : undefined;"
+    },
+    {
+     "file": "src/sqlite/migrations.ts",
+     "old": "CREATE UNIQUE INDEX idx_operations_open ON",
+     "new": "CREATE INDEX idx_operations_open ON"
+    }
    ]
   },
   {
-   "id": "T02 in-flight rule gone from the claim transaction",
-   "file": "src/gateway.ts",
-   "old": "const b = this.executions.blocking(orgId, agent.id, spec.name, insp.argsHash);",
-   "new": "const b = undefined as any;",
+   "id": "T02 in-flight rule gone from the claim transaction (and the payment rule and its index of 2026-12-26 behind it)",
    "tests": [
     "test/sqlite/multiprocess.test.ts"
+   ],
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "const b = this.executions.blocking(orgId, agent.id, spec.name, insp.argsHash);",
+     "new": "const b = undefined as any;"
+    },
+    {
+     "file": "src/operations.ts",
+     "old": "let stop = open && stopFor(open);",
+     "new": "let stop = open?.record.state === 'UNKNOWN' ? stopFor(open) : undefined;"
+    },
+    {
+     "file": "src/sqlite/migrations.ts",
+     "old": "CREATE UNIQUE INDEX idx_operations_open ON",
+     "new": "CREATE INDEX idx_operations_open ON"
+    }
    ]
   },
   {

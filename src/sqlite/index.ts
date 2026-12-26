@@ -117,7 +117,7 @@ function takeOverHistory(b: SqliteBackend, now: number): { taken: number; gaps: 
     }
     const o = e.operation; if (!known(o.orgId)) continue;
     const here = l.operationOf(o.executionId), to = o.state === 'OPEN' ? 'UNKNOWN' as const : o.state;          // it was under way when this history ends
-    if (!here) { if (to === 'NOT_SENT') continue; const s = b.registry.tool(o.orgId, o.tool); l.addOperation({ ...o, state: to }, s ? filedUnder(s, o) : [argsKey(o.tool, o.detailsHash), unclearKey('', o.amount)]); taken++; }
+    if (!here) { if (to === 'NOT_SENT') continue; const s = b.registry.tool(o.orgId, o.tool); l.addOperation({ ...o, state: to }, s ? filedUnder(s, o) : [argsKey(o.tool, o.detailsHash), unclearKey(undefined, o.amount)]); taken++; }
     else if (here.state !== to && !(o.state === 'OPEN' && here.state !== 'OPEN')) {
       const x = l.get(o.executionId); const go = (s: ExecState, from: ExecState[], sent = true) => l.transition(o.executionId, s, from, o.updatedAt, 'taken over from the history outside the database', !sent);
       if (x && x.state !== 'SUCCEEDED' && x.state !== 'FAILED') {

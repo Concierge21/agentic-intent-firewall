@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdapterRejected, defaultRules } from '../../src/index.ts';
-import { DAY, checkOperation, contractProblem, keysOf, loose, loosensOperation, nextTurn, operationStateAfter, operationWarnings } from '../../src/operations.ts';
+import { DAY, checkOperation, contractProblem, keysOf, loose, loosensOperation, nextTurn, operationStateAfter, operationWarnings, unclearAsked } from '../../src/operations.ts';
 import type { Lens, OperationRecord } from '../../src/operations.ts';
 import { hashOf } from '../../src/crypto.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
@@ -243,7 +243,7 @@ both('a payment whose outcome is unknown needs evidence also after its tool has 
 both('while a tool has no contract its earlier payments could be anything of that amount; with a contract it is known again what they were', {}, async (x) => {
   const a = x.agent('one'); assert.equal(code(await a.ask()), 'EXECUTED'); x.older(bare()); const other = () => a.use('quick_pay', { to_whom: 'Delta', amount: 50 });
   const h = await other(); assert.equal(code(h), 'PENDING_APPROVAL:POSSIBLE_REPEAT'); assert.match((x.fw.getApproval(x.A.approver, 'orgA', h.approvalId!) as any).summary.reasons[0], /what else it was is no longer known/); assert.equal(code(await a.use('quick_pay', { to_whom: 'Echo', amount: 51 })), 'EXECUTED', 'another amount is another payment');
-  x.fw.registerTool(x.A.admin, 'orgA', SUPPLIER); assert.equal(code(await other()), 'EXECUTED', 'another receiver, and that is known now'); assert.equal(code(await a.ask()), REPEAT); assert.equal(x.paid.length, 3);
+  x.fw.registerTool(x.A.admin, 'orgA', SUPPLIER); assert.equal(code(await other()), 'EXECUTED', 'another receiver, and that is known now'); assert.equal(x.fw.executions.operationsUnder('orgA', unclearAsked(QUICK, x.fw.registry.tools('orgA'), 50).map((k) => k.key)).length, 0, 'what became clear is not looked through again with every payment'); assert.equal(code(await a.ask()), REPEAT); assert.equal(x.paid.length, 3);
 });
 both('recognizing fewer repeats needs a second administrator; asking more often does not', {}, async (x) => {
   const op = SUPPLIER.operation!; x.fw.registerTool(x.A.admin, 'orgA', { ...SUPPLIER, operation: { ...op, similar: 'ask' } });

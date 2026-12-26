@@ -122,6 +122,7 @@ Published times differ: Stripe at least 24 hours ([1](https://docs.stripe.com/ap
 1. **Stop every AIF process first.** Make a backup.
 2. **Existing payment tools stop paying** until each is registered again with a contract. This is intended.
 3. Database step 12 adds tables and changes no old one. It takes over everything the old version still has: its executions, and for cleared ones what the audit and the journal say. Where only the amount is left, payments of the same amount wait for a person until the details are known.
+   It takes about 2 seconds for 100,000 old payments. Registering a contract files the old payments of that tool once more, about 0.2 seconds for 1,000; AIF does nothing else meanwhile. (One computer, 2026-12-26.)
 4. Payments that are in none of these are unknown to AIF. Write important ones down with `POST /v1/payments`.
 5. Approvals that were open for payments are void. Ask again.
 6. Programs that settle unknown payments must send `evidence`.

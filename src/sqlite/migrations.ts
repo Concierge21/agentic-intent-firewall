@@ -332,8 +332,11 @@ export const MIGRATIONS: Migration[] = [
         WHERE x.tool IS NOT NULL AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.id = x.id)
           AND COALESCE((SELECT json_extract(t.spec,'$.kind') FROM tools t WHERE t.org_id = x.org_id AND t.name = x.tool), 'write') <> 'read';
     CREATE TEMP TABLE m12_found AS SELECT a.org_id, a.id, MAX(d.args_hash) AS args_hash, MAX(d.session) AS session, MAX(d.approval) AS approval, MAX(d.args) AS args, COUNT(DISTINCT d.args_hash) AS n
-      FROM m12_all a JOIN m12_allowed d ON d.org_id = a.org_id AND d.tool = a.tool AND d.agent = a.agent AND (a.args_hash IS NULL OR d.args_hash = a.args_hash) AND ((a.rid IS NOT NULL AND d.rid = a.rid) OR (a.rid IS NULL AND d.correlation_id = a.corr))
-      WHERE a.state IS NOT NULL GROUP BY a.org_id, a.id;
+      FROM m12_all a CROSS JOIN m12_allowed d ON d.org_id = a.org_id AND d.rid = a.rid AND d.tool = a.tool AND d.agent = a.agent AND (a.args_hash IS NULL OR d.args_hash = a.args_hash)
+      WHERE a.state IS NOT NULL AND a.rid IS NOT NULL GROUP BY a.org_id, a.id
+      UNION ALL SELECT a.org_id, a.id, MAX(d.args_hash), MAX(d.session), MAX(d.approval), MAX(d.args), COUNT(DISTINCT d.args_hash)
+      FROM m12_all a CROSS JOIN m12_allowed d ON d.org_id = a.org_id AND d.correlation_id = a.corr AND d.tool = a.tool AND d.agent = a.agent AND (a.args_hash IS NULL OR d.args_hash = a.args_hash)
+      WHERE a.state IS NOT NULL AND a.rid IS NULL GROUP BY a.org_id, a.id;
     CREATE UNIQUE INDEX temp.m12_found_id ON m12_found(org_id, id);
     INSERT INTO operations (execution_id, org_id, tool, op_key, occurrence, attempt, provider_key, details_hash, amount, args, agent_id, session_id, request_id, approval_id, origin, state, opened_at, updated_at)
       SELECT a.id, a.org_id, a.tool, 'before:' || a.id, 1, 1, a.idem_key, COALESCE(a.args_hash, CASE WHEN f.n = 1 THEN f.args_hash END, 'unknown'),

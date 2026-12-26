@@ -16,7 +16,7 @@ import type { IssuedCredential } from './agent-proof.ts';
 import { hasActionLimit, checkAction, validateContract, checkVouches, vouchFor, vouchKey } from './intent.ts';
 import type { IntentContract, StoredContract, VouchedCall } from './intent.ts';
 import { REQUEST_ID_RE, OP_HASH_VERSION, RESERVED_ID, idempotencyKeyFor, journalId, opHash, providerPolicy, storableOutcome } from './eij.ts';
-import { DEFAULT_KEY_LIFETIME_MS, NOT_DONE_AFTER_MS, checkEvidence, checkOperation, contractOf, contractProblem, currencyOf, describeEarlier, filedUnder, identityProblem, isOperation, isPayment, keptArgs, keysOf, loosensOperation, nextTurn, operationWarnings, providerKeyFor, sayEarlier } from './operations.ts';
+import { DEFAULT_KEY_LIFETIME_MS, NOT_DONE_AFTER_MS, checkEvidence, checkOperation, contractOf, contractProblem, currencyOf, describeEarlier, filedUnder, identityProblem, isOperation, isPayment, keptArgs, keysOf, loosensOperation, nextTurn, operationWarnings, providerKeyFor, sayEarlier, unclearAsked } from './operations.ts';
 import type { Earlier, Evidence, Hit, OperationRecord, OperationState, Turn } from './operations.ts';
 import type { IntentEntry, ProviderClass } from './eij.ts';
 import { leaves, undeclaredAtRegistration, undeclaredInCall } from './tool-destinations.ts';
@@ -1506,15 +1506,14 @@ export class Firewall {
       if (gap) return none('PAYMENT_HISTORY_GAP', `AIF may have forgotten payments made after ${new Date(gap.knownUntil).toISOString()} (gap ${gap.id}). An administrator must compare with the provider, record what is missing and close the gap with evidence; no approval replaces that`);
       for (const t of this.registry.tools(orgId)) if (isPayment(t) && !this.executions.filed(orgId, t.name, contractOf(t))) this.fileOperations(orgId, t);      // the same invoice may have been paid with another tool
     } else if (!this.executions.filed(orgId, spec.name, contractOf(spec))) this.fileOperations(orgId, spec);
-    const { opKey, filed, asked } = keysOf(spec, args, argsHash), rank = new Map<string, number>(); asked.forEach((x, i) => rank.has(x.key) || rank.set(x.key, i));
+    const amount = spec.amountField ? args[spec.amountField] as number : undefined, { opKey, filed, asked: named } = keysOf(spec, args, argsHash), asked = isPayment(spec) ? [...named, ...unclearAsked(spec, this.registry.tools(orgId), amount)] : named, rank = new Map<string, number>(); asked.forEach((x, i) => rank.has(x.key) || rank.set(x.key, i));
     const hits = new Map<string, Hit & { n: number }>();
     for (const { key, record } of this.executions.operationsUnder(orgId, [...rank.keys()])) {
       const n = rank.get(key)!, h = hits.get(record.executionId), t = this.registry.tool(orgId, record.tool);
-      if (asked[n].lens === 'unclear' && t && !filedUnder(t, record).includes(key)) continue;      // it was unclear under an earlier contract; under the one of today it is known what it was
+      if (asked[n].lens === 'unclear' && t && !filedUnder(t, record).includes(key)) continue;      // it was taken over before its tool was registered; under the contract of today it is known what it was
       if (!h || n < h.n) hits.set(record.executionId, { record, lens: record.tool !== spec.name && asked[n].lens === 'same' ? 'reference' : asked[n].lens, n });
     }
     const ad = this.adapters.get(spec.adapter), cls = ad ? this.effectiveProviderClass(ad) : 'P4';
-    const amount = spec.amountField ? args[spec.amountField] as number : undefined;
     return { ...nextTurn([...hits.values()].sort((a, b) => a.record.openedAt - b.record.openedAt), { detailsHash: argsHash, amount, currency: currencyOf(spec, args), now, keyLifetimeMs: ad && ad.mode !== 'live' ? Infinity : cls === 'P1' || cls === 'P2' ? ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS : 0 }), opKey, filed };   // as for PROVIDER_CLASS_INSUFFICIENT: what is not live moves nothing
   }
   /** Makes every earlier record of the tool findable under what identifies an operation today. The old ways of finding it stay. */

@@ -148,8 +148,12 @@ export type Lens = 'same' | 'reference' | 'other-receiver' | 'numbers' | 'extend
 export interface Keys { /** the operation itself */ opKey: string; /** under which it is filed */ filed: string[]; /** under which earlier ones are looked for, strongest first */ asked: Array<{ key: string; lens: Lens }> }
 const k = (...x: unknown[]): string => hashOf({ v: 2, k: x });
 export const argsKey = (tool: string, argsHash: string): string => `args:${tool}:${argsHash}`;
-/** For records whose identity is not known any more: every payment of the same amount could be the same. */
-export const unclearKey = (group: string, amount: number | undefined): string => `unclear:${group}:${amount === undefined ? 'any' : cents(amount)}`;
+/** For records whose identity is not known any more: every payment of the same amount could be the same. The key names the contract under which that was so:
+ *  under another one the record is filed again, and what became clear is not found here any more. Without a tool: it was not registered when the record was taken over. */
+export const unclearKey = (s: ToolSpec | undefined, amount: number | undefined): string => `unclear:${s ? k(s.name, contractOf(s)) : '?'}:${amount === undefined ? 'any' : cents(amount)}`;
+/** Where such records of the payment tools of an organization would be found, for a payment of this amount. Tools of another group are not compared. */
+export const unclearAsked = (s: ToolSpec, tools: readonly ToolSpec[], amount: number | undefined): Keys['asked'] =>
+  [undefined, ...tools.filter((t) => isPayment(t) && (t.operation?.group ?? '') === (s.operation?.group ?? ''))].flatMap((t) => [unclearKey(t, amount), unclearKey(t, undefined)].map((key) => ({ key, lens: 'unclear' as const })));
 const cents = (n: number) => Number(n.toPrecision(12));          // 0.1 + 0.2 is 0.3
 export function keysOf(s: ToolSpec, args: Record<string, unknown>, argsHash: string): Keys {
   const pick = (fs: string[]) => Object.fromEntries(fs.map((f) => [f, plain(args[f] ?? null)])); const refs = refFields(s), payee = payeeFields(s), cur = s.operation?.currency;
@@ -176,7 +180,6 @@ export function keysOf(s: ToolSpec, args: Record<string, unknown>, argsHash: str
     for (const c of [C, '*']) filed.push(k('receiver', g, A, c, P), ...(refs.length ? [] : [k('receiver-no-ref', g, A, c, P)]));
     for (const c of C ? [C, ''] : ['*']) asked.push(refs.length && s.operation?.similar !== 'ask' ? { key: k('receiver-no-ref', g, A, c, P), lens: 'no-reference' } : { key: k('receiver', g, A, c, P), lens: refs.length ? 'similar' : 'no-reference' });
   }
-  asked.push({ key: unclearKey(g, A ?? undefined), lens: 'unclear' }, { key: unclearKey(g, undefined), lens: 'unclear' });
   return { opKey, filed: [...new Set(filed)], asked };
 }
 const gone = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && /\[[A-Z_]+(:[A-Z_]+)?\]|\[omitted|\*\*\*@/.test(v));
@@ -184,7 +187,7 @@ const gone = (v: unknown) => v === undefined || v === null || (typeof v === 'str
 export function filedUnder(s: ToolSpec, r: Pick<OperationRecord, 'args' | 'detailsHash' | 'amount'>): string[] {
   const a = r.args, amount = r.amount ?? (s.amountField && typeof a?.[s.amountField] === 'number' ? a[s.amountField] as number : undefined); const exact = argsKey(s.name, r.detailsHash);
   const needed = s.operation ? [...refFields(s), ...payeeFields(s), ...(Object.hasOwn(s.params, s.operation.currency ?? '') ? [s.operation.currency!] : [])] : Object.keys(a ?? {});
-  if (!a || needed.some((f) => gone(a[f])) || (isPayment(s) && (contractProblem(s) || (s.amountField && amount === undefined)))) return [exact, ...(isPayment(s) ? [unclearKey(s.operation?.group ?? '', amount)] : [])];
+  if (!a || needed.some((f) => gone(a[f])) || (isPayment(s) && (contractProblem(s) || (s.amountField && amount === undefined)))) return [exact, ...(isPayment(s) ? [unclearKey(s, amount)] : [])];
   return keysOf(s, s.amountField && amount !== undefined ? { ...a, [s.amountField]: amount } : a, r.detailsHash).filed;
 }
 /** What is kept of the arguments, for the approver and for a later contract. Long texts are not needed for either. */

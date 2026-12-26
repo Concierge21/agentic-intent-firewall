@@ -155,7 +155,25 @@
    "id": "PH12 an unclear earlier one stays unclear under a contract that knows it",
    "file": "src/gateway.ts",
    "old": "if (asked[n].lens === 'unclear' && t &&",
-   "new": "if (false && t &&"
+   "new": "if (false && t &&",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PH18 what became clear is looked through with every payment",
+   "file": "src/operations.ts",
+   "old": "k(s.name, contractOf(s)) : '?'",
+   "new": "k(s.name) : '?'"
+  },
+  {
+   "id": "PH19 a payment with a tool that is not registered any more is not looked at",
+   "file": "src/operations.ts",
+   "old": "  [undefined, ...tools.filter(",
+   "new": "  [...tools.filter(",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
   },
   {
    "id": "PH13 a changed contract makes AIF forget",
