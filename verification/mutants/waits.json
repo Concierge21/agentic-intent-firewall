@@ -31,6 +31,7 @@
   {
    "id": "T02 in-flight rule gone from the claim transaction (and the payment rule and its index of 2026-12-26 behind it)",
    "tests": [
+    "test/concurrency.test.ts",
     "test/sqlite/multiprocess.test.ts"
    ],
    "edits": [
