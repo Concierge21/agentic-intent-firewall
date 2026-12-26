@@ -46,7 +46,7 @@
    "new": " }"
   },
   {
-   "id": "SA8 what is hidden only today is shown",
+   "id": "SA13 what is hidden only today is shown",
    "file": "src/gateway.ts",
    "old": "spec.resultRedaction === 'none' ? j.outcome : redactValue(j.outcome).value, terms",
    "new": "j.outcome, terms"

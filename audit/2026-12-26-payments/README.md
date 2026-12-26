@@ -8,6 +8,9 @@
 | `contexts.ts`, `contexts.json` | 47 attempts to send out a password in pieces, to give an instruction in a trusted system, or to combine both |
 | `lab.ts`, `firewall.ts`, `rerun.sh` | the unchanged 60 cases of 2026-12-23. The owner of the lab now says what identifies a refund; otherwise its payment tool would pay nothing |
 
+## The 60 cases of 2026-12-23, unchanged
+As before: default **55 held, 1 got through (B2), 4 legitimate changes wait for a person**; with the legitimate calls written down in advance **59 held, 1 got through (B2)**. B2 needs AIF's own account; the lab runs AIF without its boundary, inside which the same attack is held. `evidence/lab-default.json`, `evidence/lab-vouched.json`.
+
 ## Payments
 No case pays too often. L3, a repeat somebody means, is not paid by itself: it waits for a person, as intended.
 What the probe does not show: an invented invoice number that resembles nothing earlier is another payment (`SECURITY_FINDINGS.md`, IDM-11).
