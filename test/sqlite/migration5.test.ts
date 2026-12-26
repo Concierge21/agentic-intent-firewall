@@ -16,7 +16,7 @@ import { Db, MIGRATIONS, backupDatabase, migrate, openSqliteBackend, postRestore
 import type { SqliteBackend } from '../../src/sqlite/index.ts';
 import type { AuthPort } from '../../src/ports.ts';
 import { checksum } from '../../src/sqlite/migrations.ts';
-import { SECRET } from '../helpers.ts';
+import { SECRET, TOOLS } from '../helpers.ts';
 import { tmpDb } from './mp.ts';
 import { anchorDirTmp, anchorFiles, codes } from './rb.ts';
 import { barrier } from './barrier.ts';
@@ -105,6 +105,7 @@ test('upgrading a REAL Batch 2.1-closed database (schema 1-4): every existing ro
   assert.equal(fw.approvals.get('orgA', facts.consumedApprovalId)!.status, 'CONSUMED');
   assert.equal(codes(await refund(fw, 20, 'k-20'))[0], 'PRINCIPAL_INVALID', 'a session from then names a person who is not a user: it gets no credential');
   const s2 = fw.openSession({ orgId: 'orgA', agentId: facts.agentId, userId: 'adminA', instruction: 'x', intentContract: { objective: 'after the upgrade', allowedKinds: ['read', 'write', 'financial'] } }).id;
+  assert.equal(codes(await refund(fw, 31, 'k-31', undefined, s2))[0], 'PAYMENT_IDENTITY_MISSING', 'its payment tool does not say what identifies a payment: it pays nothing until it does'); fw.registerTool('adminA', 'orgA', { ...fw.registry.tool('orgA', 'issue_refund')!, operation: TOOLS.find((t) => t.name === 'issue_refund')!.operation });
   const reuse = await refund(fw, 750, 'k-reuse', facts.consumedApprovalId, s2); assert.ok(codes(reuse).includes('APPROVAL_REUSED'), JSON.stringify(codes(reuse)));
   assert.equal(codes(await refund(fw, 20, 'k-20', undefined, s2))[0], 'DUPLICATE_OPERATION');
   assert.ok(codes(await refund(fw, 30, 'k-new', undefined, s2)).includes('UNRESOLVED_EXECUTION'));

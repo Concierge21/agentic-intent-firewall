@@ -6,8 +6,8 @@ import { applyDecision, type ApprovalKeys, bindingOf, boundFields, checkApproval
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from '../approvals.ts';
 import { TRANSITIONS } from '../executions.ts';
 import type { BeginResult, ExecutionRecord } from '../executions.ts';
-import { operationStateAfter } from '../operations.ts';
-import type { OperationRecord, OperationState } from '../operations.ts';
+import { OPERATION_MOVES, operationStateAfter } from '../operations.ts';
+import type { Evidence, HistoryGap, OperationRecord, OperationState, Reconciliation } from '../operations.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
 import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort, OutgoingPort } from '../ports.ts';
@@ -72,6 +72,7 @@ export class SqliteRegistry implements DirectoryPort {
     this.db.run('INSERT INTO tools (org_id,name,spec) VALUES (?,?,?) ON CONFLICT(org_id,name) DO UPDATE SET spec=excluded.spec', orgId, s.name, J(s));
     return s;
   }
+  tools(orgId: string): ToolSpec[] { return this.db.all<Row>('SELECT spec FROM tools WHERE org_id=? ORDER BY name', orgId).map((r) => P(r.spec)); }
   tool(orgId: string, name: string): ToolSpec | undefined { const r = this.db.get<Row>('SELECT spec FROM tools WHERE org_id=? AND name=?', orgId, String(name)); return r ? P(r.spec) : undefined; }
   registerAgent(orgId: string, p: Parameters<DirectoryPort['registerAgent']>[1]) {
     for (const t of Object.keys(p.grants)) if (!this.tool(orgId, t)) throw new AifError('INVALID', `grant for unregistered tool '${t}'`);
@@ -255,6 +256,22 @@ export class SqliteAudit implements AuditPort {
   _unsafeChain(orgId: string): AuditEntry[] { return this.query(orgId); }
 }
 
+/* ------------------------------------------------------------------ operations: also read by the rollback guard, which keeps a copy outside the database */
+const evidenceRows = (db: Db, id: string): Reconciliation[] => db.all<Row>('SELECT * FROM reconciliations WHERE execution_id=? ORDER BY seq', id).map((e) => ({ outcome: e.outcome, source: e.source, reference: e.reference, checkedAt: Number(e.checked_at), note: e.note, by: e.by_user, at: Number(e.at) }));
+export function operationRow(db: Db, r: Row): OperationRecord {
+  const e = db.get<Row>('SELECT * FROM reconciliations WHERE execution_id=? ORDER BY seq DESC LIMIT 1', r.execution_id);
+  return { executionId: r.execution_id, orgId: r.org_id, tool: r.tool, opKey: r.op_key, occurrence: Number(r.occurrence), attempt: Number(r.attempt), providerKey: r.provider_key ?? undefined, detailsHash: r.details_hash, amount: r.amount ?? undefined, currency: r.currency ?? undefined, args: r.args ? P(r.args) : undefined,
+    agentId: r.agent_id, sessionId: r.session_id, workspace: r.workspace ?? undefined, requestId: r.request_id ?? undefined, approvalId: r.approval_id ?? undefined, contractVersion: r.contract_version ?? undefined, origin: r.origin, state: r.state as OperationState, openedAt: Number(r.opened_at), updatedAt: Number(r.updated_at),
+    ...(r.answer ? { answer: r.answer as string } : {}), ...(e ? { evidence: { outcome: e.outcome, source: e.source, reference: e.reference, checkedAt: Number(e.checked_at), note: e.note, by: e.by_user, at: Number(e.at) } } : {}) };
+}
+const gapRow = (r: Row): HistoryGap => ({ id: r.id, orgId: r.org_id, reason: r.reason, knownUntil: Number(r.known_until), foundAt: Number(r.found_at), ...(r.closed_at !== null ? { closedAt: Number(r.closed_at), closedBy: r.closed_by, evidence: P(r.evidence) } : {}) });
+/** What the history outside the database keeps of it. */
+export function historyEntry(db: Db, kind: string, id: string): HistoryEntry | undefined {
+  if (kind === 'gap') { const g = db.get<Row>('SELECT * FROM history_gaps WHERE id=?', id); return g && { gap: gapRow(g) }; }
+  const r = db.get<Row>('SELECT * FROM operations WHERE execution_id=?', id); if (!r) return undefined; const { evidence: _e, ...operation } = operationRow(db, r); return { operation, evidence: evidenceRows(db, id) };
+}
+export type HistoryEntry = { gap: HistoryGap } | { operation: OperationRecord; evidence: Reconciliation[] };
+
 /* ------------------------------------------------------------------ execution ledger / replay guard */
 export class SqliteLedger implements LedgerPort {
   private db: Db;
@@ -275,24 +292,50 @@ export class SqliteLedger implements LedgerPort {
       this.db.run(`INSERT INTO executions (id,org_id,agent_id,session_id,tool,args_hash,side_effecting,amount,idem_key,approval_id,correlation_id,state,authorized_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)`,
         r.id, r.orgId, r.agentId, r.sessionId, r.tool, r.argsHash, r.sideEffecting, r.amount, r.idemKey, r.approvalId, r.correlationId, r.authorizedAt, r.expiresAt);
       this.event(r.id, 'PENDING', r.authorizedAt);
-      if (!o) return;
-      this.db.run(`INSERT INTO operations (execution_id,org_id,tool,op_key,rule,scope_id,occurrence,attempt,provider_key,details_hash,amount,agent_id,session_id,workspace,request_id,approval_id,contract_version,state,opened_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN',?,?)`,
-        r.id, r.orgId, r.tool, o.opKey, o.rule, o.scopeId, o.occurrence, o.attempt, o.providerKey, o.detailsHash, r.amount, r.agentId, r.sessionId, o.workspace, o.requestId, r.approvalId, o.contractVersion, r.authorizedAt, r.authorizedAt);
-      if (!this.db.get('SELECT 1 AS x FROM operation_rules WHERE org_id=? AND tool=? AND rule=?', r.orgId, r.tool, o.rule)) this.db.run('INSERT INTO operation_rules (org_id,tool,rule) VALUES (?,?,?)', r.orgId, r.tool, o.rule);
+      if (o) { const { keys, ...x } = o; this.putOperation({ ...x, executionId: r.id, orgId: r.orgId, tool: r.tool, agentId: r.agentId, sessionId: r.sessionId, amount: r.amount, approvalId: r.approvalId, origin: 'aif', state: 'OPEN', openedAt: r.authorizedAt, updatedAt: r.authorizedAt }, keys); }
     });
   }
-  private op(r: Row): OperationRecord {
-    return { executionId: r.execution_id, orgId: r.org_id, tool: r.tool, opKey: r.op_key, rule: r.rule, scopeId: r.scope_id, occurrence: Number(r.occurrence), attempt: Number(r.attempt), providerKey: r.provider_key ?? undefined, detailsHash: r.details_hash, amount: r.amount ?? undefined,
-      agentId: r.agent_id, sessionId: r.session_id, workspace: r.workspace ?? undefined, requestId: r.request_id ?? undefined, approvalId: r.approval_id ?? undefined, contractVersion: r.contract_version ?? undefined, state: r.state as OperationState, openedAt: Number(r.opened_at), updatedAt: Number(r.updated_at) };
+  private putOperation(o: OperationRecord, keys: readonly string[]): void {
+    this.db.run(`INSERT INTO operations (execution_id,org_id,tool,op_key,occurrence,attempt,provider_key,details_hash,amount,currency,args,agent_id,session_id,workspace,request_id,approval_id,contract_version,origin,state,opened_at,updated_at,answer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      o.executionId, o.orgId, o.tool, o.opKey, o.occurrence, o.attempt, o.providerKey, o.detailsHash, o.amount, o.currency, o.args && J(o.args), o.agentId, o.sessionId, o.workspace, o.requestId, o.approvalId, o.contractVersion, o.origin, o.state, o.openedAt, o.updatedAt, o.answer);
+    this.fileUnder(o.orgId, o.executionId, keys); this.db.guard?.touch('operation', o.executionId);
   }
-  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[] {
-    return opKeys.flatMap((k) => this.db.all<Row>(`SELECT rowid AS n, * FROM operations WHERE org_id=? AND tool=? AND op_key=? AND state <> 'NOT_SENT'`, orgId, tool, k)).filter((r) => agentId === undefined || r.agent_id === agentId).sort((a, b) => Number(a.n) - Number(b.n)).map((r) => this.op(r));
+  private fileUnder(orgId: string, id: string, keys: readonly string[]): void { for (const k of new Set(keys)) this.db.run('INSERT OR IGNORE INTO operation_keys (org_id,key,execution_id) VALUES (?,?,?)', orgId, k, id); }
+  private op = (r: Row): OperationRecord => operationRow(this.db, r);
+  operationsUnder(orgId: string, keys: readonly string[]): Array<{ key: string; record: OperationRecord }> {
+    return keys.flatMap((k) => this.db.all<Row>(`SELECT o.rowid AS n, o.* FROM operation_keys x CROSS JOIN operations o ON o.execution_id=x.execution_id WHERE x.org_id=? AND x.key=? AND o.org_id=x.org_id AND o.state <> 'NOT_SENT'`, orgId, k).map((r) => ({ key: k, r })))
+      .sort((a, b) => Number(a.r.opened_at) - Number(b.r.opened_at) || Number(a.r.n) - Number(b.r.n)).map((x) => ({ key: x.key, record: this.op(x.r) }));
   }
-  operationRules(orgId: string, tool: string): string[] { return this.db.all<Row>('SELECT rule FROM operation_rules WHERE org_id=? AND tool=?', orgId, tool).map((r) => r.rule as string); }
   operationOf(executionId: string): OperationRecord | undefined { const r = this.db.get<Row>('SELECT * FROM operations WHERE execution_id=?', executionId); return r ? this.op(r) : undefined; }
-  operationHappened(executionId: string, now: number): boolean { return this.db.run(`UPDATE operations SET state='DONE', updated_at=? WHERE execution_id=? AND state='NOT_DONE'`, now, executionId) === 1; }
+  listOperations(orgId: string, f: { tool?: string; state?: OperationState; limit: number }): OperationRecord[] {
+    return this.db.all<Row>(`SELECT * FROM operations WHERE org_id=? ${f.tool ? 'AND tool=?' : ''} ${f.state ? 'AND state=?' : ''} ORDER BY updated_at DESC, rowid DESC LIMIT ?`, ...[orgId, f.tool, f.state].filter((x): x is string => !!x), f.limit).map(this.op);
+  }
+  addOperation(r: OperationRecord, keys: readonly string[]): boolean { return this.db.tx(() => { if (this.operationOf(r.executionId)) return false; this.putOperation(r, keys); return true; }); }
+  moveOperation(executionId: string, to: OperationState, now: number): boolean {
+    return this.db.tx(() => { const o = this.operationOf(executionId); if (!o || !OPERATION_MOVES[o.state].includes(to)) return false; this.settle(executionId, to, now); return true; });
+  }
+  operationAnswered(executionId: string, answer: string): void { this.db.tx(() => { if (this.db.run('UPDATE operations SET answer=? WHERE execution_id=? AND answer IS NULL', answer, executionId)) this.db.guard?.touch('operation', executionId); }); }
+  addEvidence(executionId: string, e: Reconciliation): void {
+    this.db.tx(() => {
+      if (this.db.run('INSERT INTO reconciliations (org_id,execution_id,outcome,source,reference,checked_at,note,by_user,at) SELECT org_id,execution_id,?,?,?,?,?,?,? FROM operations WHERE execution_id=?', e.outcome, e.source, e.reference, e.checkedAt, e.note, e.by, e.at, executionId) !== 1) throw new Error('no such operation');
+      this.db.guard?.touch('operation', executionId);
+    });
+  }
+  evidenceOf(executionId: string): Reconciliation[] { return evidenceRows(this.db, executionId); }
+  filed(orgId: string, tool: string, contract: string): boolean { return this.db.get('SELECT 1 AS x FROM operation_contracts WHERE org_id=? AND tool=? AND contract=?', orgId, tool, contract) !== undefined; }
+  file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number {
+    return this.db.tx(() => {
+      const l = this.db.all<Row>('SELECT * FROM operations WHERE org_id=? AND tool=?', orgId, tool); for (const r of l) this.fileUnder(orgId, r.execution_id, keysFor(this.op(r)));
+      this.db.run('INSERT OR IGNORE INTO operation_contracts (org_id,tool,contract) VALUES (?,?,?)', orgId, tool, contract); return l.length;
+    });
+  }
+  openGap(g: HistoryGap): void { this.db.tx(() => { this.db.run('INSERT INTO history_gaps (id,org_id,reason,known_until,found_at,closed_at,closed_by,evidence) VALUES (?,?,?,?,?,?,?,?)', g.id, g.orgId, g.reason, g.knownUntil, g.foundAt, g.closedAt, g.closedBy, g.evidence && J(g.evidence)); this.db.guard?.touch('gap', g.id); }); }
+  gaps(orgId: string): HistoryGap[] { return this.db.all<Row>('SELECT * FROM history_gaps WHERE org_id=? ORDER BY found_at, id', orgId).map(gapRow); }
+  closeGap(orgId: string, id: string, by: string, evidence: Evidence & { note: string }, now: number): boolean {
+    return this.db.tx(() => { if (this.db.run('UPDATE history_gaps SET closed_at=?, closed_by=?, evidence=? WHERE org_id=? AND id=? AND closed_at IS NULL', now, by, J(evidence), orgId, id) !== 1) return false; this.db.guard?.touch('gap', id); return true; });
+  }
   /** Always inside the transaction that moved the execution. The trigger refuses an illegal move, which then rolls back both. */
-  private settle(id: string, to: OperationState, now: number): void { if (to !== 'OPEN') this.db.run('UPDATE operations SET state=?, updated_at=? WHERE execution_id=? AND state<>?', to, now, id, to); }
+  private settle(id: string, to: OperationState, now: number): void { if (to !== 'OPEN' && this.db.run('UPDATE operations SET state=?, updated_at=? WHERE execution_id=? AND state<>?', to, now, id, to)) this.db.guard?.touch('operation', id); }
   has(id: string): boolean { return this.db.get('SELECT 1 AS x FROM executions WHERE id=?', id) !== undefined; }
   get(id: string): ExecutionRecord | undefined { const r = this.db.get<Row>('SELECT * FROM executions WHERE id=?', id); return r ? this.rec(r) : undefined; }
   list(orgId: string, state?: ExecState): ExecutionRecord[] {

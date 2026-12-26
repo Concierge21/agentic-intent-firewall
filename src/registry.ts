@@ -50,12 +50,12 @@ export class Registry {
   users = new Map<string, UserRecord>();
   agents = new Map<string, AgentRecord>();
   sessions = new Map<string, SessionRecord>();
-  private tools = new Map<string, Map<string, ToolSpec>>();
+  private toolsOf = new Map<string, Map<string, ToolSpec>>();
 
   createOrg(id: string, name: string, opts: Partial<Pick<OrgRecord, 'trustedDomains' | 'defaults' | 'riskMapping'>> = {}): OrgRecord {
     if (this.orgs.has(id)) throw new AifError('CONFLICT', 'organization exists');
     const org = buildOrg(id, name, opts);
-    this.orgs.set(id, org); this.tools.set(id, new Map());
+    this.orgs.set(id, org); this.toolsOf.set(id, new Map());
     return org;
   }
   addUser(orgId: string, id: string, role: Role): UserRecord {
@@ -71,12 +71,13 @@ export class Registry {
   }
 
   registerTool(orgId: string, spec: ToolSpec): ToolSpec {
-    if (!this.tools.has(orgId)) throw new AifError('NOT_FOUND', 'organization');
+    if (!this.toolsOf.has(orgId)) throw new AifError('NOT_FOUND', 'organization');
     const s = normalizeTool(spec);
-    this.tools.get(orgId)!.set(s.name, s);
+    this.toolsOf.get(orgId)!.set(s.name, s);
     return s;
   }
-  tool(orgId: string, name: string): ToolSpec | undefined { return this.tools.get(orgId)?.get(name); }
+  tools(orgId: string): ToolSpec[] { return [...(this.toolsOf.get(orgId)?.values() ?? [])]; }
+  tool(orgId: string, name: string): ToolSpec | undefined { return this.toolsOf.get(orgId)?.get(name); }
 
   registerAgent(orgId: string, p: { name: string; grants: AgentRecord['grants']; limits?: AgentRecord['limits']; environment?: string }): { agent: AgentRecord; apiKey: string } {
     for (const t of Object.keys(p.grants)) if (!this.tool(orgId, t)) throw new AifError('INVALID', `grant for unregistered tool '${t}'`);

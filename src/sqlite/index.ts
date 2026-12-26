@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import type { Keyring } from '../keyring.ts';
 import { backup } from 'node:sqlite';
 import type { Backend } from '../ports.ts';
+import { randomId } from '../crypto.ts';
+import { argsKey, filedUnder, unclearKey } from '../operations.ts';
+import type { ExecState } from '../types.ts';
 import { Db } from './db.ts';
 import { LATEST, checkSchema, migrate } from './migrations.ts';
 import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteOutgoing, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
@@ -47,7 +50,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
       guard = new RollbackGuard(db, { anchorDir: o.anchorDir ?? defaultAnchorDir(), busyTimeoutMs: o.busyTimeoutMs });
       let rep = guard.report();
       if (rep.status === 'NEW') { migrate(db); guard.initNew(); rep = guard.report(); }
-      if (rep.status === 'FRESH') { db.guard = guard; migrate(db); }                   // migrations on an anchored database are guarded writes
+      if (rep.status === 'FRESH') { db.guard = guard; migrate(db); guard.completeHistory(); }                   // migrations on an anchored database are guarded writes
       else {
         if (!o.recovery) throw new RestoreRecoveryRequired(rep);
         migrate(db); db.guard = guard;                                                   // recovery mode: every normal write is refused by the guard
@@ -102,20 +105,58 @@ export function verifyDatabase(path: string, key: Buffer | string, opts: { ancho
   } finally { g.closeAnchor(); b.close(); }
 }
 
+/** Brings the operations of an older copy up to what the history outside it knows. Runs before unused authorizations expire: one that is unused here may have run since. */
+function takeOverHistory(b: SqliteBackend, now: number): { taken: number; gaps: number } {
+  let contradicts = ''; const { entries, missing: lost } = b.guard ? b.guard.history() : { entries: [], missing: 'this database has no anchor' }; const db = b.db, l = b.ledger; let taken = 0, gaps = 0;
+  const known = (org: string) => db.get('SELECT 1 AS x FROM orgs WHERE id=?', org) !== undefined;
+  for (const e of entries) {
+    if ('gap' in e) {
+      if (!known(e.gap.orgId)) continue; const here = l.gaps(e.gap.orgId).find((g) => g.id === e.gap.id);
+      if (!here) l.openGap(e.gap); else if (here.closedAt === undefined && e.gap.closedAt !== undefined) l.closeGap(e.gap.orgId, e.gap.id, e.gap.closedBy!, e.gap.evidence!, e.gap.closedAt);
+      continue;
+    }
+    const o = e.operation; if (!known(o.orgId)) continue;
+    const here = l.operationOf(o.executionId), to = o.state === 'OPEN' ? 'UNKNOWN' as const : o.state;          // it was under way when this history ends
+    if (!here) { if (to === 'NOT_SENT') continue; const s = b.registry.tool(o.orgId, o.tool); l.addOperation({ ...o, state: to }, s ? filedUnder(s, o) : [argsKey(o.tool, o.detailsHash), unclearKey('', o.amount)]); taken++; }
+    else if (here.state !== to && !(o.state === 'OPEN' && here.state !== 'OPEN')) {
+      const x = l.get(o.executionId); const go = (s: ExecState, from: ExecState[], sent = true) => l.transition(o.executionId, s, from, o.updatedAt, 'taken over from the history outside the database', !sent);
+      if (x && x.state !== 'SUCCEEDED' && x.state !== 'FAILED') {
+        if (to === 'NOT_SENT') go('FAILED', ['PENDING'], false);
+        else {
+          if (x.state === 'PENDING') l.begin(x.id, x.authorizedAt);
+          if (to === 'UNKNOWN' || to === 'NOT_DONE') go('UNKNOWN', ['EXECUTING']);
+          if (to === 'DONE') go('SUCCEEDED', ['EXECUTING', 'UNKNOWN']); else if (to === 'NOT_DONE') go('FAILED', ['UNKNOWN']); else if (to === 'REFUSED') go('FAILED', ['EXECUTING']);
+        }
+      } else if (!l.moveOperation(o.executionId, to, o.updatedAt) && to === 'NOT_DONE') { l.moveOperation(o.executionId, 'UNKNOWN', o.updatedAt); l.moveOperation(o.executionId, to, o.updatedAt); }
+      const got = l.operationOf(o.executionId)!.state; if (got === to) taken++; else contradicts = `operation ${o.executionId} is ${got} in the restored database and ${to} in the history outside it`;
+    }
+    if (o.answer) l.operationAnswered(o.executionId, o.answer);
+    for (const r of e.evidence.slice(l.evidenceOf(o.executionId).length)) l.addEvidence(o.executionId, r);
+  }
+  const missing = [lost, contradicts].filter(Boolean).join('; ');
+  if (missing) for (const o of db.all<Record<string, any>>('SELECT id FROM orgs')) {
+    const until = Number(db.get<Record<string, any>>('SELECT COALESCE(MAX(ts), 0) AS t FROM audit WHERE org_id=?', o.id)!.t); l.openGap({ id: randomId('gap', 8), orgId: String(o.id), reason: missing.slice(0, 500), knownUntil: until, foundAt: now }); gaps++;
+  }
+  return { taken, gaps };
+}
+
 /**
  * MANDATORY after restoring an OLDER backup. A restored database has forgotten everything that happened after the backup:
  * approvals consumed since then are APPROVED again, idempotency keys are gone, spend is understated, executions are missing.
  * This puts every organization behind the kill switch, revokes every open approval, expires every unused authorization and
  * marks interrupted executions UNKNOWN, all in one transaction, and records it in each org's audit chain.
+ * Payments and other operations it has forgotten are taken over from the history outside the database (src/sqlite/anchor.ts). Where that history is not
+ * available, the gap is recorded and no payment runs until a person has closed it with evidence (docs/platform/IDEMPOTENCY.md).
  * An operator must then reconcile downstream systems for the gap period before lifting each kill switch.
  */
-export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs: number; approvalsRevoked: number; pendingExpired: number; executingToUnknown: number; adminTokensRevoked: number; agentKeysRevoked: number } {
+export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs: number; approvalsRevoked: number; pendingExpired: number; executingToUnknown: number; adminTokensRevoked: number; agentKeysRevoked: number; operationsTakenOver: number; historyGaps: number } {
   const db = backend.db;
   const run = <T>(fn: () => T): T => (db.guard ? db.recoveryTx(fn, 'restore.lockdown', { at: now }) : db.tx(fn));   // re-anchors THIS file as the authoritative state
   return run(() => {
     const orgs = db.all<Record<string, any>>('SELECT id FROM orgs').map((r) => String(r.id));
     let approvalsRevoked = 0;
     for (const o of orgs) { backend.registry.setOrgSuspended(o, true); approvalsRevoked += backend.approvals.revokeOpen(o); }
+    const { taken: operationsTakenOver, gaps: historyGaps } = takeOverHistory(backend, now);
     const pendingExpired = backend.ledger.expirePending(Number.MAX_SAFE_INTEGER).length;
     const executing = backend.ledger.recoverStale(Number.MAX_SAFE_INTEGER, now);
     // Batch 3: an older copy has also forgotten every admin-token revocation made after it was taken, so EVERY admin token
@@ -130,7 +171,7 @@ export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs
     // An older copy has forgotten which tickets, credentials and proofs were used or revoked since: none of them counts any more, and time starts here
     const has11 = db.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='agent_credentials'") !== undefined;
     if (has11) for (const o of orgs) { backend.credentials.dropTickets({ orgId: o }, now); backend.credentials.revoke({ orgId: o }, 'restored from backup', now); backend.credentials.setTime(o, now); }
-    for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked, every agent key invalidated (re-issue each). Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked }, now);
-    return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked };
+    for (const o of orgs) backend.audit.append(o, 'admin.restore.lockdown', 'restore', { note: 'database restored from backup: kill switch ON, open approvals revoked, unused authorizations expired, interrupted executions marked UNKNOWN, every admin token revoked, every agent key invalidated (re-issue each). Operations made since were taken over from the history outside the database; where that was not possible a gap is on record and payments wait until it is closed with evidence. Reconcile downstream systems and re-check administrator passwords changed since the backup before lifting.', approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked, operationsTakenOver, historyGaps }, now);
+    return { orgs: orgs.length, approvalsRevoked, pendingExpired, executingToUnknown: executing.length, adminTokensRevoked, agentKeysRevoked, operationsTakenOver, historyGaps };
   });
 }

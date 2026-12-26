@@ -27,7 +27,7 @@ if (cmd === 'init') {
     { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
     { name: 'bulk_update', kind: 'write', adapter: 'ops', params: { ids: 'array', note: 'string' }, outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'delete_user', kind: 'destructive', adapter: 'ops', params: { user_id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' },
-    { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' },
+    { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' }, outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'export_customer_database', kind: 'export', adapter: 'ops', params: { destination: 'string' }, destinationField: 'destination', sensitivity: 'restricted', outputTrust: 'TRUSTED_SYSTEM' },
     { name: 'sync_inventory', kind: 'write', adapter: 'inv', params: { sku: 'string' }, outputTrust: 'TRUSTED_SYSTEM' },

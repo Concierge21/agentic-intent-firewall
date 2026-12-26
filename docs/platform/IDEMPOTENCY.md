@@ -1,124 +1,134 @@
 # One intention, one effect: payments and other high-impact actions
 
-2026-12-25. **Built and tested on branch `payments/one-intention`, not merged.** Class High (`CHANGE_GOVERNANCE.md`): the owner decides before enforcement changes.
-The first version of this page was the proposal. The table below is what the version before does (`audit/2026-12-25-idempotency/probe.ts`: the real engine, an invented provider that keeps its own record of payments, one computer).
+2026-12-26, second version. **Built and tested on branch `candidate/2026-12-26-payments`, not merged.** Class High (`CHANGE_GOVERNANCE.md`): the owner decides.
+The owner rejected three defaults of the first version (branch `payments/one-intention`): forgetting after 7 days, a 24-hour window for older payments, and only a warning when nobody says what identifies a payment. All three are gone.
 
-## The answer in short
-AIF made sure that one **request** has at most one effect. It did not make sure that one **intention** has at most one effect.
-An agent that asked again under a new key paid twice, and nobody was asked. An AI agent does exactly that when it forgets, restarts or believes the first try failed.
+## In short
+- A payment tool says **what identifies a payment**. Without that it pays nothing.
+- Finished payments are **remembered for ever**, in the whole organization. The same one again waits for a person who is shown the first one.
+- A payment whose outcome is **unknown** holds every payment that is, or could be, the same, for every agent. **No approval opens that hold.** Only evidence does.
+- The history survives a restart, a backup, a restore and a recovery. If AIF cannot be sure that it is complete, nothing is paid until a person has compared it with the provider.
 
-AIF does not simply block "the same payment again". Paying the same customer the same amount twice can be right, and the two calls look identical. So the owner says
-what makes an operation the same one, and **a repeat goes to a person who is shown the first one**.
+**AIF does not promise exactly-once payments.** Nobody between an agent and a provider can.
 
-## What happened before
-
-| Case | Second payment? | |
-|---|---|---|
-| R1 to R4 | no | the same request again, after success or a lost answer; a new key or a new session of the same agent while the outcome is unknown |
-| L1, L2 | right | a new try after a certain refusal; two different customers |
-| S1 | no | another agent uses a request id that was already used |
-| **N1, N2** | **yes** | new key, same details, after the first one succeeded; at once or an hour later |
-| **N3** | **yes** | another agent asks for the same refund while the outcome of the first is unknown |
-| **N4** | **yes** | same supplier, invoice and amount, only the free note differs, while the first outcome is unknown. The person who approves is not told about the first |
-| **N5** | **yes** | a person settles a lost answer as "not paid" by mistake. The new try has a new provider key, so even a provider that removes duplicates pays again |
-| **S2** | not paid at all | request ids belong to the whole organization: an agent that uses a predictable id first keeps another agent's payment from running |
-
-Memory and SQLite behaved the same. What limited the damage, and still does: amount caps, the daily limit, `maxTotalAmount` and `maxActionsPerTool` in the contract, and
-the MCP gateway, which gives an identical call in the same session the same id unless the client sends its own.
-
-## The rules
-Code: `src/operations.ts` (rules), `src/gateway.ts` (check, claim), `src/executions.ts` and `src/sqlite/stores.ts` (records).
-
-**1. The owner says what makes an operation the same.** A payment or deletion names its identifying arguments:
+## 1. The identity contract
 ```json
-"operation": { "identity": ["supplier", "invoice"], "scope": "organization", "remember": "always" }
+{ "name": "pay_supplier", "kind": "financial", "adapter": "bank", "amountField": "amount",
+  "params": { "supplier": "string", "invoice": "string", "amount": "number", "currency": "string", "note": "string" },
+  "required": ["supplier", "invoice", "amount", "currency"],
+  "operation": { "identity": ["supplier", "invoice"], "reference": ["invoice"], "currency": "currency" } }
 ```
-- `identity`: required arguments that mean the same business event. Free text such as a note does not belong in it. A business reference (invoice, order, case number) is best. Capitals, spaces, invisible characters and wide letters make no difference.
-- `scope`: who is compared. `organization` (default) covers every agent. `agent` compares only an agent's own calls. The proposal said `workspace`; in AIF that is the place an agent runs in, and two rooms can hold agents that pay the same invoice, so it is written down but does not separate them.
-- `remember`: how long a finished one counts: `"always"`, or 1 to 3650 days. Default 7 days.
-- Without a declaration AIF compares every argument. That does not recognize a changed note or amount, so registration answers with a warning, also in the audit.
-- Any other tool that changes something, for example one that sends letters, may declare an operation too.
-- Recognizing fewer repeats than before (more identifying fields, `agent`, a shorter time, no declaration) needs a second administrator. **A changed declaration does not make AIF forget:** records are also looked up under every rule the tool had before.
 
-**2. A finished operation is never repeated silently.** The same identity within `remember` gives `REQUIRE_APPROVAL` with `REPEAT_OF_COMPLETED`, not a block. The approver sees which agent, when, for how much and the execution number. The approval is bound to exactly that earlier one: it cannot be used for a third time, and an approval given before the first one was carried out does not cover a repeat.
+| Field | Meaning |
+|---|---|
+| `identity` | Who is paid, and under which reference. Required arguments, texts or numbers |
+| `reference` | Which of them is the invoice, order or case number. `"none"` when there is none: then receiver, amount and currency identify the payment, and every further one like it waits for a person |
+| `currency` | The argument with the currency, or a fixed code such as `"EUR"` |
+| `group` | Optional. Payment tools are compared with each other. A group name keeps tools apart that never pay the same thing. Registration warns about it |
+| `similar` | Optional, `"ask"`: also ask a person when the same receiver gets the same amount under another reference. For mistyped invoice numbers. It holds legitimate payments too, so it is off |
 
-**3. An unfinished operation blocks everyone in scope.** While one is authorized, running or `UNKNOWN`, the same identity is refused for every agent there, also when free text or the amount differs. An approval does not override this; only settling the first one does. Another agent learns that the operation is open, not whose it is.
+Refused at registration, with the reason: no contract; free text (note, memo, description) as identity; something new with every try (request id, time, attempt); an argument that may be left out; a currency argument that is not named; no word about the reference.
+Making AIF recognize fewer repeats needs a second administrator. **A new contract does not make AIF forget:** earlier payments are filed again under it.
 
-**4. The provider key follows the operation, not the request.**
-`key = H(organization, tool, identity, scope, occurrence, attempt)`
+Any other tool that changes something may have a contract too. Deletions without one are compared by all their arguments, with a warning.
 
-| What happened | Next key | Who decides |
-|---|---|---|
-| nothing was sent | the same | AIF |
-| the provider certainly refused | new attempt: some providers repeat their first answer for the same key | AIF |
-| answer lost, a person settled it as "not paid", same details | **the same**: if it was paid after all, the provider recognizes it (N5) | AIF, while the provider is known to keep the key; otherwise a person (`RETRY_UNPROTECTED`) |
-| the same, but with another amount or note | new attempt: the old key belongs to the old details | a person (`RETRY_CHANGED`) |
-| a person approved a second time | new occurrence | a person |
+## 2. No identity, no payment
+| Answer | When |
+|---|---|
+| Registration refused (`INVALID`) | The contract is missing or wrong. The text says what is missing and how to write it |
+| `PAYMENT_IDENTITY_MISSING` | A payment tool stored by an older version has none. Also for an authorization from before |
+| `PAYMENT_IDENTITY_INCOMPLETE` | This call has an empty or made-up reference ("n/a", "TBD", "0"), receiver, amount or currency |
 
-How long a provider keeps a key is said by the connector (`keyLifetimeMs`). Unsaid, AIF counts on 24 hours. The key is derived, not random: an older copy of the database that has forgotten a payment still gives the provider the same key for it.
+All three are refusals. A person cannot approve them away. Reading is not affected.
 
-**5. Request ids belong to the agent.** An id that another agent used first gets a second name for this agent (`ag.` and a fingerprint) in the journal. No old entry is touched. That closes S2.
+## 3. What counts as the same
+| Earlier payment | Answer |
+|---|---|
+| Same receiver and reference | `REPEAT_OF_COMPLETED`; with another amount or currency `REPEAT_WITH_CHANGES` |
+| The same, written differently ("INV-0017", "inv 17"), or paid with another tool | `POSSIBLE_REPEAT` |
+| One reference is the other with something added ("INV-17", "INV-17 (2)"), same receiver and amount | `POSSIBLE_REPEAT` |
+| Same receiver, amount and numbers in the reference | `POSSIBLE_REPEAT` |
+| Same reference and amount, another receiver | `POSSIBLE_REPEAT` |
+| Same receiver and amount, one of the two without a reference | `POSSIBLE_REPEAT` |
+| Same amount, and AIF no longer knows what the earlier one was | `POSSIBLE_REPEAT` |
+| Same receiver, another invoice, also with the same amount | **not held**: goes through as before |
 
-**6. What each record holds:** organization, workspace (the place of the agent), agent, session, tool, identity hash and rule, occurrence, attempt, details hash, amount, execution, request, approval, contract version, provider key, state and times. Records are never deleted and cannot be rewritten; the database refuses it. *Who may reuse the answer* stays narrow (same agent, same request). *What counts as the same* is wide. The two must not be mixed up.
-The stored answer is given again only while today's rules would not block the call; otherwise AIF says that it was carried out and withholds the answer. Limits the call itself used up do not count. `GET /v1/agent/requests/:id` gives the state, not the answer: for that, send the identical request.
+All except the last wait for a person. The approver sees each earlier payment: when, state, execution, tool, agent, approval, the identifying fields, the amount, why it is shown, and the evidence (what the provider answered, or who settled it and by what). At most ten are written out and the rest are counted.
+The approval belongs to exactly these earlier payments. If one more is made or settled meanwhile, it no longer fits. While it waits, nothing is sent. The agent learns that there is an earlier one, not whose.
 
-**7. Unknown stays unknown.** No timer turns it into "failed". No automatic second try. Asking the provider may settle it as paid; "not found" never settles it as not paid. If the provider's answer arrives after a person said "not paid", the record becomes "paid", and another one is a repeat.
+## 4. Unknown outcomes
+A lost answer, a crash or a time limit during a payment gives `UNKNOWN`. From then on:
 
-Everything is decided inside the transaction that claims the approval, the limit and the token, so that two processes cannot both pass. If something changed between the check and the claim, nothing is authorized (`OPERATION_CHANGED`). A unique database index on the open operation is the second line.
+1. Every payment in the table above is **refused** for every agent (`UNRESOLVED_EXECUTION`), also with an approval given earlier or later.
+2. No timer releases it. AIF does not try again by itself.
+3. A person with `execution:resolve` and a second factor settles it with **evidence**: where they looked (`provider-dashboard`, `provider-api`, `provider-support`, `bank-statement`, `other-record`), the number of the entry or statement, and when. A note alone is refused.
+4. "Not paid" counts only if they looked at least five minutes after the payment was sent. Before that it may still be under way.
+5. After "not paid", the same payment goes out with **the same provider key**. If it was paid after all, a provider with keys recognizes it.
+6. When the provider may have forgotten the key, the old "not paid" is not enough (`RECONCILE_AGAIN`): somebody has to look again, and then a person decides (`RETRY_UNPROTECTED`). With other details the old key does not fit: a person decides (`RETRY_CHANGED`).
+7. A provider's answer that arrives after "not paid" turns the record into "paid" and raises an incident.
 
-## Threats
+**AIF cannot check the evidence.** It checks that somebody named a place, a number and a time, and records who. A person who invents them can release a hold.
 
+**The key:** `H(organization, tool, identity, occurrence, attempt)`. It is derived, so an older copy of the database gives the same payment the same key. The connector says how long its provider keeps keys (`keyLifetimeMs`); if it does not, AIF counts on 24 hours, less five minutes.
+
+**Request ids belong to one agent.** An id that another agent used gets a second name inside AIF. Nobody can take over or block another agent's request with it. An agent's own text is never used as the provider's key for a payment.
+
+## 5. Where the history lives
+| Event | What happens |
+|---|---|
+| Clearing old executions away | Payments stay. The database refuses to delete or rewrite them |
+| Restart, crash | What was under way becomes `UNKNOWN` |
+| Backup and restore | Every payment is also written, before it is sent, to a second file outside the database (the anchor). After a restore AIF takes over what the backup does not know. What was under way becomes `UNKNOWN` |
+| Restore without that file, or with a damaged or older one | A **history gap** for each organization. Nothing is paid (`PAYMENT_HISTORY_GAP`) until a person has compared with the provider and closes it with evidence |
+| A payment made outside AIF, or lost | `POST /v1/payments` writes it down, with evidence |
+
+| Call | For |
+|---|---|
+| `GET /v1/operations` | the history with all evidence |
+| `POST /v1/executions/:id/resolve` | settle an unknown one; for payments with `evidence` |
+| `POST /v1/operations/:id/review` | look again at something settled as "not paid" |
+| `POST /v1/payments` | write down a payment AIF does not know |
+| `GET /v1/payments/history-gaps`, `POST .../:id/close` | see and close gaps |
+
+```json
+{ "outcome": "FAILED", "note": "not in the list of payments",
+  "evidence": { "source": "provider-dashboard", "reference": "export 2026-12-26, page 3", "checkedAt": 1798243200000 } }
+```
+
+## 6. Threats
 | Threat | Answer | Remains |
 |---|---|---|
-| A confused or restarted agent asks again under a new key | 2, 3 | it can still ask a person |
-| A hostile text makes the agent repeat a payment | 2; taint already asks a person | a person who approves without reading |
-| A changed note or spelling hides the repeat | `identity` | wrong or missing declarations; "INV-1" and "INV 1" are different texts; two tools that do the same are two operations |
-| Two agents, or two AIF processes at once | 3, one transaction | two AIF installations with separate databases |
-| 50 split into 25 and 25 | not a duplicate: contract and daily limits | an owner who sets none |
-| An agent blocks others by opening operations on purpose | grants; an unused authorization ends after 30 seconds | an agent with the right to pay an invoice can hold that invoice while its outcome is unknown. Safe, but a person has to act |
-| A wrong decision by a person | 4 | providers without keys, or after their key has expired |
-| Restoring an old backup | the restore lockdown, as today | what happened after the backup is missing (OR-2, OR-13) |
+| A confused or restarted agent asks again under a new key | 3, 4 | it can still ask a person |
+| A hostile text makes the agent pay again under another spelling | 3 | **an invented reference that resembles nothing** is another payment. Limits, listed receivers and approvals have to catch it |
+| A mistyped invoice number | `similar: "ask"` | off by default |
+| Two agents or two processes at once | one transaction, and a unique index behind it | two AIF installations with separate databases |
+| 50 split into 25 and 25 under two references | not a repeat; contract and daily limits | an owner who sets none |
+| An agent holds others up on purpose | only with a payment it may make itself; an unused authorization ends after 30 seconds | while its outcome is unknown, similar payments wait for a person |
+| A wrong decision by a person | the same provider key | providers without keys, or after their time |
+| Somebody deletes the outside file | history gap, nothing is paid | whoever closes the gap has to compare honestly |
+| Database **and** outside file set back together to an older state | not recognized | keep the file on another disk; copies of the whole computer are no safe restore |
+| Somebody who may write both files | can forge history | operating system rights; the boundary on Linux |
 
-## What the provider decides
-
+## 7. What the provider decides
 | Class | With these rules | Not possible |
 |---|---|---|
 | P1, P2 (keys) | duplicates stopped twice, by AIF and by the provider | after the key expires only AIF is left |
-| P3 (can be asked) | AIF stops duplicates; asking can settle an unknown one | proof that something did *not* happen |
-| P4 (nothing) | a person decides every one, as today | anything after a wrong decision |
+| P3 (can be asked) | asking can settle an unknown one as paid | proof that something did *not* happen |
+| P4 (nothing) | a person decides every retry | anything after a wrong decision |
 
-Keys do not live for ever, and the published times differ:
-- Stripe: keys may be removed once they are at least 24 hours old, and the first answer is repeated for the same key, errors 500 included ([Stripe](https://docs.stripe.com/api/idempotent_requests)); its API v2 names 30 days ([Stripe v2](https://docs.stripe.com/api-v2-overview)).
-- Adyen: at least 7 days ([Adyen](https://docs.adyen.com/development-resources/api-idempotency)).
-- PayPal: its own pages name different times for different calls ([migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration)).
+Published times differ: Stripe at least 24 hours ([1](https://docs.stripe.com/api/idempotent_requests)), 30 days in its API v2 ([2](https://docs.stripe.com/api-v2-overview)); Adyen at least 7 days ([3](https://docs.adyen.com/development-resources/api-idempotency)); PayPal names different times for different calls ([4](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration)). Read as search summaries on 2026-12-25. **Not tested against any provider.**
 
-Read as search summaries on 2026-12-25, not tested against any provider. So every connector has to state its provider's time, and **after it AIF must not count on the provider**: a retry then needs a person, also for P2.
+## 8. Moving an existing installation
+1. **Stop every AIF process first.** Make a backup.
+2. **Existing payment tools stop paying** until each is registered again with a contract. This is intended.
+3. Database step 12 adds tables and changes no old one. It takes over everything the old version still has: its executions, and for cleared ones what the audit and the journal say. Where only the amount is left, payments of the same amount wait for a person until the details are known.
+4. Payments that are in none of these are unknown to AIF. Write important ones down with `POST /v1/payments`.
+5. Approvals that were open for payments are void. Ask again.
+6. Programs that settle unknown payments must send `evidence`.
+7. The older version refuses the newer database. The way back is the backup, **and then payments made since are unknown to the old version**.
+8. A database that ran the first version of step 12 (branch `payments/one-intention`, never on `main`) is refused.
 
-**AIF still does not promise exactly-once payments.** Nobody between an agent and a provider can.
+## 9. How it was tested
+Evidence, numbers and skipped tests: `verification/PAYMENTS-2026-12-26.md`. Tests: `test/security/operations.test.ts`, `test/sqlite/operations.test.ts`, `test/http/operations.test.ts`. Each rule broken on purpose: `verification/mutants/operations.json`. Cases with an invented provider that keeps its own record: `audit/2026-12-26-payments/probe.ts`; before the repair: `audit/2026-12-25-idempotency/probe.ts`.
 
-## What changes for an existing installation
-- **Database:** migration 12, two new tables. Old migrations, the journal and the audit are not touched.
-- **What is still in the ledger is taken over**, compared by all its arguments and for every agent: outcomes that are open or unknown, what was paid in the last 24 hours, and what a person settled as "not paid". **Older payments are unknown to AIF.** Before the move, settle what is unknown, and let payments wait for approval for a while (`remember` cannot reach back).
-- **Request ids:** old entries keep their meaning, so that no old request can run again.
-- **Provider keys** change for new operations only. What was taken over keeps its old key.
-- **Agents** that really repeat an identical payment on purpose now wait for a person. This is the visible cost.
-- **Back:** the older version refuses the newer database, as today.
-- **Speed:** a payment takes about 0.2 ms longer (median 4.5 to 4.7 ms, three runs each, alternating), also with 200,000 earlier ones. Reading and the mixed load do not change measurably. `bench/payments.ts`. Criterion 13 stays FAIL.
-
-## How it was tested
-`test/security/operations.test.ts` (memory and SQLite), `test/sqlite/operations.test.ts` (eight processes, crashes, the move), `test/http/operations.test.ts`.
-
-1. The 14 cases, with N1 to N5 and S2 as wanted here; eight agents in eight processes. The same probe again: `audit/2026-12-25-idempotency/after.json`. N4 is held only with a declared identity, and L3 waits for a person, as intended.
-2. Each rule broken on purpose: `verification/mutants/operations.json`, 36 of 36 noticed.
-3. Killed between authorization and payment, killed while paying, a failure between the two records, a restart; the move of a database that the previous version really wrote.
-4. Legitimate work: other invoices and customers, a certain refusal and a new try, a repeat a person means.
-
-**Changed tests, for the owner to look at.** Two said the opposite and were rewritten: "a later identical payment is a legitimate new operation" now waits for a person, and another agent's request id is no longer refused for the id but for what it does. Four repeated an identical payment only as a shortcut and now use different amounts. Two that switch off a rule to test the next one now switch this one off too. One, with several processes, accepts one more reason for the refusal (`OPERATION_CHANGED`); it still demands exactly one payment. Migration lists got one more number.
-
-**Not tested:** a real provider, several computers, anybody but the author.
-
-## For the owner to decide
-Built with the values proposed before. Each can be changed before the merge:
-1. Repeats go to a person. (Stricter: refuse them outright.)
-2. 7 days as the default without a business reference.
-3. A payment tool without `identity` gives a warning. (Stricter: refuse the registration.)
+**Not tested:** a real provider, several computers, Windows, Mac, anybody but the author.

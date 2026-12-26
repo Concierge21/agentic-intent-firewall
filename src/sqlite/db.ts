@@ -8,6 +8,7 @@ export interface DbOptions { path: string; synchronous?: 'FULL' | 'NORMAL'; read
 type Param = string | number | null | bigint | Uint8Array;
 /** Hooks of the rollback guard (src/sqlite/anchor.ts). Only the OUTERMOST transaction calls them. */
 export interface TxGuard {
+  /** this row belongs into the history outside the database; it is written there before the transaction commits */ touch(kind: 'operation' | 'gap', id: string): void;
   check(): void; prepare(): void; finalize(): void; abort(): void; flush(): void;
   beginRecovery(): void; endRecovery(): void; reanchor(reason: string, info: Record<string, unknown>): unknown; closeAnchor(): void;
 }

@@ -280,40 +280,96 @@ export const MIGRATIONS: Migration[] = [
     CREATE INDEX idx_agent_outgoing ON agent_outgoing(agent_id, seq);
     CREATE INDEX idx_agent_outgoing_at ON agent_outgoing(at);` },
   // One intention, one effect (docs/platform/IDEMPOTENCY.md). One row per authorization of a payment, deletion or other declared operation.
-  //  - rows are never deleted: the count of earlier ones is part of the key the provider gets, and a key must not be used again for a new payment;
-  //  - the partial unique index is the second line behind the check in the claim: one open operation per scope, whoever asks;
-  //  - an earlier version knew only the hash of all arguments. What is still in its ledger (open, done in the last day, settled by a person as
-  //    not done) is taken over under the rule 'legacy' and keeps its provider key.
-  { id: 12, name: 'one intention, one effect: operations with their identity, occurrence and provider key', sql: `
+  //  - rows are never deleted: a payment is remembered for good, and the count of earlier ones is part of the key the provider gets;
+  //  - operation_keys says under which identities a record is found. A changed contract adds keys, it never takes one away;
+  //  - the partial unique index and the trigger on executions are second lines behind the checks of the engine: one open operation at a time, and no
+  //    payment starts without its record;
+  //  - what earlier versions did is taken over: from the ledger, and what the ledger has dropped after a day from the audit and the request journal.
+  //    Those records say with what they were called as far as the audit shows it; the rest counts as "could be anything of that amount".
+  { id: 12, name: 'one intention, one effect: a durable history of operations, their identity, their evidence and its gaps', sql: `
     CREATE TABLE operations (
-      execution_id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL,
-      op_key TEXT NOT NULL CHECK (length(op_key) IN (64, 69)), rule TEXT NOT NULL, scope_id TEXT NOT NULL,
+      execution_id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL, op_key TEXT NOT NULL,
       occurrence INTEGER NOT NULL CHECK (occurrence >= 1), attempt INTEGER NOT NULL CHECK (attempt >= 1),
-      provider_key TEXT CHECK (provider_key IS NULL OR length(provider_key) = 64), details_hash TEXT NOT NULL, amount REAL,
+      provider_key TEXT CHECK (provider_key IS NULL OR length(provider_key) = 64), details_hash TEXT NOT NULL, amount REAL, currency TEXT, args TEXT,
       agent_id TEXT NOT NULL, session_id TEXT NOT NULL, workspace TEXT, request_id TEXT, approval_id TEXT, contract_version INTEGER,
-      state TEXT NOT NULL CHECK (state IN ('OPEN','UNKNOWN','DONE','REFUSED','NOT_DONE','NOT_SENT')),
-      opened_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-      CHECK (provider_key IS NOT NULL OR rule = 'legacy')
+      origin TEXT NOT NULL CHECK (origin IN ('aif','before','recorded')), state TEXT NOT NULL CHECK (state IN ('OPEN','UNKNOWN','DONE','REFUSED','NOT_DONE','NOT_SENT')),
+      opened_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, answer TEXT,
+      CHECK (provider_key IS NOT NULL OR origin <> 'aif')
     ) STRICT;
-    CREATE TABLE operation_rules (org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL, rule TEXT NOT NULL, PRIMARY KEY (org_id, tool, rule)) STRICT, WITHOUT ROWID;
-    INSERT INTO operations (execution_id, org_id, tool, op_key, rule, scope_id, occurrence, attempt, provider_key, details_hash, amount, agent_id, session_id, approval_id, state, opened_at, updated_at)
-      SELECT e.id, e.org_id, e.tool, 'args:' || e.args_hash, 'legacy', '', 1, 1, (SELECT j.idem_key FROM intent_journal j WHERE j.org_id = e.org_id AND j.execution_id = e.id), e.args_hash, e.amount, e.agent_id, e.session_id, e.approval_id,
-        CASE e.state WHEN 'SUCCEEDED' THEN 'DONE' WHEN 'UNKNOWN' THEN 'UNKNOWN' WHEN 'FAILED' THEN 'NOT_DONE' ELSE 'OPEN' END, e.authorized_at, COALESCE(e.finished_at, e.authorized_at)
-      FROM executions e WHERE e.side_effecting = 1 AND length(e.args_hash) = 64
-        AND (e.state <> 'FAILED' OR EXISTS (SELECT 1 FROM execution_events v WHERE v.exec_id = e.id AND v.state = 'UNKNOWN')) ORDER BY e.rowid;
-    INSERT INTO operation_rules SELECT DISTINCT org_id, tool, rule FROM operations;
-    CREATE UNIQUE INDEX idx_operations_open ON operations(org_id, tool, op_key, scope_id) WHERE state IN ('OPEN','UNKNOWN') AND rule <> 'legacy';
-    CREATE INDEX idx_operations_same ON operations(org_id, tool, op_key) WHERE state <> 'NOT_SENT';
+    CREATE TABLE operation_keys (org_id TEXT NOT NULL, key TEXT NOT NULL, execution_id TEXT NOT NULL REFERENCES operations(execution_id), PRIMARY KEY (org_id, key, execution_id)) STRICT, WITHOUT ROWID;
+    CREATE TABLE operation_contracts (org_id TEXT NOT NULL REFERENCES orgs(id), tool TEXT NOT NULL, contract TEXT NOT NULL, PRIMARY KEY (org_id, tool, contract)) STRICT, WITHOUT ROWID;
+    CREATE TABLE reconciliations (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL REFERENCES orgs(id), execution_id TEXT NOT NULL REFERENCES operations(execution_id),
+      outcome TEXT NOT NULL CHECK (outcome IN ('DONE','NOT_DONE')), source TEXT NOT NULL CHECK (source IN ('provider-dashboard','provider-api','provider-support','bank-statement','other-record')),
+      reference TEXT NOT NULL CHECK (length(reference) >= 3), checked_at INTEGER NOT NULL, note TEXT NOT NULL, by_user TEXT NOT NULL, at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE history_gaps (
+      id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), reason TEXT NOT NULL, known_until INTEGER NOT NULL, found_at INTEGER NOT NULL,
+      closed_at INTEGER, closed_by TEXT, evidence TEXT, CHECK ((closed_at IS NULL) = (closed_by IS NULL) AND (closed_at IS NULL) = (evidence IS NULL))
+    ) STRICT;
+
+    CREATE TEMP TABLE m12_said AS SELECT org_id, seq, ts, type, correlation_id, json_extract(data,'$.executionId') AS id, json_extract(data,'$.executionState') AS st, json_extract(data,'$.outcome') AS outcome, json_extract(data,'$.requestId') AS rid,
+        json_extract(data,'$.tool') AS tool, json_extract(data,'$.agentId') AS agent, json_extract(data,'$.note') AS note, json_extract(data,'$.by') AS by_user
+      FROM audit WHERE type IN ('execution','execution.late_result','execution.late_result_conflict','admin.execution.resolved') AND json_extract(data,'$.executionId') IS NOT NULL;
+    CREATE INDEX temp.m12_said_id ON m12_said(org_id, id);
+    CREATE TEMP TABLE m12_allowed AS SELECT org_id, seq, correlation_id, json_extract(data,'$.requestId') AS rid, json_extract(data,'$.tool') AS tool, json_extract(data,'$.agentId') AS agent, json_extract(data,'$.sessionId') AS session,
+        json_extract(data,'$.approvalId') AS approval, json_extract(data,'$.argsHash') AS args_hash, CASE WHEN json_type(data,'$.args') = 'object' THEN json_extract(data,'$.args') END AS args
+      FROM audit WHERE type = 'decision' AND json_extract(data,'$.status') = 'AUTHORIZED';
+    CREATE INDEX temp.m12_allowed_rid ON m12_allowed(org_id, rid); CREATE INDEX temp.m12_allowed_corr ON m12_allowed(org_id, correlation_id);
+    CREATE TEMP TABLE m12_journal AS SELECT org_id, execution_id AS id, MAX(request_id) AS rid, MAX(idem_key) AS idem_key, MAX(state) AS state, MIN(created_at) AS at FROM intent_journal GROUP BY org_id, execution_id;
+    CREATE UNIQUE INDEX temp.m12_journal_id ON m12_journal(org_id, id);
+    CREATE TEMP TABLE m12_all AS
+      SELECT e.org_id, e.id, e.tool, e.agent_id AS agent, e.session_id AS session, e.approval_id AS approval, e.args_hash, e.amount, e.correlation_id AS corr, j.rid, j.idem_key, e.authorized_at AS opened_at, COALESCE(e.finished_at, e.started_at, e.authorized_at) AS updated_at,
+          CASE WHEN e.state = 'SUCCEEDED' OR EXISTS (SELECT 1 FROM m12_said s WHERE s.org_id = e.org_id AND s.id = e.id AND s.type LIKE 'execution.late_result%') THEN 'DONE' WHEN e.state = 'UNKNOWN' THEN 'UNKNOWN'
+            WHEN e.state <> 'FAILED' THEN 'OPEN' WHEN EXISTS (SELECT 1 FROM execution_events v WHERE v.exec_id = e.id AND v.state = 'UNKNOWN') THEN 'NOT_DONE' END AS state
+        FROM executions e LEFT JOIN m12_journal j ON j.org_id = e.org_id AND j.id = e.id WHERE e.side_effecting = 1
+      UNION ALL
+      SELECT x.org_id, x.id, x.tool, x.agent, NULL, NULL, NULL, NULL, x.corr, COALESCE(x.rid, j.rid), j.idem_key, x.first_at, x.last_at,
+          CASE WHEN x.done OR j.state = 'COMPLETED' THEN 'DONE' WHEN x.denied THEN 'NOT_DONE' WHEN x.unknown THEN 'UNKNOWN' END
+        FROM (SELECT org_id, id, MAX(tool) AS tool, MAX(agent) AS agent, MAX(CASE WHEN type = 'execution' THEN correlation_id END) AS corr, MAX(rid) AS rid, MIN(ts) AS first_at, MAX(ts) AS last_at,
+                MAX(st IS 'SUCCEEDED' OR type LIKE 'execution.late_result%' OR (type = 'admin.execution.resolved' AND outcome = 'SUCCEEDED')) AS done, MAX(type = 'admin.execution.resolved' AND outcome = 'FAILED') AS denied, MAX(st IS 'UNKNOWN') AS unknown
+              FROM m12_said GROUP BY org_id, id) x LEFT JOIN m12_journal j ON j.org_id = x.org_id AND j.id = x.id
+        WHERE x.tool IS NOT NULL AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.id = x.id)
+          AND COALESCE((SELECT json_extract(t.spec,'$.kind') FROM tools t WHERE t.org_id = x.org_id AND t.name = x.tool), 'write') <> 'read';
+    CREATE TEMP TABLE m12_found AS SELECT a.org_id, a.id, MAX(d.args_hash) AS args_hash, MAX(d.session) AS session, MAX(d.approval) AS approval, MAX(d.args) AS args, COUNT(DISTINCT d.args_hash) AS n
+      FROM m12_all a JOIN m12_allowed d ON d.org_id = a.org_id AND d.tool = a.tool AND d.agent = a.agent AND (a.args_hash IS NULL OR d.args_hash = a.args_hash) AND ((a.rid IS NOT NULL AND d.rid = a.rid) OR (a.rid IS NULL AND d.correlation_id = a.corr))
+      WHERE a.state IS NOT NULL GROUP BY a.org_id, a.id;
+    CREATE UNIQUE INDEX temp.m12_found_id ON m12_found(org_id, id);
+    INSERT INTO operations (execution_id, org_id, tool, op_key, occurrence, attempt, provider_key, details_hash, amount, args, agent_id, session_id, request_id, approval_id, origin, state, opened_at, updated_at)
+      SELECT a.id, a.org_id, a.tool, 'before:' || a.id, 1, 1, a.idem_key, COALESCE(a.args_hash, CASE WHEN f.n = 1 THEN f.args_hash END, 'unknown'),
+        COALESCE(a.amount, CASE WHEN f.n = 1 THEN (SELECT CASE WHEN json_type(f.args, '$."' || json_extract(t.spec,'$.amountField') || '"') IN ('integer','real') THEN CAST(json_extract(f.args, '$."' || json_extract(t.spec,'$.amountField') || '"') AS REAL) END FROM tools t WHERE t.org_id = a.org_id AND t.name = a.tool) END),
+        CASE WHEN f.n = 1 THEN (SELECT json_group_object(x.key, json(CASE x.type WHEN 'text' THEN json_quote(x.value) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE x.atom END)) FROM json_each(f.args) x WHERE x.type IN ('integer','real','true','false') OR (x.type = 'text' AND length(x.value) <= 200)) END,
+        COALESCE(a.agent, 'unknown'), COALESCE(a.session, f.session, 'unknown'), a.rid, COALESCE(a.approval, f.approval), 'before', a.state, a.opened_at, a.updated_at
+      FROM m12_all a LEFT JOIN m12_found f ON f.org_id = a.org_id AND f.id = a.id WHERE a.state IS NOT NULL AND EXISTS (SELECT 1 FROM orgs o WHERE o.id = a.org_id) ORDER BY a.opened_at;
+    INSERT INTO operation_keys SELECT org_id, 'args:' || tool || ':' || details_hash, execution_id FROM operations WHERE details_hash <> 'unknown';
+    INSERT INTO reconciliations (org_id, execution_id, outcome, source, reference, checked_at, note, by_user, at)
+      SELECT s.org_id, s.id, CASE s.outcome WHEN 'SUCCEEDED' THEN 'DONE' ELSE 'NOT_DONE' END, 'other-record', 'audit entry ' || s.seq, s.ts, COALESCE(s.note, ''), COALESCE(s.by_user, 'unknown'), s.ts
+      FROM m12_said s JOIN operations o ON o.execution_id = s.id AND o.org_id = s.org_id WHERE s.type = 'admin.execution.resolved' ORDER BY s.ts;
+    DROP TABLE temp.m12_found; DROP TABLE temp.m12_all; DROP TABLE temp.m12_journal; DROP TABLE temp.m12_allowed; DROP TABLE temp.m12_said;
+
+    CREATE UNIQUE INDEX idx_operations_open ON operations(org_id, tool, op_key) WHERE state IN ('OPEN','UNKNOWN') AND origin = 'aif';
+    CREATE INDEX idx_operations_tool ON operations(org_id, tool, updated_at); CREATE INDEX idx_operations_state ON operations(org_id, state, updated_at);
+    CREATE INDEX idx_reconciliations ON reconciliations(execution_id, seq);
     CREATE TRIGGER operations_guard BEFORE UPDATE ON operations
-      WHEN NEW.execution_id IS NOT OLD.execution_id OR NEW.org_id IS NOT OLD.org_id OR NEW.tool IS NOT OLD.tool OR NEW.op_key IS NOT OLD.op_key OR NEW.rule IS NOT OLD.rule OR NEW.scope_id IS NOT OLD.scope_id
-        OR NEW.occurrence IS NOT OLD.occurrence OR NEW.attempt IS NOT OLD.attempt OR NEW.provider_key IS NOT OLD.provider_key OR NEW.details_hash IS NOT OLD.details_hash OR NEW.amount IS NOT OLD.amount
+      WHEN NEW.execution_id IS NOT OLD.execution_id OR NEW.org_id IS NOT OLD.org_id OR NEW.tool IS NOT OLD.tool OR NEW.op_key IS NOT OLD.op_key
+        OR NEW.occurrence IS NOT OLD.occurrence OR NEW.attempt IS NOT OLD.attempt OR NEW.provider_key IS NOT OLD.provider_key OR NEW.details_hash IS NOT OLD.details_hash OR NEW.amount IS NOT OLD.amount OR NEW.currency IS NOT OLD.currency OR NEW.args IS NOT OLD.args
         OR NEW.agent_id IS NOT OLD.agent_id OR NEW.session_id IS NOT OLD.session_id OR NEW.workspace IS NOT OLD.workspace OR NEW.request_id IS NOT OLD.request_id OR NEW.approval_id IS NOT OLD.approval_id
-        OR NEW.contract_version IS NOT OLD.contract_version OR NEW.opened_at IS NOT OLD.opened_at
-        OR NOT ((OLD.state = 'OPEN' AND NEW.state IN ('UNKNOWN','DONE','REFUSED','NOT_SENT')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('DONE','NOT_DONE')) OR (OLD.state = 'NOT_DONE' AND NEW.state = 'DONE'))
+        OR NEW.contract_version IS NOT OLD.contract_version OR NEW.origin IS NOT OLD.origin OR NEW.opened_at IS NOT OLD.opened_at OR (OLD.answer IS NOT NULL AND NEW.answer IS NOT OLD.answer)
+        OR NOT (NEW.state = OLD.state OR (OLD.state = 'OPEN' AND NEW.state IN ('UNKNOWN','DONE','REFUSED','NOT_SENT')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('DONE','NOT_DONE')) OR (OLD.state = 'NOT_DONE' AND NEW.state = 'DONE'))
       BEGIN SELECT RAISE(ABORT, 'operations: what an operation was is immutable, and a settled one is not reopened'); END;
     CREATE TRIGGER operations_no_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT, 'operations are never deleted'); END;
-    CREATE TRIGGER operation_rules_no_update BEFORE UPDATE ON operation_rules BEGIN SELECT RAISE(ABORT, 'operation rules are append-only'); END;
-    CREATE TRIGGER operation_rules_no_delete BEFORE DELETE ON operation_rules BEGIN SELECT RAISE(ABORT, 'operation rules are append-only'); END;` },
+    CREATE TRIGGER operation_keys_no_update BEFORE UPDATE ON operation_keys BEGIN SELECT RAISE(ABORT, 'operation keys are append-only'); END;
+    CREATE TRIGGER operation_keys_no_delete BEFORE DELETE ON operation_keys BEGIN SELECT RAISE(ABORT, 'operation keys are append-only'); END;
+    CREATE TRIGGER reconciliations_no_update BEFORE UPDATE ON reconciliations BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+    CREATE TRIGGER reconciliations_no_delete BEFORE DELETE ON reconciliations BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+    CREATE TRIGGER history_gaps_guard BEFORE UPDATE ON history_gaps
+      WHEN OLD.closed_at IS NOT NULL OR NEW.closed_at IS NULL OR NEW.id IS NOT OLD.id OR NEW.org_id IS NOT OLD.org_id OR NEW.reason IS NOT OLD.reason OR NEW.known_until IS NOT OLD.known_until OR NEW.found_at IS NOT OLD.found_at
+      BEGIN SELECT RAISE(ABORT, 'a gap in the history is closed once, with evidence'); END;
+    CREATE TRIGGER history_gaps_no_delete BEFORE DELETE ON history_gaps BEGIN SELECT RAISE(ABORT, 'gaps in the history are never deleted'); END;
+    CREATE TRIGGER executions_payment_needs_operation BEFORE UPDATE OF state ON executions
+      WHEN NEW.state = 'EXECUTING' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.execution_id = NEW.id AND o.state = 'OPEN')
+        AND EXISTS (SELECT 1 FROM tools t WHERE t.org_id = NEW.org_id AND t.name = NEW.tool AND json_extract(t.spec,'$.kind') = 'financial')
+      BEGIN SELECT RAISE(ABORT, 'a payment starts only with its operation on record'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

@@ -1,7 +1,7 @@
-import type { LedgerPort } from './ports.ts';
+import type { LedgerPort, NewOperation } from './ports.ts';
 import type { ExecState } from './types.ts';
 import { OPERATION_MOVES, operationStateAfter } from './operations.ts';
-import type { OperationRecord, OperationState } from './operations.ts';
+import type { Evidence, HistoryGap, OperationRecord, OperationState, Reconciliation } from './operations.ts';
 
 export interface ExecutionRecord {
   /** Equals the execution token's jti: one token <-> one record <-> at most one adapter call. */
@@ -42,27 +42,42 @@ export class ExecutionLedger implements LedgerPort {
   private byOp = new Map<string, Set<string>>();
 
   private ops = new Map<string, OperationRecord>();
-  private opsByKey = new Map<string, OperationRecord[]>();
-  private opRules = new Map<string, Set<string>>();
+  /** org + key -> execution ids */
+  private opKeys = new Map<string, Set<string>>();
+  private opEvidence = new Map<string, Reconciliation[]>(); private opFiled = new Set<string>(); private opGaps: HistoryGap[] = [];
+  private opSeq = new Map<string, number>();
+  private put(o: OperationRecord, keys: readonly string[]): void { this.ops.set(o.executionId, o); if (!this.opSeq.has(o.executionId)) this.opSeq.set(o.executionId, this.opSeq.size); for (const k of keys) { const x = opKey(o.orgId, '', '', k); let l = this.opKeys.get(x); if (!l) this.opKeys.set(x, (l = new Set())); l.add(o.executionId); } }
+  private copy(o: OperationRecord): OperationRecord { const e = this.opEvidence.get(o.executionId)?.at(-1); return structuredClone({ ...o, ...(e ? { evidence: e } : {}) }); }
 
-  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: Parameters<LedgerPort['open']>[1]): void {
+  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: NewOperation): void {
     if (this.recs.has(r.id)) throw new Error('execution id already exists');
     if (operation) {
-      const k = opKey(r.orgId, '', r.tool, operation.opKey); const l = this.opsByKey.get(k) ?? [];
-      if (l.some((x) => x.scopeId === operation.scopeId && (x.state === 'OPEN' || x.state === 'UNKNOWN'))) throw new Error('the same operation is already open');
-      const o: OperationRecord = { ...operation, executionId: r.id, orgId: r.orgId, tool: r.tool, agentId: r.agentId, sessionId: r.sessionId, amount: r.amount, approvalId: r.approvalId, state: 'OPEN', openedAt: r.authorizedAt, updatedAt: r.authorizedAt };
-      l.push(o); this.opsByKey.set(k, l); this.ops.set(r.id, o); const t = opKey(r.orgId, '', r.tool, ''); this.opRules.set(t, (this.opRules.get(t) ?? new Set()).add(o.rule));
+      const { keys, ...o } = operation;
+      if (this.operationsUnder(r.orgId, [o.opKey]).some(({ record: x }) => x.opKey === o.opKey && x.tool === r.tool && x.origin === 'aif' && (x.state === 'OPEN' || x.state === 'UNKNOWN'))) throw new Error('the same operation is already open');
+      this.put({ ...structuredClone(o), executionId: r.id, orgId: r.orgId, tool: r.tool, agentId: r.agentId, sessionId: r.sessionId, amount: r.amount, approvalId: r.approvalId, origin: 'aif', state: 'OPEN', openedAt: r.authorizedAt, updatedAt: r.authorizedAt }, keys);
     }
     this.recs.set(r.id, { ...r, state: 'PENDING', history: [{ state: 'PENDING', at: r.authorizedAt }] });
     this.active.add(r.id); this.pending.set(r.id, true);
     if (r.sideEffecting) { const k = opKey(r.orgId, r.agentId, r.tool, r.argsHash); let set = this.byOp.get(k); if (!set) { set = new Set(); this.byOp.set(k, set); } set.add(r.id); }
   }
-  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[] {
-    return opKeys.flatMap((k) => this.opsByKey.get(opKey(orgId, '', tool, k)) ?? []).filter((o) => o.state !== 'NOT_SENT' && (agentId === undefined || o.agentId === agentId)).map((o) => ({ ...o })).sort((a, b) => a.openedAt - b.openedAt);
+  operationsUnder(orgId: string, keys: readonly string[]): Array<{ key: string; record: OperationRecord }> {
+    return keys.flatMap((key) => [...(this.opKeys.get(opKey(orgId, '', '', key)) ?? [])].map((id) => ({ key, record: this.ops.get(id)! }))).filter((x) => x.record.state !== 'NOT_SENT').map((x) => ({ key: x.key, record: this.copy(x.record) })).sort((a, b) => a.record.openedAt - b.record.openedAt || this.opSeq.get(a.record.executionId)! - this.opSeq.get(b.record.executionId)!);
   }
-  operationRules(orgId: string, tool: string): string[] { return [...(this.opRules.get(opKey(orgId, '', tool, '')) ?? [])]; }
-  operationOf(executionId: string): OperationRecord | undefined { const o = this.ops.get(executionId); return o && { ...o }; }
-  operationHappened(executionId: string, now: number): boolean { const o = this.ops.get(executionId); if (o?.state !== 'NOT_DONE') return false; o.state = 'DONE'; o.updatedAt = now; return true; }
+  operationOf(executionId: string): OperationRecord | undefined { const o = this.ops.get(executionId); return o && this.copy(o); }
+  listOperations(orgId: string, f: { tool?: string; state?: OperationState; limit: number }): OperationRecord[] { return [...this.ops.values()].filter((o) => o.orgId === orgId && (!f.tool || o.tool === f.tool) && (!f.state || o.state === f.state)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, f.limit).map((o) => this.copy(o)); }
+  addOperation(r: OperationRecord, keys: readonly string[]): boolean { if (this.ops.has(r.executionId)) return false; const { evidence: _e, ...o } = structuredClone(r); this.put(o, keys); return true; }
+  moveOperation(executionId: string, to: OperationState, now: number): boolean { const o = this.ops.get(executionId); if (!o || !OPERATION_MOVES[o.state].includes(to)) return false; o.state = to; o.updatedAt = now; return true; }
+  operationAnswered(executionId: string, answer: string): void { const o = this.ops.get(executionId); if (o) o.answer ??= answer; }
+  addEvidence(executionId: string, e: Reconciliation): void { if (!this.ops.has(executionId)) throw new Error('no such operation'); this.opEvidence.set(executionId, [...(this.opEvidence.get(executionId) ?? []), structuredClone(e)]); }
+  evidenceOf(executionId: string): Reconciliation[] { return structuredClone(this.opEvidence.get(executionId) ?? []); }
+  filed(orgId: string, tool: string, contract: string): boolean { return this.opFiled.has(opKey(orgId, contract, tool, '')); }
+  file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number {
+    let n = 0; for (const o of [...this.ops.values()]) if (o.orgId === orgId && o.tool === tool) { this.put(o, keysFor(this.copy(o))); n++; }
+    this.opFiled.add(opKey(orgId, contract, tool, '')); return n;
+  }
+  openGap(g: HistoryGap): void { this.opGaps.push(structuredClone(g)); }
+  gaps(orgId: string): HistoryGap[] { return structuredClone(this.opGaps.filter((g) => g.orgId === orgId)); }
+  closeGap(orgId: string, id: string, by: string, evidence: Evidence & { note: string }, now: number): boolean { const g = this.opGaps.find((x) => x.orgId === orgId && x.id === id && x.closedAt === undefined); if (!g) return false; Object.assign(g, { closedAt: now, closedBy: by, evidence: structuredClone(evidence) }); return true; }
   private settle(id: string, to: OperationState, now: number): void { const o = this.ops.get(id); if (!o || o.state === to) return; if (!OPERATION_MOVES[o.state].includes(to)) throw new Error(`illegal operation move ${o.state} -> ${to}`); o.state = to; o.updatedAt = now; }
   has(id: string): boolean { return this.recs.has(id); }
   get(id: string): ExecutionRecord | undefined { const r = this.recs.get(id); return r ? { ...r, history: r.history.map((h) => ({ ...h })) } : undefined; }

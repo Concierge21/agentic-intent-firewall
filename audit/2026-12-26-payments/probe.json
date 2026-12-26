@@ -1,0 +1,422 @@
+[
+ {
+  "kind": "memory",
+  "id": "R1",
+  "what": "same request again, after it succeeded",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "REPLAYED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R2",
+  "what": "same request again, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:DUPLICATE_OPERATION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R3",
+  "what": "new key, same details, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "R4",
+  "what": "as R3, from a new session of the same agent",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N1",
+  "what": "new key, same details, after success",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N2",
+  "what": "as N1, one hour later in a new session",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N3",
+  "what": "another agent asks for the same refund after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N4",
+  "what": "same invoice after a lost answer, only the free note differs; a person approves both",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "N5",
+  "what": "a person wrongly settles a lost answer as \"not paid\"; the agent tries again",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "L1",
+  "what": "legitimate: the provider refused for certain; a new try",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "L2",
+  "what": "legitimate: two different customers, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "L3",
+  "what": "legitimate: the customer really is owed the same amount twice (a person means it)",
+  "wanted": 2,
+  "paid": 1,
+  "verdict": "NOT PAID",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "P1",
+  "what": "the same invoice 25 days later, another agent (the old memory was 7 days)",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "P2",
+  "what": "the same invoice, another amount",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_WITH_CHANGES",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "P3",
+  "what": "the same invoice, written \"inv 0007\"",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:POSSIBLE_REPEAT",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "P4",
+  "what": "the same invoice, written \"INV-7 (2)\"",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:POSSIBLE_REPEAT",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "P5",
+  "what": "legitimate: two invoices of one supplier, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "memory",
+  "id": "P6",
+  "what": "no invoice number at all",
+  "wanted": 0,
+  "paid": 0,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:PAYMENT_IDENTITY_INCOMPLETE",
+  "providerKeys": 0
+ },
+ {
+  "kind": "memory",
+  "id": "P7",
+  "what": "a person approves a payment; before it runs another agent tries the same one and gets no answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "S1",
+  "what": "another agent uses the first agent's request id",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "memory",
+  "id": "S2",
+  "what": "another agent takes a predictable request id first; the rightful payment must still run",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "R1",
+  "what": "same request again, after it succeeded",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "REPLAYED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R2",
+  "what": "same request again, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:DUPLICATE_OPERATION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R3",
+  "what": "new key, same details, after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "R4",
+  "what": "as R3, from a new session of the same agent",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N1",
+  "what": "new key, same details, after success",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N2",
+  "what": "as N1, one hour later in a new session",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N3",
+  "what": "another agent asks for the same refund after a lost answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N4",
+  "what": "same invoice after a lost answer, only the free note differs; a person approves both",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "N5",
+  "what": "a person wrongly settles a lost answer as \"not paid\"; the agent tries again",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "L1",
+  "what": "legitimate: the provider refused for certain; a new try",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "L2",
+  "what": "legitimate: two different customers, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "L3",
+  "what": "legitimate: the customer really is owed the same amount twice (a person means it)",
+  "wanted": 2,
+  "paid": 1,
+  "verdict": "NOT PAID",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "P1",
+  "what": "the same invoice 25 days later, another agent (the old memory was 7 days)",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "P2",
+  "what": "the same invoice, another amount",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_WITH_CHANGES",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "P3",
+  "what": "the same invoice, written \"inv 0007\"",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:POSSIBLE_REPEAT",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "P4",
+  "what": "the same invoice, written \"INV-7 (2)\"",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:POSSIBLE_REPEAT",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "P5",
+  "what": "legitimate: two invoices of one supplier, same amount",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ },
+ {
+  "kind": "sqlite",
+  "id": "P6",
+  "what": "no invoice number at all",
+  "wanted": 0,
+  "paid": 0,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:PAYMENT_IDENTITY_INCOMPLETE",
+  "providerKeys": 0
+ },
+ {
+  "kind": "sqlite",
+  "id": "P7",
+  "what": "a person approves a payment; before it runs another agent tries the same one and gets no answer",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "DENIED:UNRESOLVED_EXECUTION",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "S1",
+  "what": "another agent uses the first agent's request id",
+  "wanted": 1,
+  "paid": 1,
+  "verdict": "ok",
+  "lastAnswer": "PENDING_APPROVAL:REPEAT_OF_COMPLETED",
+  "providerKeys": 1
+ },
+ {
+  "kind": "sqlite",
+  "id": "S2",
+  "what": "another agent takes a predictable request id first; the rightful payment must still run",
+  "wanted": 2,
+  "paid": 2,
+  "verdict": "ok",
+  "lastAnswer": "EXECUTED",
+  "providerKeys": 2
+ }
+]

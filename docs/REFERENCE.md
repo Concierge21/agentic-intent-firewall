@@ -161,7 +161,7 @@ Always open databases through `openSqliteBackend` (it attaches the rollback guar
 | 9 | second factor of administrators | `87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4` |
 | 10 | index: tainted sessions of an agent | `46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa` |
 | 11 | agent tickets, credentials, used proofs, latest time seen, sent pieces | `fa2e3c92030351962e439dd74e423cd8015dac94aecc1b53b64255a3da6f0382` |
-| 12 | operations, their rules and provider keys | `51c39ef8ed841ae59caf2f0e6b8ccdaf9742ed0dff5640f2266d7a9655317958` |
+| 12 | payments and other operations: identity, provider keys, evidence, history gaps | `19adcb59527f5aea241d3d8bed534b6ebbc39f09e691a3383fff8f240d27761d` |
 
 (Details: HANDOFF sections 6, 2.2-C and 3-A; the rollback-lineage table `aif_lineage` is managed by `src/sqlite/anchor.ts`.) Tables are `STRICT` with CHECK constraints, composite foreign keys that include `org_id`, and triggers that make audit, policy history and execution events append-only.
 
@@ -251,6 +251,7 @@ Writes are serialized: more processes add contention, not throughput. Expect up 
 | Admin, policy (6) | `POST /v1/policy/simulate`, `GET /v1/policies/{current,history,verify}`, `POST /v1/policies`, `PUT /v1/killswitch` |
 | Admin, approvals (5) | `GET /v1/approvals`, `GET /v1/approvals/:approvalId`, `POST /v1/approvals/:approvalId/decision`, `POST /v1/approvals/:approvalId/revoke`, `POST /v1/approvals/:approvalId/resume` (the agent's session ended first; needs `session:open` and your password) |
 | Admin, executions (3) | `GET /v1/executions`, `GET /v1/executions/:executionId`, `POST /v1/executions/:executionId/resolve` |
+| Admin, payments and other operations (5) | `GET /v1/operations`, `POST /v1/operations/:executionId/review`, `POST /v1/payments`, `GET /v1/payments/history-gaps`, `POST /v1/payments/history-gaps/:gapId/close` (writing needs `execution:resolve` and your password). See `docs/platform/IDEMPOTENCY.md` |
 | Admin, audit and status (5) | `GET /v1/status`, `GET /v1/audit`, `GET /v1/audit/verify`, `GET /v1/audit/export`, `GET /v1/incidents` |
 | Agent (9) | `POST /v1/agent/credential`, `POST /v1/agent/credential/renew`, `POST /v1/agent/authorize`, `POST /v1/agent/execute`, `POST /v1/agent/submit`, `GET /v1/agent/executions/:executionId`, `GET /v1/agent/executions`, `GET /v1/agent/approvals/:approvalId`, `POST /v1/agent/sessions/:sessionId/content` |
 
@@ -285,9 +286,9 @@ The full table with the permission, the allowed roles and the body fields of eve
 **Executions:** every authorization creates a ledger record. `execute` moves it `PENDING → EXECUTING` atomically before the adapter is called (this is the replay guard), then:
 - success → `SUCCEEDED`;
 - proven rejection (`AdapterRejected`) or a failed read-only tool → `FAILED`, reservation released;
-- timeout, connection error, invalid or unrecordable result of a side-effecting tool → **`UNKNOWN`**: the spend and idempotency key stay reserved, identical operations are refused (`UNRESOLVED_EXECUTION`), nothing is retried. A timeout is never treated as cancellation.
+- timeout, connection error, invalid or unrecordable result of a side-effecting tool → **`UNKNOWN`**: the spend and idempotency key stay reserved, identical operations, and for payments every one that could be the same, are refused for every agent (`UNRESOLVED_EXECUTION`), nothing is retried. A timeout is never treated as cancellation.
 - a late adapter success after a timeout settles UNKNOWN as `SUCCEEDED`; if an administrator had already resolved it `FAILED`, the amount is counted against the limit again, `execution.late_result_conflict` is audited and an incident is raised (detected only while the process that started the call is still running).
-- only an administrator with `execution:resolve` and an evidence note can resolve UNKNOWN (`POST /v1/executions/:id/resolve`). After a FAILED verdict the same operation is allowed again, with the same provider key: that is where D-2 applies.
+- only an administrator with `execution:resolve` can resolve UNKNOWN (`POST /v1/executions/:id/resolve`), with a note and, for payments and other operations, `evidence` (`source`, `reference`, `checkedAt`; for "not done" at least five minutes after the attempt). No approval replaces that. After a FAILED verdict the same operation is allowed again, with the same provider key: that is where D-2 applies.
 - interrupted executions (crash, `kill -9`) are found and marked UNKNOWN on the next start (`recoverExecutions`), never FAILED.
 
 **Idempotency and limits:** an idempotency key yields at most one execution (a reuse with other arguments is `IDEMPOTENCY_KEY_REUSE`); the daily spend is reserved at authorization and can never jointly exceed the limit across processes.

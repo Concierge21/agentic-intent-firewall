@@ -137,7 +137,7 @@ They are not compared here, and we have not tested them against each other or ag
 
 - **Linux only.** On Windows and macOS agents are refused, and AIF was never run there. [Platforms](docs/platform/PLATFORMS.md)
 - **Too slow under load.** The target is under 50 ms for 99 of 100 calls. One call at a time takes 12 to 14 ms; 32 at once take 90 to 100 ms with one engine, and 130 to 175 ms with four engines on one database. [Newest measurements](verification/C13-2026-12-25.md), [by part](verification/C13-PARTS-2026-12-23.md)
-- **AIF does not promise exactly-once payments.** A repeat waits for a person who is shown the first one, and an unknown outcome holds the same payment for every agent. That works as well as you describe the payment: without `operation.identity`, a changed note or amount hides a repeat. [Rules and limits](docs/platform/IDEMPOTENCY.md)
+- **AIF does not promise exactly-once payments.** A payment tool has to say what identifies a payment, or it pays nothing. Finished payments are remembered for ever; a repeat waits for a person who is shown the first one. An unknown outcome holds the payment for every agent until somebody settles it with evidence. An invented or mistyped invoice number still looks like another payment. [Rules and limits](docs/platform/IDEMPOTENCY.md)
 - **Detection of hostile text and secrets uses patterns** and can be avoided. AIF therefore relies on limits and approvals, not on detection alone. [Threat model](docs/platform/THREAT_MODEL.md)
 - **Payments are not guaranteed to happen exactly once.** That needs help from the provider. After a timeout AIF records "unknown" and does not try again.
 - **Only what goes through AIF is protected.** A system the agent can reach another way is not.

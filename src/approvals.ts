@@ -11,10 +11,10 @@ export interface Approval {
   tool: string; args: Record<string, unknown>; policyVersion: number;
   dedupeKey: string; bindingHash: string; status: ApprovalStatus;
   createdAt: number; expiresAt: number; decidedBy?: string; decidedAt?: number; reason?: string; sig?: string;
-  summary: { risk: string; reasons: string[]; impact?: ImpactReport; earlier?: Earlier[] };
+  summary: { risk: string; reasons: string[]; impact?: ImpactReport; earlier?: Earlier[]; /** names every one of them, also those not shown */ after?: string };
 }
 export interface BindingInput { orgId: string; agentId: string; sessionId: string; tool: string; args: Record<string, unknown>; policyVersion: number;
-  /** the earlier operations the approver was told about (src/operations.ts, afterOf). Absent: there were none, and an approval given then does not cover a repeat. */ after?: string }
+  /** the earlier operations the approver was told about (src/operations.ts, Turn.after). Absent: there were none, and an approval given then does not cover a repeat. */ after?: string }
 export const bindingOf = (b: BindingInput, expiresAt: number) => hashOf({ ...b, expiresAt });
 const binding = bindingOf;
 export const boundFields = (b: BindingInput): BindingInput => ({ orgId: b.orgId, agentId: b.agentId, sessionId: b.sessionId, tool: b.tool, args: b.args, policyVersion: b.policyVersion, after: b.after });

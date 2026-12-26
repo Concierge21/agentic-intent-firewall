@@ -52,7 +52,7 @@ const pay = { name: 'pay', mode: 'simulated', validateResult: () => true, execut
 const TOOLS = [
   { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' } },
   { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
-  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount' },
+  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' } },
   { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, fixedDestination: 'acme.com', sensitivity: 'restricted' },
   { name: 'delete_user', kind: 'destructive', adapter: 'crm', params: { user_id: 'number' }, sensitivity: 'confidential', resourceField: 'user_id' },
   { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to' },

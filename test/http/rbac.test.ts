@@ -6,11 +6,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { proof } from '../helpers.ts';
 import { PERMISSIONS } from '../../src/index.ts';
 import type { Role } from '../../src/index.ts';
 import { PW, USERS_A, apiWorld, codesOf } from './harness.ts';
 
-const FAKE = { agentId: 'agt_000000000000', approvalId: 'apr_0000000000000000', executionId: 'jti_000000000000000000000000', sessionId: 'ses_0000000000000000', tokenId: 'tok_000000000000000000', userId: 'nobodyA' };
+const FAKE = { agentId: 'agt_000000000000', approvalId: 'apr_0000000000000000', executionId: 'jti_000000000000000000000000', sessionId: 'ses_0000000000000000', tokenId: 'tok_000000000000000000', gapId: 'gap_0000000000000000', userId: 'nobodyA' };
 const fill = (p: string) => p.replace(/:(\w+)/g, (_, k) => (FAKE as any)[k]);
 let uniq = 0;
 /** A schema-valid body per route that refers to things that do not exist (or is harmless), so allowed roles reach the engine. */
@@ -31,6 +32,7 @@ const SAMPLE: Record<string, () => unknown> = {
   'PUT /v1/killswitch': () => ({ on: false }),
   'POST /v1/approvals/:approvalId/decision': () => ({ decision: 'REJECTED', reason: 'matrix' }),
   'POST /v1/executions/:executionId/resolve': () => ({ outcome: 'FAILED', note: 'matrix note' }),
+  'POST /v1/operations/:executionId/review': () => ({ outcome: 'DONE', note: 'matrix note', evidence: proof(1) }), 'POST /v1/payments': () => ({ tool: 'no_such_tool', args: {}, at: 1, note: 'matrix note', evidence: proof(1) }), 'POST /v1/payments/history-gaps/:gapId/close': () => ({ note: 'matrix note', evidence: proof(1) }),
 };
 
 /** The REVIEWED route -> permission contract (HANDOFF 3-C). Independent of the route table, so a route whose permission is
@@ -65,6 +67,7 @@ const CONTRACT: Record<string, string> = {
   'GET /v1/executions': 'execution:read',
   'GET /v1/executions/:executionId': 'execution:read',
   'POST /v1/executions/:executionId/resolve': 'execution:resolve',
+  'GET /v1/operations': 'execution:read', 'POST /v1/operations/:executionId/review': 'execution:resolve', 'POST /v1/payments': 'execution:resolve', 'GET /v1/payments/history-gaps': 'execution:read', 'POST /v1/payments/history-gaps/:gapId/close': 'execution:resolve',
   'GET /v1/audit': 'audit:read',
   'GET /v1/audit/verify': 'audit:read',
   'GET /v1/audit/export': 'audit:read',
@@ -108,7 +111,7 @@ for (const backend of ['memory', 'sqlite'] as const) {
       const roleUser = Object.entries(USERS_A).filter(([u]) => u !== 'approver2A') as Array<[string, Role]>;
       for (const [u] of roleUser) await w.login(u);
       const adminRoutes = w.api.routes.filter((r) => r.access.kind === 'admin' && r.access.perm);
-      assert.equal(adminRoutes.length, 56, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
+      assert.equal(adminRoutes.length, 61, 'the documented admin route list (HANDOFF 3-C + Session 2 contract/intent routes): update both together');
       const rows: string[] = []; let checked = 0;
       for (const r of adminRoutes) {
         const perm = (r.access as any).perm; const key = `${r.method} ${r.path}`;

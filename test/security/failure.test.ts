@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdapterRejected } from '../../src/index.ts';
 import { openSqliteBackend } from '../../src/sqlite/index.ts';
-import { SECRET, world } from '../helpers.ts';
+import { SECRET, world, LATER, proof } from '../helpers.ts';
 import { tmpDb } from '../sqlite/mp.ts';
 import { anchorDirTmp } from '../sqlite/rb.ts';
 
@@ -25,7 +25,7 @@ for (const [name, mk] of both) {
     const s = w.session();
     assert.equal((await w.refund(s.id, 80, 'late-1')).executionState, 'UNKNOWN');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-1')!.id;
-    w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'operator believed nothing was charged');
+    w.clock.t += LATER; w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'operator believed nothing was charged', proof(w.clock.t));
     assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 0, 'the (wrong) FAILED verdict released the reservation');
     finish({ refunded: 80 }); await lateRecorded(w);
     const conflict = w.fw.audit.query('orgA', { type: 'execution.late_result_conflict' });
@@ -45,7 +45,7 @@ for (const [name, mk] of both) {
     w.fw.registerAdapter({ name: 'pay', mode: 'live', providerClass: 'P2', validateResult: () => true, execute: () => late } as any);
     const s = w.session(); await w.refund(s.id, 30, 'late-s');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'late-s')!.id;
-    w.fw.resolveExecution(w.A.admin, 'orgA', id, 'SUCCEEDED', 'provider dashboard shows the refund');
+    w.fw.resolveExecution(w.A.admin, 'orgA', id, 'SUCCEEDED', 'provider dashboard shows the refund', proof(w.clock.t));
     finish({ refunded: 30 }); await lateRecorded(w);
     assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 30); assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result_conflict' }).length, 0);
     assert.equal(w.fw.audit.query('orgA', { type: 'execution.late_result' }).filter((e) => e.data.executionId === id).length, 1);
@@ -98,13 +98,13 @@ for (const [name, mk] of both) {
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'atom-1')!.id;
     const spend = w.fw.backend.spend as any; const orig = spend.release;
     spend.release = () => { throw new Error('injected: disk full while releasing'); };
-    assert.throws(() => w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'checked the provider'), /injected/);
+    w.clock.t += LATER; assert.throws(() => w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'checked the provider', proof(w.clock.t)), /injected/);
     spend.release = orig;
     if (name === 'sqlite') {
       assert.equal(w.fw.executions.get(id)!.state, 'UNKNOWN', 'rolled back: still UNKNOWN');
       assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 50);
       assert.equal(w.fw.audit.query('orgA', { type: 'admin.execution.resolved' }).length, 0);
-      w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'checked the provider'); assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 0);
+      w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'checked the provider', proof(w.clock.t)); assert.equal(w.fw.containment.spentToday(w.agentId, w.clock.t), 0);
     } else {
       // LIMITATION (documented since Batch 2): the in-memory backend's tx() has no rollback; the state change happened before the failure
       assert.equal(w.fw.executions.get(id)!.state, 'FAILED', 'LIMITATION: memory backend has no transactional rollback');
@@ -153,7 +153,7 @@ test('provider guarantees vs AIF guarantees (mock provider with a durable ledger
     const r = await w.refund(s.id, 90, 'pv-1'); assert.equal(r.executionState, 'UNKNOWN');
     assert.ok(codes(await w.refund(s.id, 90, 'pv-2')).includes('UNRESOLVED_EXECUTION'), 'AIF itself never lets the retry through while unresolved');
     const id = w.fw.executions.list('orgA').find((e) => e.idemKey === 'pv-1')!.id;
-    w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'WRONG: the operator did not check the provider');   // operator error
+    w.clock.t += LATER; w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'WRONG: the operator did not check the provider', proof(w.clock.t));   // operator error
     respond = true;
     assert.equal((await w.refund(s.id, 90, 'pv-3')).status, 'EXECUTED', 'after a FAILED verdict AIF allows the operation again (by design)');
   }

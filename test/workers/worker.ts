@@ -36,7 +36,7 @@ const codes = (o: any) => (o.findings ?? []).map((f: any) => f.code);
 const brief = (o: any) => ({ status: o.status, decision: o.decision, codes: codes(o), executionState: o.executionState, replayed: (o.reasons ?? []).some((x: string) => String(x).startsWith('REQUEST_REPLAYED')) });
 
 // the controls: AIF without its rules against the same operation twice at once; and with only the unique index of the database left
-if (cfg.broken) { (fw.executions as any).blocking = () => undefined; (fw.executions as any).operations = () => []; }
+if (cfg.broken) { (fw.executions as any).blocking = () => undefined; (fw.executions as any).operationsUnder = () => []; }
 if (cfg.broken === 'in-flight') backend.db.exec('DROP INDEX IF EXISTS idx_operations_open');
 say('READY'); waitGo();
 let out: any;

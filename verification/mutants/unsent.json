@@ -39,14 +39,9 @@
      "new": "      if (b && b.state === 'UNKNOWN') return fail(b.state === 'UNKNOWN' ? 'UNRESOLVED_EXECUTION' : 'IN_FLIGHT_DUPLICATE'"
     },
     {
-     "file": "src/gateway.ts",
-     "old": "p.args, argsHash, now))?.open) {",
-     "new": "p.args, argsHash, now)) && false) {"
-    },
-    {
-     "file": "src/gateway.ts",
-     "old": "if (turn?.open) { const o",
-     "new": "if (false) { const o"
+     "file": "src/operations.ts",
+     "old": "let stop = open && stopFor(open);",
+     "new": "let stop = open?.record.state === 'UNKNOWN' ? stopFor(open) : undefined;"
     }
    ]
   }

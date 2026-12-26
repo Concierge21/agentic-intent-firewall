@@ -2,7 +2,10 @@ import type { ImpactMetadata } from './impact.ts';
 export interface AdapterContext {
   orgId: string; agentId: string; correlationId: string;
   /** Stable id of this execution. Adapters SHOULD forward it (with idempotencyKey) downstream so a retry is deduplicated THERE too. */
-  executionId?: string; idempotencyKey?: string;
+  executionId?: string;
+  /** What the caller chose. For payments, deletions and other operations it is AIF's own key instead (the same as stableIdempotencyKey): a name an agent
+   *  picked must never decide whether the provider pays, or whose answer it gives. */
+  idempotencyKey?: string;
   /** Completion C4: the client's stable logical request id and the key derived from (org, requestId, op_hash). Forward the
    *  stable key as the provider idempotency key: it survives re-authorization, unlike executionId. */
   requestId?: string; stableIdempotencyKey?: string;

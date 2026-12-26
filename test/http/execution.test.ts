@@ -5,6 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { LATER, proof } from '../helpers.ts';
 import { apiWorld, call, codesOf, gatedPay, jump } from './harness.ts';
 
 const refund = (amount: number, idempotencyKey: string, sessionId: string, extra: Record<string, unknown> = {}) => ({ sessionId, tool: 'issue_refund', args: { customer_id: 7, amount }, idempotencyKey, ...extra });
@@ -98,7 +99,8 @@ for (const backend of ['memory', 'sqlite'] as const) {
       assert.equal((await R('engineerA', { outcome: 'FAILED', note: 'ab' })).status, 400);
       assert.equal((await w.agent().post(`/v1/executions/${id}/resolve`, { outcome: 'FAILED', note: 'the agent tries' })).status, 401, 'an agent can never settle');
       assert.equal(w.fw.executions.get(id)!.state, 'UNKNOWN', 'nothing above changed it');
-      const ok = await R('engineerA', { outcome: 'FAILED', note: 'provider dashboard: no charge for execution ' + id }); assert.equal(ok.status, 200); assert.equal(ok.json.data.state, 'FAILED');
+      assert.equal((await R('engineerA', { outcome: 'FAILED', note: 'no charge' })).status, 400, 'a note alone does not release a payment'); assert.equal((await R('engineerA', { outcome: 'FAILED', note: 'no charge', evidence: { ...proof(w.clock.t), extra: 1 } })).status, 400); w.clock.t += LATER; for (const u of ['engineerA']) await w.login(u); assert.equal(w.fw.executions.get(id)!.state, 'UNKNOWN');
+      const ok = await R('engineerA', { outcome: 'FAILED', note: 'provider dashboard: no charge for execution ' + id, evidence: proof(w.clock.t) }); assert.equal(ok.status, 200); assert.equal(ok.json.data.state, 'FAILED');
       assert.equal((await R('engineerA', { outcome: 'SUCCEEDED', note: 'twice' })).status, 409, 'settled once');
       assert.ok(w.fw.audit.query('orgA', { type: 'admin.execution.resolved' }).some((e) => e.data.by === 'engineerA'));
     } finally { await w.close(); }

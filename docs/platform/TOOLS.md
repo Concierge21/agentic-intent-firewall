@@ -10,12 +10,13 @@ Since 2026-12-23. AIF used to assume the harmless case when something was not sa
 | Such a field that is only data, like a link in a note | The field in `notDestinations` | Registration refused |
 | A tool of kind `network` or `export` whose arguments name no address | `fixedDestination`: the one place it sends to. It must be on the organization's list too | Registration refused |
 | A `read` tool on a system of **your own** | `argumentsStayInside: true` | Its arguments count as leaving: personal data needs approval, organization terms are refused |
-| A tool that pays or deletes | `operation`: which arguments say that two calls mean the same business event, like supplier and invoice (`IDEMPOTENCY.md`) | Every argument counts, for 7 days. A changed note hides a repeat; registration warns |
+| A tool that **pays** | `operation`: who is paid, under which reference, in which currency (`IDEMPOTENCY.md`) | **Registration refused.** A stored tool without it pays nothing |
+| A tool that deletes | `operation.identity`: which arguments say that two calls mean the same thing | Every argument counts. A changed text hides a repeat; registration warns |
 | A tool of a trusted system (`outputTrust: "TRUSTED_SYSTEM"`) | `trustedText`: the fields in which only you write sentences | Sentences in its answers count as written by a stranger, as in a customer's note; changes then wait for a person. Names, numbers and dates do not count |
 
 Credentials in the arguments of a read are always refused.
 
-**Credentials in pieces.** AIF remembers for a day the short, wordless pieces an agent has sent (encrypted, at most 60 calls) and stops the one that completes a known kind of credential, forwards or backwards. Earlier pieces have left by then. Pieces sent by different agents, disguised one by one or mixed with other codes are not recognized.
+**Credentials in pieces.** AIF remembers for a day the short, wordless pieces an agent has sent (encrypted, at most 60 calls) and stops the one that completes a known kind of credential, forwards or backwards. Earlier pieces have left by then. Pieces in base64 or hexadecimal are recognized too. Pieces sent by different agents, more than a day apart, among more than 60 other codes or disguised in another way (rot13) are not.
 
 Setting `argumentsStayInside`, `notDestinations` or `trustedText`, dropping an address field, or changing `fixedDestination` on an existing tool loosens it. That needs a second administrator.
 
@@ -53,8 +54,12 @@ Nothing is changed for you. AIF checks stored tools at every call, so an old one
 
 | Reason in the answer | What to do |
 |---|---|
-| `REPEAT_OF_COMPLETED` | It was done before. Approve it if it is meant; if two different payments look the same, name the field that tells them apart in `operation.identity` |
-| `UNRESOLVED_EXECUTION` | Look in the provider's system and settle the first one. Approving does not help |
+| `PAYMENT_IDENTITY_MISSING` | Register the payment tool again with `operation`. The answer says what is missing |
+| `PAYMENT_IDENTITY_INCOMPLETE` | The call has no real invoice number, receiver, amount or currency. Give it |
+| `REPEAT_OF_COMPLETED`, `REPEAT_WITH_CHANGES`, `POSSIBLE_REPEAT` | It was, or could have been, done before. Read about the earlier one and approve only if both are meant |
+| `PAYMENT_HISTORY_GAP` | After a restore: compare with the provider, then close the gap with evidence |
+| `RECONCILE_AGAIN` | Look in the provider's system once more: `POST /v1/operations/<id>/review` |
+| `UNRESOLVED_EXECUTION` | Look in the provider's system and settle the first one, with evidence. Approving does not help |
 | `DESTINATION_UNDECLARED` | Register the tool again with the field from the table above |
 | `DLP_PII_OUTBOUND` on a read | If the system is your own: `argumentsStayInside: true`, with a second administrator |
 | `INTENT_CONTRACT_UNLIMITED` | Add `allowedTools` to the contract |

@@ -66,8 +66,8 @@
   {
    "id": "OP11-result-not-hidden",
    "file": "src/gateway.ts",
-   "old": "termsOf(this.dlpPolicyOf(org))",
-   "new": "this.dlpPolicyOf(org).terms"
+   "old": "const rt = redactTerms(red.value, termsOf(this.dlpPolicyOf(org)));",
+   "new": "const rt = redactTerms(red.value, this.dlpPolicyOf(org).terms);"
   }
  ]
 }

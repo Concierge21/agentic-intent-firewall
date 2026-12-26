@@ -25,14 +25,14 @@
   {
    "id": "AA7 sentences of trusted systems ignored",
    "file": "src/gateway.ts",
-   "old": "? '' : sentenceIn(result, spec.trustedText);",
+   "old": "? '' : sentenceIn(answer, spec.trustedText);",
    "new": "? '' : undefined;"
   },
   {
    "id": "AA8 the vouched fields are ignored",
    "file": "src/gateway.ts",
-   "old": "sentenceIn(result, spec.trustedText)",
-   "new": "sentenceIn(result)"
+   "old": "sentenceIn(answer, spec.trustedText)",
+   "new": "sentenceIn(answer)"
   },
   {
    "id": "AA9 one vouched field vouches for all",
@@ -79,7 +79,7 @@
   {
    "id": "AA16 pieces in sentences not seen",
    "file": "src/outgoing.ts",
-   "old": "w = words.pop() ?? '';",
+   "old": "w = (words.pop() ?? '').replace(/=+$/, '');",
    "new": "w = words.length > 1 ? '' : words.pop() ?? '';"
   },
   {

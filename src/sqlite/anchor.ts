@@ -20,6 +20,11 @@
  *   then the database commits (its generation becomes `next`), then:   anchor := { committed: next, pending: none }
  *   A crash between the steps leaves states the next opener on the SAME file can recognise; the same state seen from a
  *   DIFFERENT file (a copy) is ambiguous and therefore refused (FORK_SUSPECTED).
+ *
+ * THE HISTORY OUTSIDE THE DATABASE (docs/platform/IDEMPOTENCY.md): an older copy of the database has also forgotten the payments made since. So the
+ * anchor file keeps a copy of every operation record. It is written in the same anchor transaction that announces the commit, so it can know of one
+ * that was never committed (then a person has to settle it), but never miss one that was. Recovery takes the missing ones over from here. Where this
+ * copy is missing, damaged or itself older, recovery says so: a gap in the history, and no payment until a person has closed it with evidence.
  */
 import { modeTooOpen } from '../platform.ts';
 import crypto from 'node:crypto';
@@ -29,6 +34,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Db } from './db.ts';
 import { beginImmediate, ensureWal, publishNewDatabaseFile } from './db.ts';
+import { historyEntry } from './stores.ts';
+import type { HistoryEntry } from './stores.ts';
 
 export type Freshness =
   | 'FRESH'            // the database is the latest committed state of its lineage
@@ -62,6 +69,12 @@ const ANCHOR_DDL = `
     pending_gen INTEGER, pending_tx TEXT, pending_file TEXT, updated_at INTEGER NOT NULL, checksum TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS anchor_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL) STRICT;`;
+const HISTORY_DDL = `
+  CREATE TABLE IF NOT EXISTS history (kind TEXT NOT NULL, id TEXT NOT NULL, entry TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY (kind, id)) STRICT;
+  CREATE TABLE IF NOT EXISTS history_state (id INTEGER PRIMARY KEY CHECK (id = 1), complete_since INTEGER NOT NULL) STRICT;`;
+const entrySum = (kind: string, id: string, entry: string) => crypto.createHash('sha256').update(JSON.stringify([kind, id, entry])).digest('hex');
+/** Only these say: this is the anchor of this database, and it saw everything that was committed. */
+const HISTORY_COUNTS = new Set<Freshness>(['FRESH', 'ROLLBACK', 'FORK_SUSPECTED']);
 
 export function defaultAnchorDir(env: Record<string, string | undefined> = process.env): string {
   return env.AIF_ANCHOR_DIR && env.AIF_ANCHOR_DIR.trim() ? path.resolve(env.AIF_ANCHOR_DIR.trim()) : path.join(os.homedir(), '.aif', 'anchors');
@@ -99,6 +112,7 @@ export function readLineage(db: Db): { lineage: string; gen: number; tx: string 
 export class RollbackGuard {
   readonly dir: string; readonly fileId: string; readonly busyMs: number;
   lineage?: string;
+  private touched = new Map<string, ['operation' | 'gap', string]>();
   private db: Db; private anchor?: DatabaseSync; private myPending?: string; private recovering = false;
   constructor(db: Db, o: { anchorDir: string; busyTimeoutMs?: number }) {
     this.db = db; this.dir = o.anchorDir; this.busyMs = o.busyTimeoutMs ?? 5000; this.fileId = fileIdOf(db.path);
@@ -195,6 +209,31 @@ export class RollbackGuard {
       return mk('ANCHOR_INVALID', 'could not obtain a consistent view of the database and its anchor (continuous writes); refusing', { dbGen: d.gen });
     } catch (e: any) { this.closeAnchor(); return mk(e.fresh ?? 'ANCHOR_INVALID', 'anchor unreadable: ' + e.message, { dbGen: d.gen }); }
   }
+  /* -------- the history outside the database -------- */
+  touch(kind: 'operation' | 'gap', id: string): void { this.touched.set(`${kind}:${id}`, [kind, id]); }
+  private writeHistory(a: DatabaseSync, l: Array<['operation' | 'gap', string]>, keep = false): void {
+    if (!l.length) return; const put = a.prepare(`INSERT OR ${keep ? 'IGNORE' : 'REPLACE'} INTO history (kind, id, entry, checksum) VALUES (?,?,?,?)`);
+    for (const [kind, id] of l) { const e = historyEntry(this.db, kind, id); if (!e) continue; const text = JSON.stringify(e); put.run(kind, id, text, entrySum(kind, id, text)); }      // none: its savepoint was rolled back
+  }
+  private everything = (): Array<['operation' | 'gap', string]> => [...this.db.all<{ id: string }>('SELECT execution_id AS id FROM operations').map((r): ['operation', string] => ['operation', r.id]), ...this.db.all<{ id: string }>('SELECT id FROM history_gaps').map((r): ['gap', string] => ['gap', r.id])];
+  /** Once per anchor, on a database that is proven current: what the database already knows. From then on every commit adds its own. */
+  completeHistory(): void {
+    const a = this.openAnchor(); const has = () => a.prepare("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='history_state'").get() && a.prepare('SELECT 1 AS x FROM history_state WHERE id=1').get();
+    if (has()) return;
+    beginImmediate(a, this.busyMs);
+    try { a.exec(HISTORY_DDL); if (!has()) { this.writeHistory(a, this.everything(), true); a.prepare('INSERT INTO history_state (id, complete_since) VALUES (1, ?)').run(Date.now()); } a.exec('COMMIT'); }
+    catch (e) { try { a.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
+  }
+  /** For recovery, before the database is anchored again. `missing` says why the history cannot be trusted to be complete. */
+  history(): { entries: HistoryEntry[]; missing?: string } {
+    const r = this.report(); if (!HISTORY_COUNTS.has(r.status)) return { entries: [], missing: `${r.status}: ${r.detail}` };
+    try {
+      const a = this.openAnchor(); if (!a.prepare("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='history_state'").get() || !a.prepare('SELECT 1 AS x FROM history_state WHERE id=1').get()) return { entries: [], missing: 'the anchor was written by an older version, which kept no history' };
+      const rows = a.prepare('SELECT kind, id, entry, checksum FROM history ORDER BY rowid').all() as Array<{ kind: string; id: string; entry: string; checksum: string }>;
+      const good = rows.filter((x) => entrySum(x.kind, x.id, x.entry) === x.checksum);
+      return { entries: good.map((x) => JSON.parse(x.entry) as HistoryEntry), ...(good.length < rows.length ? { missing: `${rows.length - good.length} entries of the history outside the database are damaged` } : {}) };
+    } catch (e) { return { entries: [], missing: `the history outside the database is unreadable: ${(e as Error).message}` }; }
+  }
   /* -------- hooks called by Db.tx (outermost transaction only) -------- */
   check(): void { if (this.recovering) return; const r = this.report(); if (r.blocked) throw new RestoreRecoveryRequired(r); }
   /** After the transaction's work, before COMMIT: announce the next generation in the anchor (durably), then advance the db. */
@@ -208,10 +247,11 @@ export class RollbackGuard {
       const r = this.readRow(a); const c = this.classify(d, r);
       if (c.status !== 'FRESH') throw new RestoreRecoveryRequired({ status: c.status, blocked: true, lineage: this.lineage, detail: c.detail, dbGen: d.gen, anchorGen: r.gen, anchorPath: this.anchorPath() });
       const next = d.gen + 1, tx = rid();
+      this.writeHistory(a, [...this.touched.values()]);
       this.writeRow(a, { lineage: d.lineage, gen: d.gen, tx: d.tx, file: this.fileId, pending_gen: next, pending_tx: tx, pending_file: this.fileId });
       a.exec('COMMIT');
       this.db.run('UPDATE aif_lineage SET gen = ?, tx = ? WHERE id = 1', next, tx);
-      this.myPending = tx;
+      this.myPending = tx; this.touched.clear();
     } catch (e) { try { a.exec('ROLLBACK'); } catch { /* not in a transaction */ } throw e; }
   }
   /** After COMMIT: confirm the announced generation (best effort: if it fails, the next writer on this file confirms it). */
@@ -225,11 +265,11 @@ export class RollbackGuard {
     } catch { /* busy: leave it to the next writer */ }
   }
   /** Rollback of the database transaction after prepare(): nothing to undo (an unconfirmed pending from this file is recognised). */
-  abort(): void { this.myPending = undefined; }
+  abort(): void { this.myPending = undefined; this.touched.clear(); }
 
   /* -------- recovery: the ONLY way out of a blocked state (called inside Db.recoveryTx) -------- */
   beginRecovery(): void { this.recovering = true; this.cached = undefined; }
-  endRecovery(): void { this.recovering = false; this.cached = undefined; }
+  endRecovery(): void { this.recovering = false; this.touched.clear(); this.cached = undefined; }
   /** Re-anchors (or, for an unanchored database, adopts) THIS file as the authoritative state of its lineage. */
   reanchor(reason: string, info: Record<string, unknown>): { lineage: string; gen: number; previous: unknown } {
     let d = readLineage(this.db);
@@ -253,6 +293,8 @@ export class RollbackGuard {
     const next = Math.max(d.gen, prevGen) + 1, tx = rid();
     beginImmediate(a, this.busyMs);
     try {
+      a.exec(HISTORY_DDL); this.writeHistory(a, this.everything()); this.touched.clear();      // what recovery took over or found missing is in the database by now
+      a.prepare('INSERT OR IGNORE INTO history_state (id, complete_since) VALUES (1, ?)').run(Date.now());
       this.writeRow(a, { lineage: d.lineage, gen: next, tx, file: this.fileId, pending_gen: null, pending_tx: null, pending_file: null });
       a.prepare('INSERT INTO anchor_events (at, type, detail) VALUES (?,?,?)').run(Date.now(), reason, JSON.stringify({ ...info, dbGenBefore: d.gen, previous, file: this.fileId, dbPath: this.db.path }));
       a.exec('COMMIT');

@@ -46,9 +46,11 @@ export interface ToolSpec {
   notDestinations?: string[];
   /** AUD-5: the one place this tool always sends to, when no argument names it. Must be on the organization's list like any other. */
   fixedDestination?: string;
-  /** Which arguments say that two calls mean the SAME business event (src/operations.ts). Financial and destructive tools always have one:
-   *  without this, every argument counts. `scope` 'agent' compares only one agent's own calls. `remember`: days, or 'always' for a real business reference. */
-  operation?: { identity: string[]; scope?: 'organization' | 'agent'; remember?: 'always' | number };
+  /** Which arguments say that two calls mean the SAME business event (src/operations.ts, docs/platform/IDEMPOTENCY.md). A financial tool cannot be
+   *  registered or used without it. `identity`: who is paid and under which reference. `reference`: which of these is the invoice, order or case number,
+   *  or 'none' when there is none. `currency`: a parameter, or a fixed code. `group`: compare only with payment tools of this group (normally: with all).
+   *  `similar: 'ask'`: also ask a person when the same receiver gets the same amount under another reference. Finished ones are never forgotten. */
+  operation?: { identity: string[]; reference?: string[] | 'none'; currency?: string; group?: string; similar?: 'ask' };
 }
 
 export interface OrgRecord {

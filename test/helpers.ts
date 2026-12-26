@@ -12,7 +12,7 @@ export const fakeSecret = () => 'sk_live_' + 'Ab12'.repeat(6);          // built
 export const TOOLS: ToolSpec[] = [
   { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
-  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' } },
   { name: 'export_customer_database', kind: 'export', adapter: 'crm', params: {}, fixedDestination: 'acme.com', sensitivity: 'restricted', outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'delete_user', kind: 'destructive', adapter: 'crm', params: { user_id: 'number' }, sensitivity: 'confidential', resourceField: 'user_id', outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', subject: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' },
@@ -20,6 +20,9 @@ export const TOOLS: ToolSpec[] = [
   { name: 'fetch_url', kind: 'network', adapter: 'net', params: { url: 'string' }, urlFields: ['url'] },
 ];
 
+/** What somebody looked at in the provider's records. "Not done" counts only when it was looked at 5 minutes after the attempt or later. */
+export const proof = (checkedAt: number) => ({ source: 'provider-dashboard' as const, reference: 'ledger page 7', checkedAt });
+export const LATER = 300_001;
 /** For tests of the HTTP API and of processes, whose test program is itself the agent: the development exception, for every agent, without end. */
 export const ANYWHERE = { exception: { agents: { includes: () => true, join: () => 'all test agents' } as unknown as string[], until: 8e15, reason: 'the test program plays the agent', readsNothingElse: true } };
 /** The same as a private file, for tests that start a real AIF program. */

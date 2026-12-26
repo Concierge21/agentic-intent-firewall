@@ -5,7 +5,7 @@ import path from 'node:path';
 import { SimulatedAdapter } from '../../src/index.ts';
 import { Firewall } from '../support/agent-client.ts';
 import { Db, openSqliteBackend, verifyDatabase } from '../../src/sqlite/index.ts';
-import { SECRET } from '../helpers.ts';
+import { SECRET, LATER, proof } from '../helpers.ts';
 import { base, mpWorld, startWorker } from './mp.ts';
 import type { MW } from './mp.ts';
 
@@ -34,7 +34,7 @@ test('kill -9 in the middle of a payment: the next process finds it UNKNOWN, kee
   assert.equal(fw2.audit.query('orgA', { type: 'execution.recovered' }).length, 1); assert.ok(fw2.incidents(w.A.analyst, 'orgA').some((i) => i.category === 'Execution outcome unknown'));
   const retry = (key: string, cid = 7) => fw2.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: cid, amount: 60 }, idempotencyKey: key });
   assert.equal(codes(await retry('k1'))[0], 'DUPLICATE_OPERATION'); assert.equal(codes(await retry('k2'))[0], 'UNRESOLVED_EXECUTION'); assert.equal(codes(await retry('k3', 8))[0], 'DAILY_SPEND_LIMIT');
-  fw2.resolveExecution(w.A.admin, 'orgA', ex[0].id, 'FAILED', 'provider shows no charge');
+  const late = fresh(w, { now: () => Date.now() + LATER }); late.resolveExecution(w.A.admin, 'orgA', ex[0].id, 'FAILED', 'provider shows no charge', proof(Date.now() + LATER)); late.close();
   assert.equal(fw2.containment.spentToday(w.agentId, Date.now()), 0); assert.equal((await retry('k4')).status, 'EXECUTED');
   assert.equal(fw2.verifyAudit(w.A.auditor, 'orgA').ok, true); fw2.close(); w.fw.close();
 });

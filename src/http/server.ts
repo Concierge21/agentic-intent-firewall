@@ -10,7 +10,7 @@
  * Execution safety: a handler never aborts an execution because the client went away; the ledger records the truth and the
  * status endpoints report it. TLS is NOT terminated here (see HANDOFF, TLS and deployment): bind to loopback behind a proxy.
  */
-import { operationWarnings } from '../operations.ts';
+import { EVIDENCE_SOURCES, operationWarnings } from '../operations.ts';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -104,6 +104,9 @@ const CODE: Schema = { t: 'string', min: 6, max: 40, re: /^[A-Za-z0-9 -]{6,40}$/
 const ONLY_CONFIRM: Schema = { t: 'object', props: { confirmPassword: CONFIRM, confirmCode: CODE } };
 const KINDS = ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'] as const;
 const ROLES: readonly Role[] = ['SUPER_ADMIN', 'ORG_ADMIN', 'SECURITY_ENGINEER', 'SECURITY_ANALYST', 'APPROVER', 'AUDITOR'];
+const OPERATION_STATES = ['OPEN', 'UNKNOWN', 'DONE', 'REFUSED', 'NOT_DONE', 'NOT_SENT'];
+/** What was looked at before saying what happened. checkedAt in milliseconds. */
+const EVIDENCE: Schema = { t: 'object', required: ['source', 'reference', 'checkedAt'], props: { source: { t: 'string', max: 30, enum: [...EVIDENCE_SOURCES] }, reference: S.text(200, 3), checkedAt: { t: 'int', min: 0 } } };
 const toolSpecSchema: Schema = { t: 'object', required: ['name', 'kind', 'adapter', 'params'], props: {
   name: id(RE.tool), kind: { t: 'string', max: 20, enum: KINDS }, adapter: id(RE.tool),
   sensitivity: { t: 'string', max: 20, enum: ['public', 'internal', 'confidential', 'restricted'] }, params: { t: 'json-object' },
@@ -267,8 +270,20 @@ export function buildRoutes(fw: Firewall, auth: AdminAuth, gates: { loginGate: (
     { method: 'GET', path: '/v1/executions', access: A('execution:read'), query: { state: { t: 'string', max: 20, enum: EXEC_STATES } }, handler: (c) => ok(fw.listExecutions(me(c).userId, me(c).orgId, c.query.state)) },
     { method: 'GET', path: '/v1/executions/:executionId', access: A('execution:read'), params: { executionId: RE.execution }, handler: (c) => ok(fw.getExecution(me(c).userId, me(c).orgId, c.params.executionId)) },
     { method: 'POST', path: '/v1/executions/:executionId/resolve', access: A('execution:resolve'), stepUp: true, params: { executionId: RE.execution },
-      body: { t: 'object', required: ['outcome', 'note'], props: { confirmPassword: CONFIRM, confirmCode: CODE, outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3) } },
-      handler: (c) => ok(fw.resolveExecution(me(c).userId, me(c).orgId, c.params.executionId, c.body.outcome, c.body.note)) },
+      body: { t: 'object', required: ['outcome', 'note'], props: { confirmPassword: CONFIRM, confirmCode: CODE, outcome: { t: 'string', max: 10, enum: ['SUCCEEDED', 'FAILED'] }, note: S.text(2000, 3), evidence: EVIDENCE } },
+      handler: (c) => ok(fw.resolveExecution(me(c).userId, me(c).orgId, c.params.executionId, c.body.outcome, c.body.note, c.body.evidence)) },
+    // payments and other operations: everything AIF knows of, what a person said about it, and where its memory has a gap (docs/platform/IDEMPOTENCY.md)
+    { method: 'GET', path: '/v1/operations', access: A('execution:read'), query: { tool: id(RE.tool), state: { t: 'string', max: 20, enum: OPERATION_STATES }, limit: { t: 'int', min: 1, max: 1000 } }, handler: (c) => ok(fw.listOperations(me(c).userId, me(c).orgId, c.query)) },
+    { method: 'POST', path: '/v1/operations/:executionId/review', access: A('execution:resolve'), stepUp: true, params: { executionId: RE.execution },
+      body: { t: 'object', required: ['outcome', 'note', 'evidence'], props: { confirmPassword: CONFIRM, confirmCode: CODE, outcome: { t: 'string', max: 10, enum: ['DONE', 'NOT_DONE'] }, note: S.text(2000, 3), evidence: EVIDENCE } },
+      handler: (c) => ok({ state: fw.reviewOperation(me(c).userId, me(c).orgId, c.params.executionId, c.body.outcome, c.body.note, c.body.evidence) }) },
+    { method: 'POST', path: '/v1/payments', access: A('execution:resolve'), stepUp: true,
+      body: { t: 'object', required: ['tool', 'args', 'at', 'note', 'evidence'], props: { confirmPassword: CONFIRM, confirmCode: CODE, tool: id(RE.tool), args: { t: 'json-object' }, at: { t: 'int', min: 0 }, note: S.text(2000, 3), evidence: EVIDENCE } },
+      handler: (c) => { const { confirmPassword: _p, confirmCode: _c, ...p } = c.body; return ok(fw.recordPayment(me(c).userId, me(c).orgId, p)); } },
+    { method: 'GET', path: '/v1/payments/history-gaps', access: A('execution:read'), handler: (c) => ok(fw.historyGaps(me(c).userId, me(c).orgId)) },
+    { method: 'POST', path: '/v1/payments/history-gaps/:gapId/close', access: A('execution:resolve'), stepUp: true, params: { gapId: RE.gap },
+      body: { t: 'object', required: ['note', 'evidence'], props: { confirmPassword: CONFIRM, confirmCode: CODE, note: S.text(2000, 3), evidence: EVIDENCE } },
+      handler: (c) => { fw.closeHistoryGap(me(c).userId, me(c).orgId, c.params.gapId, c.body.note, c.body.evidence); return ok({ closed: true }); } },
     { method: 'GET', path: '/v1/audit', access: A('audit:read'),
       query: { type: S.text(80, 1), agentId: id(RE.agent), tool: id(RE.tool), decision: { t: 'string', max: 20, enum: ['ALLOW', 'BLOCK', 'REQUIRE_APPROVAL'] }, from: { t: 'int', min: 0 }, to: { t: 'int', min: 0 }, correlationId: S.text(80, 1), limit: { t: 'int', min: 1, max: 5000 } },
       handler: (c) => { const { limit, ...f } = c.query; const all = fw.queryAudit(me(c).userId, me(c).orgId, f); const n = limit ?? 500; return ok({ total: all.length, entries: all.slice(-n) }); } },

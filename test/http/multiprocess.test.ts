@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { proof } from '../helpers.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PW, apiWorld, call, codesOf, tmpDir } from './harness.ts';
@@ -120,7 +121,7 @@ test('kill -9 of a server in the middle of a payment: after restart the executio
     const retry = await call(s2.base, 'POST', '/v1/agent/submit', { token: c.w.apiKey, body: refund(sid, 45, 'k9-2') }); assert.equal(retry.status, 409); assert.ok(codesOf(retry).includes('UNRESOLVED_EXECUTION'));
     const replay = await call(s2.base, 'POST', '/v1/agent/execute', { token: c.w.apiKey, body: { executionToken: a.json.data.executionToken, args: { customer_id: 7, amount: 45 } } }); assert.equal(replay.status, 409);
     assert.equal(ledgerLines(c.ledgerFile).length, 1, 'the provider saw exactly one call');
-    const ok = await call(s2.base, 'POST', `/v1/executions/${id}/resolve`, { token: eng, body: { outcome: 'SUCCEEDED', note: 'provider ledger shows the charge for ' + id, confirmPassword: PW.engineerA } });
+    const ok = await call(s2.base, 'POST', `/v1/executions/${id}/resolve`, { token: eng, body: { outcome: 'SUCCEEDED', note: 'provider ledger shows the charge for ' + id, evidence: proof(Date.now()), confirmPassword: PW.engineerA } });
     assert.equal(ok.status, 200); assert.equal(ok.json.data.state, 'SUCCEEDED');
   } finally { await c.done(); }
 });

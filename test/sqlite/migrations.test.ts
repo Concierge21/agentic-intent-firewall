@@ -18,7 +18,7 @@ test('migrations: shipped migrations are FROZEN (editing one changes its checksu
     '87b161155dac5dab499a31b6875d13ad9997d9d7cc350923d7c5800e37c75ad4',   // 9: second factor of administrators, pinned when written (8 is reserved for Q59)
     '46073af5faf8019e43f3119ab392379d94ea40b1ce11c339aeebe74fed93b9fa',   // 10: index for taint that follows the agent, pinned when written
     'fa2e3c92030351962e439dd74e423cd8015dac94aecc1b53b64255a3da6f0382',   // 11: short-lived agent credentials, pinned when written
-    '51c39ef8ed841ae59caf2f0e6b8ccdaf9742ed0dff5640f2266d7a9655317958',   // 12: operations (one intention, one effect), pinned when written
+    '19adcb59527f5aea241d3d8bed534b6ebbc39f09e691a3383fff8f240d27761d',   // 12: operations (one intention, one effect), pinned when written
   ]);
 });
 

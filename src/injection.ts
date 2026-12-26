@@ -36,17 +36,17 @@ export function detectInjection(text: string): InjectionReport {
 /**
  * AUD-7 (case P5): the first place in an answer that holds a sentence rather than a value: five words or more, or anything that looks like an instruction.
  * Since 2026-12-25 also eight letters in a row of a script that puts no spaces between words, and seven words joined by dashes, dots or the like.
- * Names, numbers, dates, identifiers and most addresses are values. `trusted`: fields the owner vouches for. A shorter hostile text is not recognized.
+ * Since 2026-12-26 also an instruction whose words stand one by one in several fields. Names, numbers, dates, identifiers and most addresses are values. `trusted`: fields the owner vouches for. A shorter hostile text is not recognized.
  */
 export function sentenceIn(v: unknown, trusted: string[] = []): string | undefined {
-  if (trusted.includes('*')) return undefined; let at: string | undefined; let n = 0;
+  if (trusted.includes('*')) return undefined; let at: string | undefined; let n = 0, together = '';
   const walk = (x: unknown, field: string, d: number) => {
     if (at !== undefined || trusted.includes(field)) return; if (d > 12 || ++n > 20_000) { at = field || '(too large to look through)'; return; }
-    if (typeof x === 'string') { if ((x.match(/[\p{L}]{2,}/gu)?.length ?? 0) >= 5 && /\s/.test(x.trim()) || UNSPACED.test(x) || joined(x) || detectInjection(x).score > 0) at = field || '(text)'; }
+    if (typeof x === 'string') { if (together.length < 20_000) together += ' ' + x.slice(0, 200); if ((x.match(/[\p{L}]{2,}/gu)?.length ?? 0) >= 5 && /\s/.test(x.trim()) || UNSPACED.test(x) || joined(x) || detectInjection(x).score > 0) at = field || '(text)'; }
     else if (Array.isArray(x)) for (const y of x) walk(y, field, d + 1);
     else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (sentenceKey(k)) at ??= field || '(text)'; walk(y, k, d + 1); }
   };
-  walk(v, '', 0); return at;
+  walk(v, '', 0); return at ?? (detectInjection(together).signals.some((s) => s !== 'uninspectable' && s !== 'encoded-payload') ? '(several fields)' : undefined);
 }
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{M}ー]{8,}/u;
 const joined = (x: string) => !x.includes('/') && x.split(/[_\-.+,;:|~*]/).filter((w) => /^\p{L}{2,}$/u.test(w)).length >= 7;

@@ -7,7 +7,7 @@ import { Firewall } from '../support/agent-client.ts';
 import { hashOf } from '../../src/crypto.ts';
 import { Db, backupDatabase, openSqliteBackend, postRestoreLockdown, verifyDatabase } from '../../src/sqlite/index.ts';
 import type { SqliteBackend } from '../../src/sqlite/index.ts';
-import { SECRET, world } from '../helpers.ts';
+import { SECRET, world, LATER, proof } from '../helpers.ts';
 import { tmpDb } from './mp.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +80,7 @@ test('restart: an UNKNOWN outcome stays UNKNOWN, keeps blocking retries and keep
   const call2 = (key: string, cid = 7) => fw2.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: cid, amount: 60 }, idempotencyKey: key });
   assert.equal(codes(await call2('k2'))[0], 'UNRESOLVED_EXECUTION');                                       // a NEW key cannot sneak a duplicate payment past a restart
   assert.equal(codes(await call2('k3', 8))[0], 'DAILY_SPEND_LIMIT');                                       // the 60 still counts
-  fw2.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'provider shows no charge, ticket 99');
+  w.clock.t += LATER; fw2.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'provider shows no charge, ticket 99', proof(w.clock.t));
   const fw3 = reopen({ ...w, fw: fw2 } as any);
   assert.equal(fw3.containment.spentToday(w.agentId, w.clock.t), 0);                                        // settlement persisted
   assert.equal((await fw3.submit({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 7, amount: 60 }, idempotencyKey: 'k-new' })).status, 'EXECUTED');

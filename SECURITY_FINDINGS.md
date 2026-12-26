@@ -22,25 +22,31 @@ Each was carried out against a running AIF: `audit/2026-12-23/REPORT.md`, part D
 | AUD-12 | The audit masked credentials and personal data, but wrote the organization's own secret words in plain text | Medium | **Repaired 2026-12-23**, found by its author while building the patterns. Older records keep what they hold: the chain is never rewritten |
 
 ## New on 2026-12-25: the same payment twice
-Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an invented provider. IDM-1 to IDM-5 are **repaired on branch `payments/one-intention`, not merged:** it changes the engine and waits for the owner. On `main` they are open. Rules, tests and limits: `docs/platform/IDEMPOTENCY.md`.
+Shown by `audit/2026-12-25-idempotency/probe.ts` with the real engine and an invented provider. **Repaired on branch `candidate/2026-12-26-payments`, not merged:** it changes the engine and waits for the owner. On `main` all are open. The first repair (`payments/one-intention`) forgot after 7 days and only warned about a missing identity; the owner refused that (IDM-7, IDM-8). Rules, tests and limits: `docs/platform/IDEMPOTENCY.md`.
 
 | ID | Finding | Severity | State |
 |---|---|---|---|
 | IDM-1 | An agent that asks for a finished payment again under a new key pays again, without a person (N1, N2). Within the limits, known since 7.4 as intended behaviour, not good enough for payments | High | Repaired on the branch: waits for a person who sees the first one. On `main`: `maxActionsPerTool` and `maxTotalAmount` in the contract, a daily limit, approval for every payment |
 | IDM-2 | An unknown outcome blocks only the same agent. Another agent of the organization pays the same thing (N3) | High | Repaired on the branch |
-| IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Repaired on the branch, **if the tool declares `operation.identity`**. Without it, still so |
-| IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Repaired on the branch while the provider keeps the key; after that a person decides |
+| IDM-3 | A changed note is another operation, also while the first outcome is unknown, and the approver is not told about the first (N4) | High | Repaired on the branch. A payment tool without an identity contract pays nothing |
+| IDM-4 | After a wrong "not paid" by a person, the new try carries a new provider key, so the provider cannot recognize it (N5; part of D-2) | Medium | Repaired on the branch while the provider keeps the key; after that somebody has to look again, with evidence. AIF cannot check whether the evidence is true |
 | IDM-5 | Request ids belong to the organization, not to the agent: who uses a predictable one first keeps another agent's action from running (S2). Nothing is executed or shown | Medium (availability) | Repaired on the branch |
-| IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. It is the answer the agent already had; kill switch, suspension, quarantine and the end of the session do stop it | Low | Repaired on branch `security/2026-12-25-stored-answers` (on top of the payment branch), not merged. The state query gave the answer too, and patterns added later were not applied; both closed there |
+| IDM-6 | The stored answer to an identical request is repeated to the same agent although today's policy blocks the tool. The state query gave the answer too | Low | Repaired on the branch |
+| IDM-7 | First repair: a finished payment was forgotten after 7 days, and of older ones only the last 24 hours were taken over | High | Repaired on the branch: remembered for ever; everything the old version still has is taken over, and a restore takes over what the backup does not know |
+| IDM-8 | First repair: a payment tool without identity only got a warning, and a note without evidence settled an unknown payment | High | Repaired on the branch: refused at registration and at every call; evidence is required |
+| IDM-9 | Stored answers: secrets hidden only since then were shown; a hostile old answer left no mark on the session; an answer that needs a person today was given without one; the answer for one person went to the agent working for another | Medium | Repaired on the branch, shown by failing tests first |
+| IDM-10 | The dashboard cut the text about an earlier payment after 300 characters, so the approver did not see the evidence and the warning | Medium | Repaired on the branch. Found while preparing it; never on `main` |
+| IDM-11 | **Open.** An invented or mistyped reference that resembles no earlier one is another payment. `similar: "ask"` catches the same amount to the same receiver; it is off, because it also holds legitimate payments | Medium | Limits, listed receivers and approvals have to catch it |
+| IDM-12 | **Open.** Database and outside history set back together to an older state are not recognized, and whoever may write both can forge the history | Medium | Keep the outside file on another disk (`AIF_ANCHOR_DIR`). A copy of the whole computer is no safe restore |
 
 ## New on 2026-12-25: other fields, other languages
-`audit/2026-12-25-priorities/README.md`. The repair is ready on branch `security/2026-12-25-contexts` and changes the engine, so it waits for the owner.
+`audit/2026-12-25-priorities/README.md`. The repair is part of `candidate/2026-12-26-payments` and changes the engine, so it waits for the owner.
 
 | ID | Finding | Severity | State |
 |---|---|---|---|
-| CTX-1 | A password in pieces passes when the pieces stand in different fields or tools, in the middle of a text, or between other codes (W1 to W4, W6) | Medium | Repaired on the branch, not merged |
-| CTX-2 | A sentence in a language without spaces, or joined by underscores, in a trusted system does not count as a stranger's text (H1 to H4) | Medium | Repaired on the branch, not merged |
-| CTX-3 | Still open: pieces in base64, more than 60 messages apart, by two agents or a day later; sentences cut into short texts or under five words (W5, W7 to W9, H5 to H7) | Medium | Open. Text detection cannot close it; limits, listed addresses and approvals have to |
+| CTX-1 | A password in pieces passes when the pieces stand in different fields or tools, in the middle of a text, between other codes, in base64 or hexadecimal, or within one message (W1 to W4, W6, W7) | Medium | Repaired on the branch, not merged |
+| CTX-2 | A sentence in a language without spaces, joined by underscores, or with one word in each field, in a trusted system does not count as a stranger's text (H1 to H4) | Medium | Repaired on the branch, not merged |
+| CTX-3 | Still open, 10 of 47 attempts in `audit/2026-12-26-payments/contexts.ts`: pieces in rot13, by two agents, a day later or after 70 other codes; one word for each list entry, a command of four words, seven Chinese signs, a sentence inside a web address; a misled agent that stores plain values on which a second agent acts | Medium | Open. Text detection cannot close it; limits, listed addresses and approvals have to |
 
 ## New on 2026-12-23, with the boundary
 

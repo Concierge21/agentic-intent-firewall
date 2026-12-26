@@ -12,7 +12,7 @@ async function mk(kind: Kind) {
   const fw = new Firewall({ signingKey: SECRET, backend, rateLimitPerMinute: 1e9, loopThreshold: 1e9, breakerThreshold: 1e9 });
   fw.registry.createOrg('o', 'Bench', { trustedDomains: ['acme.com'] }); fw.registry.addUser('o', 'admin', 'ORG_ADMIN');
   fw.registerTool('admin', 'o', { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' } });
-  fw.registerTool('admin', 'o', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount' });
+  fw.registerTool('admin', 'o', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' } });
   fw.publishPolicy('admin', 'o', defaultRules(), 'bench');
   fw.registerAdapter(new SimulatedAdapter('crm', { get_customer: () => ({ ok: true }) })); fw.registerAdapter(new SimulatedAdapter('pay'));
   const { agentId, apiKey } = fw.registerAgent('admin', 'o', { name: 'bench', grants: { get_customer: {}, issue_refund: { maxAmount: 1000 } } });

@@ -9,7 +9,8 @@ const pay = new SimulatedAdapter('pay', { issue_refund: (a) => ({ refunded: a.am
 fw.registerAdapter(pay); fw.registerAdapter(mail);
 fw.registry.createOrg('shop', 'Example Shop', { trustedDomains: ['shop.example'] });
 fw.registry.addUser('shop', 'admin', 'ORG_ADMIN'); fw.registry.addUser('shop', 'owner', 'SECURITY_ENGINEER'); fw.registry.addUser('shop', 'boss', 'APPROVER');
-fw.registerTool('admin', 'shop', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { order: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
+fw.registerTool('admin', 'shop', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { order: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM',
+  operation: { identity: ['order'], reference: ['order'], currency: 'EUR' } });      // what identifies a payment: without it a payment tool pays nothing
 fw.registerTool('admin', 'shop', { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' });
 fw.publishPolicy('admin', 'shop', defaultRules(), 'example');       // refunds above 100 need a person
 const { agentId } = fw.registerAgent('admin', 'shop', { name: 'support-bot', grants: { issue_refund: { maxAmount: 1000 }, send_email: {} } });

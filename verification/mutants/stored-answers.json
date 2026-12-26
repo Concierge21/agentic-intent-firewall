@@ -6,20 +6,20 @@
   {
    "id": "SA1 the stored answer does not ask today's rules",
    "file": "src/gateway.ts",
-   "old": "const why = [...new Set(today.blockedBy.filter((c) => !ABOUT_REPEATING.has(c)))];",
-   "new": "const why: string[] = [];"
+   "old": "...today.blockedBy, ...(approved",
+   "new": "...(approved"
   },
   {
    "id": "SA2 withheld is said, but the answer is given",
    "file": "src/gateway.ts",
-   "old": "result: why.length ? undefined : redactTerms(",
-   "new": "result: redactTerms("
+   "old": "    if (!why.length && spec) {\n      const terms",
+   "new": "    if (spec) {\n      const terms"
   },
   {
    "id": "SA3 limits this call used up hold it back",
    "file": "src/gateway.ts",
-   "old": "today.blockedBy.filter((c) => !ABOUT_REPEATING.has(c))",
-   "new": "today.blockedBy"
+   "old": ".filter((c) => !ABOUT_REPEATING.has(c)))];\n    const spec",
+   "new": ")];\n    const spec"
   },
   {
    "id": "SA4 the state query gives the answer",
@@ -30,8 +30,8 @@
   {
    "id": "SA5 only words, not patterns, of today",
    "file": "src/gateway.ts",
-   "old": "redactTerms(j.outcome, termsOf(this.dlpPolicyOf(agent.orgId))).value",
-   "new": "redactTerms(j.outcome, this.dlpPolicyOf(agent.orgId).terms).value"
+   "old": "const terms = termsOf(this.dlpPolicyOf(org)); result",
+   "new": "const terms = this.dlpPolicyOf(org).terms; result"
   },
   {
    "id": "SA6 what was read since then holds it back",
@@ -44,6 +44,36 @@
    "file": "src/gateway.ts",
    "old": ", ...(why.length ? { withheld: why.join() } : {}) }",
    "new": " }"
+  },
+  {
+   "id": "SA8 what is hidden only today is shown",
+   "file": "src/gateway.ts",
+   "old": "spec.resultRedaction === 'none' ? j.outcome : redactValue(j.outcome).value, terms",
+   "new": "j.outcome, terms"
+  },
+  {
+   "id": "SA9 an old hostile answer leaves no mark",
+   "file": "src/gateway.ts",
+   "old": "if (source !== undefined && !sess.taintSources.includes(source)) await",
+   "new": "if (false) await"
+  },
+  {
+   "id": "SA10 a call that needs a person today is answered without one",
+   "file": "src/gateway.ts",
+   "old": "...(approved ? [] : today.heldBy), ",
+   "new": ""
+  },
+  {
+   "id": "SA11 what a person had approved is held back for ever",
+   "file": "src/gateway.ts",
+   "old": "approved ? [] : today.heldBy",
+   "new": "today.heldBy"
+  },
+  {
+   "id": "SA12 the answer for one person goes to another",
+   "file": "src/gateway.ts",
+   "old": "first.userId !== sess.userId ? ['OTHER_PERSON']",
+   "new": "false ? ['OTHER_PERSON']"
   }
  ]
 }

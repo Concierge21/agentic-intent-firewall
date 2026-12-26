@@ -52,8 +52,8 @@
   {
    "id": "X06 short names in such scripts count as sentences",
    "file": "src/injection.ts",
-   "old": "\u30fc]{8,}/u",
-   "new": "\u30fc]{3,}/u",
+   "old": "ー]{8,}/u",
+   "new": "ー]{3,}/u",
    "tests": [
     "test/security/contexts.test.ts"
    ]
@@ -81,6 +81,51 @@
    "file": "src/injection.ts",
    "old": "!x.includes('/') && x.split(/[_",
    "new": "x.split(/[/_",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X20 pieces of one message are not joined",
+   "file": "src/outgoing.ts",
+   "old": "if (!fresh.length || all.length < 2) continue;",
+   "new": "if (!old.length) continue;",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X21 disguised pieces stay disguised",
+   "file": "src/outgoing.ts",
+   "old": ", [true, CHAINED], ",
+   "new": ", ",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X22 one disguised text in pieces is not recognized",
+   "file": "src/outgoing.ts",
+   "old": ", [false, DISGUISED]] as const",
+   "new": "] as const",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X23 hex counts only in small letters",
+   "file": "src/outgoing.ts",
+   "old": "|${b.toString('hex').toUpperCase()})",
+   "new": "|x)",
+   "tests": [
+    "test/security/contexts.test.ts"
+   ]
+  },
+  {
+   "id": "X24 one word in each field leaves no mark",
+   "file": "src/injection.ts",
+   "old": "return at ?? (detectInjection(together)",
+   "new": "return at ?? (detectInjection('')",
    "tests": [
     "test/security/contexts.test.ts"
    ]

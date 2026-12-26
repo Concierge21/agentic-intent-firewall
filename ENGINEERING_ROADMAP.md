@@ -25,7 +25,7 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 | A12 | No general vouching | P4, D6 in vouched mode | **Done 2026-12-23**: exact calls only, `docs/platform/CREDENTIALS.md` |
 | A13 | The Host Manager starts AIF inside the boundary | the simple local start only watches now | Open. No owner needed |
 | A14 | More speed: one engine for each organization | criterion 13 | Open. Design: `verification/C13-PARTS-2026-12-23.md` |
-| A15 | One intention, one effect: repeats go to a person, unknown outcomes block everyone in scope, provider key follows the operation | IDM-1 to IDM-5 | Built and tested 2026-12-25 on branch `payments/one-intention`: `docs/platform/IDEMPOTENCY.md`. **Merge waits for the owner (class High)** |
+| A15 | One intention, one effect: identity contract, history for ever, evidence for unknown outcomes, provider key follows the operation; with the repairs of stored answers and contexts | IDM-1 to IDM-10, CTX-1, CTX-2 | Built and tested 2026-12-26 on branch `candidate/2026-12-26-payments`: `docs/platform/IDEMPOTENCY.md`. **Merge waits for the owner (class High)** |
 
 ## Then, no owner needed
 Item 3 is now A1; the agent half of item 5 is A8.

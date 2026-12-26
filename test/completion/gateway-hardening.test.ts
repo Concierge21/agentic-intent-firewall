@@ -112,7 +112,7 @@ test('P-5: an owner intent contract ("look up customer 7 only") refuses a refund
 test('P-6: cumulative drift across steps: per-action amounts fit, the session total does not', async () => {
   const w = world();
   // the refund provider's reply is labelled trusted system data, so tainting does not mask the contract check under test
-  w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
+  w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' }, outputTrust: 'TRUSTED_SYSTEM' });
   const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'small refunds',
     intentContract: { objective: 'refund order 77 in small parts', allowedTools: ['issue_refund'], maxAmountPerAction: 50, maxTotalAmount: 100, maxActions: 3 } });
   for (const amt of [40, 39]) assert.equal((await w.refund(s.id, amt)).status, 'EXECUTED');
@@ -208,7 +208,7 @@ test('EIJ (M8): a token whose logical request was already dispatched elsewhere i
 test('intent contract (M11): concurrent requests cannot both fit a cumulative ceiling (re-checked inside the commit)', async () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const w = world({ intentJudge: async () => { await sleep(20); return { consistent: true, reason: 'ok' }; } });
-  w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' });
+  w.fw.registerTool(w.A.admin, 'orgA', { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' }, outputTrust: 'TRUSTED_SYSTEM' });
   const s = w.fw.openSession({ orgId: 'orgA', agentId: w.agentId, userId: w.A.owner, instruction: 'one refund', intentContract: { objective: 'exactly one refund', allowedKinds: ['read', 'write', 'financial', 'destructive', 'export', 'disclose', 'network'], maxActions: 1 } });
   const [a, b] = await Promise.all([
     w.fw.authorize({ apiKey: w.apiKey, sessionId: s.id, tool: 'issue_refund', args: { customer_id: 1, amount: 5 }, idempotencyKey: 'c1', requestId: 'req-m11-0001' }),

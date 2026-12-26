@@ -10,7 +10,9 @@ const isObj = (v: unknown): v is O => !!v && typeof v === 'object' && !Array.isA
 const str = (v: unknown, max = 500): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const need = <T>(v: T | undefined, what: string): T => { if (v === undefined) throw new InvalidData(`missing or invalid ${what}`); return v; };
-const strList = (v: unknown, max = 50): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, max).map((x) => (x as string).slice(0, 300)) : []);
+const strList = (v: unknown, max = 50, long = 300): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, max).map((x) => (x as string).slice(0, long)) : []);
+/** Why AIF held it. An approver has to read all of it: about an earlier payment the evidence and the warning stand at the end. */
+const whyHeld = (v: unknown): string[] => strList(v, 40, 4000);
 export interface ListResult<T> { items: T[]; dropped: number }
 function list<T>(v: unknown, one: (x: unknown) => T, what: string): ListResult<T> {
   if (!Array.isArray(v)) throw new InvalidData(`${what} is not a list`);
@@ -98,7 +100,7 @@ export function approval(v: unknown): Approval {
   if (!isObj(v)) throw new InvalidData('approval is not an object');
   const s = isObj(v.summary) ? v.summary : {}; const a = isObj(v.args) ? v.args : {};
   return { id: need(str(v.id, 64), 'id'), status: need(str(v.status, 20), 'status'), agentId: need(str(v.agentId, 64), 'agentId'), requestedBy: str(v.requestedBy, 64) ?? '—',
-    tool: need(str(v.tool, 80), 'tool'), createdAt: need(num(v.createdAt), 'createdAt'), expiresAt: num(v.expiresAt), risk: str(s.risk, 20), reasons: strList(s.reasons, 10),
+    tool: need(str(v.tool, 80), 'tool'), createdAt: need(num(v.createdAt), 'createdAt'), expiresAt: num(v.expiresAt), risk: str(s.risk, 20), reasons: whyHeld(s.reasons),
     amount: num(a.amount), argsPreview: argsPreview(v.args), decidedBy: str(v.decidedBy, 64), decidedAt: num(v.decidedAt) };
 }
 export const approvals = (v: unknown) => list(v, approval, 'approvals');
@@ -296,7 +298,7 @@ export function approvalDetail(v: unknown, now: number): ApprovalDetail {
   return { id: need(str(v.id, 64), 'id'), storedStatus: st, effectiveStatus: (st === 'PENDING' || st === 'APPROVED') && expiresAt <= now ? 'EXPIRED' : st,
     agentId: need(str(v.agentId, 64), 'agentId'), sessionId: str(v.sessionId, 64), requestedBy: need(str(v.requestedBy, 64), 'requestedBy'), tool: need(str(v.tool, 80), 'tool'),
     argsJson: aj.slice(0, ARGS_MAX), argsTruncated: aj.length > ARGS_MAX, policyVersion: num(v.policyVersion), bindingHash: bh, createdAt: need(num(v.createdAt), 'createdAt'), expiresAt,
-    decidedBy: str(v.decidedBy, 64), decidedAt: num(v.decidedAt), reason: str(v.reason, 1000), risk: str(s.risk, 20), reasons: strList(s.reasons, 10),
+    decidedBy: str(v.decidedBy, 64), decidedAt: num(v.decidedAt), reason: str(v.reason, 1000), risk: str(s.risk, 20), reasons: whyHeld(s.reasons),
     recordedExposure: recordedExposure(s), connectedSystems: pv.connectedSystems === 'tool_catalog' ? strList(k.connectedSystems, 10) : [],
     affectedCount: pv.affectedCount === 'tool_args' ? nn(k.affectedCount) : undefined, reversible: typeof k.reversible === 'boolean' && pv.reversible === 'tool_catalog' ? k.reversible : undefined,
     dataSensitivity: pv.dataSensitivity === 'tool_catalog' ? str(k.dataSensitivity, 40) : undefined, missing: strList(im.missing, 10), notes: strList(im.notes, 10) };

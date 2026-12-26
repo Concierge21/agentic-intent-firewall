@@ -87,7 +87,7 @@ export function check<T = any>(s: Schema, v: unknown, field = 'body'): T {
 /* ---- identifiers (formats produced by the engine) ---- */
 export const RE = {
   name: /^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/,                // org ids, user ids
-  agent: /^agt_[0-9a-f]{12}$/, approval: /^apr_[0-9a-f]{16}$/, execution: /^jti_[0-9a-f]{24}$/, session: /^ses_[0-9a-f]{16}$/, token: /^tok_[0-9a-f]{18}$/,
+  agent: /^agt_[0-9a-f]{12}$/, approval: /^apr_[0-9a-f]{16}$/, execution: /^jti_[0-9a-f]{24}$/, gap: /^gap_[0-9a-f]{16}$/, session: /^ses_[0-9a-f]{16}$/, token: /^tok_[0-9a-f]{18}$/,
   tool: /^[A-Za-z][A-Za-z0-9_.-]{0,79}$/, idem: /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/,
 };
 export const S = {

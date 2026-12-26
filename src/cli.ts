@@ -94,13 +94,13 @@ async function main() {
       fs.renameSync(tmp, target);
       const b = open(true); const before = b.restoreState();
       const lock = postRestoreLockdown(b, Date.now()); const after = b.restoreState(); b.close();
-      out({ restored: target, from: given, freshnessBefore: before.status, lockdown: lock, freshnessAfter: after.status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' });
+      out({ restored: target, from: given, freshnessBefore: before.status, lockdown: lock, freshnessAfter: after.status, next: 'reconcile downstream systems for the gap period; settle every UNKNOWN operation and close every payment history gap with evidence (docs/platform/IDEMPOTENCY.md), then lift each organization\'s kill switch' });
       } finally { for (const s of ['', '-wal', '-shm']) fs.rmSync(opened + s, { force: true }); }
       break;
     }
     case 'lockdown': {      // run on a database that was RESTORED / copied / is unanchored, before it serves anything
       const b = open(true); const before = b.restoreState();
-      out({ freshnessBefore: before, lockdown: postRestoreLockdown(b, Date.now()), freshnessAfter: b.restoreState().status, next: 'reconcile downstream systems for the gap period, then lift each organization\'s kill switch' }); b.close(); break;
+      out({ freshnessBefore: before, lockdown: postRestoreLockdown(b, Date.now()), freshnessAfter: b.restoreState().status, next: 'reconcile downstream systems for the gap period; settle every UNKNOWN operation and close every payment history gap with evidence (docs/platform/IDEMPOTENCY.md), then lift each organization\'s kill switch' }); b.close(); break;
     }
     case 'bootstrap': case 'add-admin': case 'set-password': case 'issue-token': case 'issue-ticket': case 'revoke-tokens': case 'reset-second-factor': {
       const b = open(); const key = loadSigningKey(); const fw = new Firewall({ signingKey: key, keyring: kr(), backend: b });

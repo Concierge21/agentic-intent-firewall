@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdapterRejected } from '../src/index.ts';
-import { world } from './helpers.ts';
+import { world, LATER, proof } from './helpers.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const codes = (r: { findings: Array<{ code: string }> }) => r.findings.map((f) => f.code);
@@ -31,7 +31,7 @@ test('timeout is NOT cancellation: outcome UNKNOWN, spend stays reserved, retrie
   const w = world({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 30 } }); const s = w.session(); const slow = adapter(w, 150);
   const r1 = await w.refund(s.id, 60, 'k1');
   assert.equal(r1.status, 'FAILED_CLOSED'); assert.equal(r1.executionState, 'UNKNOWN'); assert.match(r1.explanation, /may STILL have happened/);
-  assert.equal(slow.ctxs[0].idempotencyKey, 'k1'); assert.ok(slow.ctxs[0].executionId); assert.equal(slow.ctxs[0].signal.aborted, true);   // downstream can dedupe; abort is only cooperative
+  assert.match(slow.ctxs[0].idempotencyKey, /^[0-9a-f]{64}$/); assert.equal(slow.ctxs[0].idempotencyKey, slow.ctxs[0].stableIdempotencyKey, 'AIF\'s key for the payment, not the name the agent picked'); assert.ok(slow.ctxs[0].executionId); assert.equal(slow.ctxs[0].signal.aborted, true);   // downstream can dedupe; abort is only cooperative
   assert.deepEqual(states(w), ['UNKNOWN']); assert.equal(spent(w), 60);                               // reservation NOT released
   assert.equal(codes(await w.refund(s.id, 60, 'k1'))[0], 'DUPLICATE_OPERATION');                      // same key
   assert.equal(codes(await w.refund(s.id, 60, 'k2'))[0], 'UNRESOLVED_EXECUTION');                     // NEW key, identical operation: still refused
@@ -67,7 +67,10 @@ test('administrators reconcile UNKNOWN with evidence: FAILED releases spend and 
   assert.throws(() => w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', ' '), { code: 'INVALID' });                              // evidence required
   assert.throws(() => w.fw.resolveExecution(w.A.admin, 'orgA', 'jti_missing', 'FAILED', 'looked at the provider'), { code: 'NOT_FOUND' });
   assert.throws(() => w.fw.listExecutions(w.A.approver, 'orgA'), { code: 'FORBIDDEN' });
-  w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'provider dashboard shows no charge, ticket 4411');
+  const say = (e?: any) => () => w.fw.resolveExecution(w.A.admin, 'orgA', id, 'FAILED', 'provider dashboard shows no charge, ticket 4411', e);
+  assert.throws(say(), { code: 'INVALID' }, 'a note alone does not release a payment'); assert.throws(say(proof(w.clock.t)), /too early/, 'it may still be on its way'); w.clock.t += LATER; assert.throws(say(proof(w.clock.t - 1000)), /too early/);
+  for (const e of [{ ...proof(w.clock.t), source: 'a feeling' }, { ...proof(w.clock.t), reference: 'n/a' }, proof(w.clock.t + 120_000)]) assert.throws(say(e), { code: 'INVALID' }, JSON.stringify(e)); assert.deepEqual(states(w), ['UNKNOWN']);
+  say(proof(w.clock.t))();
   assert.equal(spent(w), 0); assert.deepEqual(states(w), ['FAILED']);
   assert.throws(() => w.fw.resolveExecution(w.A.admin, 'orgA', id, 'SUCCEEDED', 'second thoughts'), { code: 'INVALID_STATE' });  // terminal
   assert.equal(codes(await w.refund(s.id, 60, 'k1'))[0], 'DUPLICATE_OPERATION');                       // the old key stays consumed
@@ -75,7 +78,7 @@ test('administrators reconcile UNKNOWN with evidence: FAILED releases spend and 
   assert.equal(w.fw.audit.query('orgA', { type: 'admin.execution.resolved' }).length, 1);
   // and the opposite verdict
   const w2 = world({ limits: { dailySpend: 100 }, fw: { adapterTimeoutMs: 30 } }); adapter(w2, 0, 'hang'); await w2.refund(w2.session().id, 60, 'z');
-  w2.fw.resolveExecution(w2.A.admin, 'orgA', w2.fw.listExecutions(w2.A.auditor, 'orgA')[0].id, 'SUCCEEDED', 'provider confirms the charge');
+  w2.fw.resolveExecution(w2.A.admin, 'orgA', w2.fw.listExecutions(w2.A.auditor, 'orgA')[0].id, 'SUCCEEDED', 'provider confirms the charge', proof(w2.clock.t));
   assert.equal(spent(w2), 60); assert.deepEqual(states(w2), ['SUCCEEDED']);
 });
 

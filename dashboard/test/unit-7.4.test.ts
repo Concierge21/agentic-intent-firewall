@@ -87,3 +87,12 @@ test('the flow sends nothing without an open, ticked confirmation, and holds pol
   } finally { globalThis.fetch = realFetch; AF.reset(); }
   assert.ok(!AF.holding());
 });
+test('a held repeat: the approver sees the whole text about every earlier payment, the evidence and the warning at its end included', async () => {
+  const { describeEarlier } = await import('../../src/operations.ts');
+  const one = (n: number) => describeEarlier({ executionId: `jti_${'a'.repeat(24)}${n}`, tool: 'pay_supplier', agentId: `agt_${'b'.repeat(24)}`, state: 'DONE', at: 1_700_000_000_000, code: 'REPEAT_OF_COMPLETED', lens: 'same', origin: 'aif', approvalId: `apr_${'c'.repeat(24)}`, currency: 'EUR',
+    identity: { supplier: 'Acme Industrial Supplies International', invoice: `INV-2025-000${n}`, amount: 1200 }, evidence: { source: 'bank-statement', reference: 'statement 2025-11, line 42', checkedAt: 1_700_000_400_000, by: 'usr_admin', at: 1_700_000_500_000, note: 'n'.repeat(200) } } as any);
+  const reasons = [...Array.from({ length: 11 }, (_, i) => one(i)), 'a last reason']; assert.ok(reasons[0].length > 300);
+  const r = rec({ summary: { risk: 'HIGH', reasons } });
+  assert.deepEqual(V.approvalDetail(r, 1).reasons, reasons);
+  assert.deepEqual(V.approvals([r]).items[0].reasons, reasons);
+});

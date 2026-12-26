@@ -1,4 +1,6 @@
-import type { OperationRecord } from './operations.ts';
+import type { Evidence, HistoryGap, OperationRecord, OperationState, Reconciliation } from './operations.ts';
+/** What the engine states about an operation when it is authorized; the rest comes from the execution. `keys`: under which it can be found. */
+export type NewOperation = Omit<OperationRecord, 'executionId' | 'orgId' | 'tool' | 'agentId' | 'sessionId' | 'amount' | 'approvalId' | 'state' | 'openedAt' | 'updatedAt' | 'origin' | 'evidence' | 'answer'> & { keys: readonly string[] };
 import type { AuditEntry } from './audit.ts';
 import type { Approval, ApprovalCheck, ApprovalStatus, BindingInput } from './approvals.ts';
 import type { ExecutionRecord, BeginResult } from './executions.ts';
@@ -21,6 +23,7 @@ export interface DirectoryPort {
   addUser(orgId: string, id: string, role: Role): UserRecord;
   assertCan(userId: string, orgId: string, perm: Permission): UserRecord;
   registerTool(orgId: string, spec: ToolSpec): ToolSpec;
+  tools(orgId: string): ToolSpec[];
   tool(orgId: string, name: string): ToolSpec | undefined;
   registerAgent(orgId: string, p: { name: string; grants: AgentRecord['grants']; limits?: AgentRecord['limits']; environment?: string }): { agent: AgentRecord; apiKey: string };
   rotateKey(agent: AgentRecord): string;
@@ -73,15 +76,26 @@ export interface AuditPort {
 
 /** Execution ledger + replay guard. Every state change is a compare-and-set on the record's state. */
 export interface LedgerPort {
-  /** With `operation`: throws when the same operation is already open in its scope. The record then moves together with the execution. */
-  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: Omit<OperationRecord, 'executionId' | 'orgId' | 'tool' | 'agentId' | 'sessionId' | 'amount' | 'approvalId' | 'state' | 'openedAt' | 'updatedAt'>): void;
-  /** Every record of these operations that left AIF or still may, oldest first (no NOT_SENT); with agentId, only that agent's. */
-  operations(orgId: string, tool: string, opKeys: readonly string[], agentId?: string): OperationRecord[];
-  /** The rules under which records of this tool exist: a changed declaration must not make AIF forget. */
-  operationRules(orgId: string, tool: string): string[];
+  /** With `operation`: throws when the same operation is already open. The record then moves together with the execution. */
+  open(r: Omit<ExecutionRecord, 'state' | 'history' | 'startedAt' | 'finishedAt' | 'detail'>, operation?: NewOperation): void;
+  /** Everything filed under one of these keys that left AIF or still may, oldest first (no NOT_SENT). One record may come under several keys. */
+  operationsUnder(orgId: string, keys: readonly string[]): Array<{ key: string; record: OperationRecord }>;
   operationOf(executionId: string): OperationRecord | undefined;
-  /** The provider's late answer proves that an operation settled as "not done" did happen. */
-  operationHappened(executionId: string, now: number): boolean;
+  /** newest first */
+  listOperations(orgId: string, f: { tool?: string; state?: OperationState; limit: number }): OperationRecord[];
+  /** One that AIF did not start itself: written down by a person, or known only from the history outside the database. False: it is there already. */
+  addOperation(r: OperationRecord, keys: readonly string[]): boolean;
+  /** Without its execution: that one is final, or no longer known. Compare-and-set along OPERATION_MOVES. */
+  moveOperation(executionId: string, to: OperationState, now: number): boolean;
+  operationAnswered(executionId: string, answer: string): void;
+  addEvidence(executionId: string, e: Reconciliation): void;
+  evidenceOf(executionId: string): Reconciliation[];
+  /** Have all records of this tool been filed under this contract? */
+  filed(orgId: string, tool: string, contract: string): boolean;
+  file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number;
+  openGap(g: HistoryGap): void;
+  gaps(orgId: string): HistoryGap[];
+  closeGap(orgId: string, id: string, by: string, evidence: Evidence & { note: string }, now: number): boolean;
   has(id: string): boolean;
   get(id: string): ExecutionRecord | undefined;
   list(orgId: string, state?: ExecState): ExecutionRecord[];

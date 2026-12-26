@@ -5,55 +5,471 @@
  "timeoutMs": 180000,
  "mutants": [
   {
-   "id": "OP1 an open operation stops nobody",
-   "edits": [
-    {
-     "file": "src/gateway.ts",
-     "old": "p.args, argsHash, now))?.open) {",
-     "new": "p.args, argsHash, now)) && false) {"
-    },
-    {
-     "file": "src/gateway.ts",
-     "old": "if (turn?.open) { const o",
-     "new": "if (false) { const o"
-    }
-   ]
+   "id": "PC1 a payment tool is registered without a contract",
+   "file": "src/operations.ts",
+   "old": "export function checkOperation(s: ToolSpec): void { const p = contractProblem(s); if (p)",
+   "new": "export function checkOperation(s: ToolSpec): void { const p = contractProblem(s); if (p && s.operation)"
   },
   {
-   "id": "OP2 what changed between check and claim is not noticed",
+   "id": "PC2 a payment tool without a contract pays",
    "file": "src/gateway.ts",
-   "old": "if (turn && afterOf(turn.earlier) !== afterOf(insp.earlier))",
+   "old": "const unnamed = contractProblem(spec); if (unnamed)",
+   "new": "const unnamed = contractProblem(spec); if (false)"
+  },
+  {
+   "id": "PC3 an authorization from before pays without a contract",
+   "file": "src/gateway.ts",
+   "old": "      if (unnamed) {\n        this.backend.tx",
+   "new": "      if (false) {\n        this.backend.tx"
+  },
+  {
+   "id": "PC4 a payment without its identity goes on",
+   "file": "src/gateway.ts",
+   "old": "const empty = identityProblem(spec, args); if (empty)",
+   "new": "const empty = identityProblem(spec, args); if (false)"
+  },
+  {
+   "id": "PC5 placeholders count as references",
+   "file": "src/operations.ts",
+   "old": "typeof args[x] !== 'number' && EMPTY.has(loose(args[x]))",
+   "new": "typeof args[x] !== 'number' && String(args[x]) === ''"
+  },
+  {
+   "id": "PC6 free text may identify a payment",
+   "file": "src/operations.ts",
+   "old": "if (isPayment(s) && FREE_TEXT.test(snake(f)))",
    "new": "if (false)"
   },
   {
-   "id": "OP3 every agent counts for itself",
-   "file": "src/gateway.ts",
-   "old": "scopeId = spec.operation?.scope === 'agent' ? agent.id : ''",
-   "new": "scopeId = agent.id"
+   "id": "PC7 something new with every try may identify a payment",
+   "file": "src/operations.ts",
+   "old": "if (CHANGES.test(snake(f)))",
+   "new": "if (false)"
   },
   {
-   "id": "OP4 the declared identity is ignored: every argument counts",
+   "id": "PC8 the currency may be left out silently",
    "file": "src/operations.ts",
-   "old": "(s.operation ? canonical([...new Set(s.operation.identity)].sort()) : ALL)",
-   "new": "ALL"
+   "old": "if (cur === undefined && seen)",
+   "new": "if (false)"
+  },
+  {
+   "id": "PC9 a missing reference is not asked for",
+   "file": "src/operations.ts",
+   "old": "  if (ref === undefined) return bad(",
+   "new": "  if (false) return bad("
+  },
+  {
+   "id": "PC10 an optional field may identify",
+   "file": "src/operations.ts",
+   "old": "Object.hasOwn(s.params, f) && (!s.required || s.required.includes(f))",
+   "new": "Object.hasOwn(s.params, f)"
+  },
+  {
+   "id": "PC11 without a reference the amount is not part of it",
+   "file": "src/operations.ts",
+   "old": "isPayment(s) ? [...payee, s.amountField!] : s.operation.identity",
+   "new": "s.operation.identity"
+  },
+  {
+   "id": "PC12 fewer repeats need no second administrator",
+   "file": "src/gateway.ts",
+   "old": "  out.push(...loosensOperation(prev, next));\n",
+   "new": ""
+  },
+  {
+   "id": "PC13 a currency that is no code",
+   "file": "src/operations.ts",
+   "old": "!/^[a-z]{3}$/i.test(String(args[cur] ?? '').trim())",
+   "new": "false"
+  },
+  {
+   "id": "PH1 finished ones are forgotten after a week",
+   "file": "src/operations.ts",
+   "old": "  if (done) say(done.detailsHash",
+   "new": "  if (done && c.now - done.updatedAt < 7 * DAY) say(done.detailsHash"
+  },
+  {
+   "id": "PH2 a finished one is repeated without a person",
+   "file": "src/operations.ts",
+   "old": "  if (done) say(done.detailsHash",
+   "new": "  if (false) say(done!.detailsHash"
+  },
+  {
+   "id": "PH3 another amount hides the repeat",
+   "file": "src/operations.ts",
+   "old": "const id = !s.operation ? plain(args) : pick([...new Set(refs.length ? [...payee, ...refs]",
+   "new": "const id = !s.operation ? plain(args) : pick([...new Set(refs.length ? [...payee, ...refs, s.amountField!]"
+  },
+  {
+   "id": "PH4 matches of the kind \"reference\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'reference') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH5 matches of the kind \"other-receiver\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'other-receiver') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH6 matches of the kind \"numbers\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'numbers') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH7 matches of the kind \"no-reference\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'no-reference') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH8 matches of the kind \"similar\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'similar') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH9 matches of the kind \"unclear\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'unclear') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PH10 matches of the kind \"extended\" are not looked at",
+   "file": "src/gateway.ts",
+   "old": "    const hits = new Map<string, Hit & { n: number }>();",
+   "new": "    for (let i = asked.length; i--;) if (asked[i].lens === 'extended') rank.delete(asked[i].key);\n    const hits = new Map<string, Hit & { n: number }>();"
+  },
+  {
+   "id": "PH11 only the exact spelling counts",
+   "file": "src/operations.ts",
+   "old": "return v.normalize('NFKC').replace(/[\\p{DI}\\p{Cf}]/gu, '').replace(/[\\s\\p{Cc}]+/gu, ' ').trim().toLowerCase();",
+   "new": "return v;"
+  },
+  {
+   "id": "PH12 an unclear earlier one stays unclear under a contract that knows it",
+   "file": "src/gateway.ts",
+   "old": "if (asked[n].lens === 'unclear' && t &&",
+   "new": "if (false && t &&"
+  },
+  {
+   "id": "PH13 a changed contract makes AIF forget",
+   "file": "src/gateway.ts",
+   "old": "if (isOperation(t)) this.backend.tx(() => {",
+   "new": "if (false) this.backend.tx(() => {"
+  },
+  {
+   "id": "PH14 clearing old executions away removes the history",
+   "file": "src/sqlite/stores.ts",
+   "old": "prune(now: number, retentionMs: number): number { return",
+   "new": "prune(now: number, retentionMs: number): number { this.db.exec('DROP TRIGGER IF EXISTS operations_no_delete; DROP TRIGGER IF EXISTS operation_keys_no_delete; DELETE FROM operation_keys; DELETE FROM operations'); return",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PH15 AIF files other payment tools never",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "for (const t of this.registry.tools(orgId)) if (isPayment(t) &&",
+     "new": "for (const t of this.registry.tools(orgId)) if (false &&"
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "const s = this.registry.registerTool(orgId, spec); this.fileOperations(orgId, s);",
+     "new": "const s = this.registry.registerTool(orgId, spec);"
+    }
+   ],
+   "tests": [
+    "test/sqlite/operations.test.ts",
+    "test/security/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PU1 an unknown or open one stops nobody",
+   "file": "src/operations.ts",
+   "old": "let stop = open && stopFor(open);",
+   "new": "let stop: any = undefined;"
+  },
+  {
+   "id": "PU2 one that could be the same is not stopped by an unknown one",
+   "file": "src/operations.ts",
+   "old": "const open = hits.find((h) => h.record.state === 'UNKNOWN') ?? hits.find((h) => h.record.state === 'OPEN');",
+   "new": "const same0 = hits.filter((h) => h.lens === 'same'); const open = same0.find((h) => h.record.state === 'UNKNOWN') ?? same0.find((h) => h.record.state === 'OPEN');"
+  },
+  {
+   "id": "PU3 a hold is only a question for a person",
+   "file": "src/gateway.ts",
+   "old": "?.stop) tighten('BLOCK', turn.stop.code, turn.stop.detail, 'medium');",
+   "new": "?.stop) tighten('REQUIRE_APPROVAL', turn.stop.code, turn.stop.detail, 'medium');"
+  },
+  {
+   "id": "PU4 the check when it is committed is gone",
+   "file": "src/gateway.ts",
+   "old": "    if (turn?.stop) return fail(turn.stop.code, turn.stop.detail);\n",
+   "new": ""
+  },
+  {
+   "id": "PU5 a note alone releases it",
+   "file": "src/gateway.ts",
+   "old": "const ev = op && this.needsEvidence(op) ? checkEvidence(",
+   "new": "const ev = op && evidence ? checkEvidence(",
+   "tests": [
+    "test/executions.test.ts"
+   ]
+  },
+  {
+   "id": "PU6 \"not there\" counts at once",
+   "file": "src/operations.ts",
+   "old": "export const NOT_DONE_AFTER_MS = 300_000;",
+   "new": "export const NOT_DONE_AFTER_MS = 0;",
+   "tests": [
+    "test/executions.test.ts"
+   ]
+  },
+  {
+   "id": "PU7 evidence from the future counts",
+   "file": "src/operations.ts",
+   "old": " || x.checkedAt > now + 60_000)",
+   "new": ")",
+   "tests": [
+    "test/executions.test.ts"
+   ]
+  },
+  {
+   "id": "PU8 any word is a reference",
+   "file": "src/operations.ts",
+   "old": " || EMPTY.has(loose(x.reference))) bad('reference",
+   "new": ") bad('reference",
+   "tests": [
+    "test/executions.test.ts"
+   ]
+  },
+  {
+   "id": "PU9 \"not done\" from while the provider knew the key is enough for ever",
+   "file": "src/operations.ts",
+   "old": "if ((u.evidence?.checkedAt ?? 0) < expired && c.now >= expired) stop ??=",
+   "new": "if (false) stop ??="
+  },
+  {
+   "id": "PU10 looking again needs no evidence",
+   "file": "src/gateway.ts",
+   "old": "const ev = checkEvidence(evidence, now, op.openedAt + (outcome === 'NOT_DONE' ? NOT_DONE_AFTER_MS : 0));",
+   "new": "const ev = evidence ?? { source: 'other-record' as const, reference: 'none given', checkedAt: now };"
+  },
+  {
+   "id": "PU11 \"it did happen\" is not taken up",
+   "file": "src/gateway.ts",
+   "old": "        this.executions.moveOperation(executionId, 'DONE', now); if (op.amount",
+   "new": "        if (op.amount"
+  },
+  {
+   "id": "PU12 the late answer after \"not paid\" is forgotten",
+   "file": "src/gateway.ts",
+   "old": "this.executions.moveOperation(e.id, 'DONE', this.now());      // from now on",
+   "new": "void 0;      // from now on"
+  },
+  {
+   "id": "PK1 after \"not paid\" a new provider key",
+   "file": "src/operations.ts",
+   "old": "const again = last?.state === 'NOT_DONE' && last.detailsHash === c.detailsHash;",
+   "new": "const again = false;"
+  },
+  {
+   "id": "PK2 the old key is used with other details",
+   "file": "src/operations.ts",
+   "old": "const again = last?.state === 'NOT_DONE' && last.detailsHash === c.detailsHash;",
+   "new": "const again = last?.state === 'NOT_DONE';"
+  },
+  {
+   "id": "PK3 the provider keeps keys for ever",
+   "file": "src/operations.ts",
+   "old": "c.now < expired) return;",
+   "new": "true) return;"
+  },
+  {
+   "id": "PK4 the provider gets the name the agent picked",
+   "file": "src/gateway.ts",
+   "old": "idempotencyKey: operation ? stableKey : claims.idem,",
+   "new": "idempotencyKey: claims.idem,"
+  },
+  {
+   "id": "PK5 the key is random, not derived",
+   "file": "src/operations.ts",
+   "old": "sha256(['operation', '2',",
+   "new": "sha256([String(Math.random()), '2',",
+   "tests": [
+    "test/sqlite/operations.test.ts",
+    "test/security/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS1 the database starts a payment that is not on record",
+   "file": "src/sqlite/migrations.ts",
+   "old": "      WHEN NEW.state = 'EXECUTING' AND NOT EXISTS",
+   "new": "      WHEN 0 AND NEW.state = 'EXECUTING' AND NOT EXISTS",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS2 the move forgets open outcomes",
+   "file": "src/sqlite/migrations.ts",
+   "old": "WHEN e.state = 'UNKNOWN' THEN 'UNKNOWN'",
+   "new": "WHEN e.state = 'UNKNOWN' THEN NULL",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS3 the move loses the provider keys",
+   "file": "src/sqlite/migrations.ts",
+   "old": "'before:' || a.id, 1, 1, a.idem_key,",
+   "new": "'before:' || a.id, 1, 1, NULL,",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS4 the move does not read the audit",
+   "file": "src/sqlite/migrations.ts",
+   "old": "AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.id = x.id)",
+   "new": "AND 0",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS5 the history outside is not written",
+   "file": "src/sqlite/anchor.ts",
+   "old": "      this.writeHistory(a, [...this.touched.values()]);\n",
+   "new": "",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS6 recovery does not read it",
+   "file": "src/sqlite/index.ts",
+   "old": "const { taken: operationsTakenOver, gaps: historyGaps } = takeOverHistory(backend, now);",
+   "new": "const operationsTakenOver = 0, historyGaps = 0; void takeOverHistory;",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS7 a missing history is no gap",
+   "file": "src/sqlite/index.ts",
+   "old": "  if (missing) for (const o of",
+   "new": "  if (false) for (const o of",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS8 a damaged entry is taken as it is",
+   "file": "src/sqlite/anchor.ts",
+   "old": "rows.filter((x) => entrySum(x.kind, x.id, x.entry) === x.checksum)",
+   "new": "rows",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS9 what was under way when the history ends is taken as never sent",
+   "file": "src/sqlite/index.ts",
+   "old": "o.state === 'OPEN' ? 'UNKNOWN' as const : o.state",
+   "new": "o.state === 'OPEN' ? 'NOT_SENT' as const : o.state",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS10 a gap stops nothing",
+   "file": "src/gateway.ts",
+   "old": ".find((g) => g.closedAt === undefined);\n",
+   "new": ".find((g) => false && g.closedAt === undefined);\n"
+  },
+  {
+   "id": "PS11 a gap closes without evidence",
+   "file": "src/gateway.ts",
+   "old": "const ev = checkEvidence(evidence, now, g.foundAt);",
+   "new": "const ev = evidence ?? { source: 'other-record' as const, reference: 'none', checkedAt: now };"
+  },
+  {
+   "id": "PS12 evidence can be rewritten",
+   "file": "src/sqlite/migrations.ts",
+   "old": "CREATE TRIGGER reconciliations_no_update BEFORE UPDATE ON reconciliations BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;",
+   "new": "",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS13 a settled operation can be opened again",
+   "file": "src/sqlite/migrations.ts",
+   "old": "OR NOT (NEW.state = OLD.state OR",
+   "new": "OR 0 AND NOT (NEW.state = OLD.state OR",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PS14 a closed gap can be opened again",
+   "file": "src/sqlite/migrations.ts",
+   "old": "WHEN OLD.closed_at IS NOT NULL OR NEW.closed_at IS NULL OR",
+   "new": "WHEN",
+   "tests": [
+    "test/sqlite/operations.test.ts"
+   ]
+  },
+  {
+   "id": "PP1 the approver is not told about the earlier one",
+   "file": "src/gateway.ts",
+   "old": "[...(insp.earlier ?? []).map((e) => describeEarlier(this.asToday(orgId, e))), ",
+   "new": "["
+  },
+  {
+   "id": "PP2 the approver is not told how many more there are",
+   "file": "src/gateway.ts",
+   "old": "...(insp.more ? [`${insp.more} more earlier ones are not shown here; see the list of operations`] : []), ",
+   "new": ""
+  },
+  {
+   "id": "PP3 the approval is not bound to the earlier one",
+   "file": "src/gateway.ts",
+   "old": "    if (turn && turn.after !== insp.after) return fail(",
+   "new": "    if (false) return fail("
+  },
+  {
+   "id": "PP4 a word that became secret is shown in the list",
+   "file": "src/gateway.ts",
+   "old": "=> this.asToday(orgId, { ...o, reconciliations: this.executions.evidenceOf(o.executionId) })",
+   "new": "=> ({ ...o, reconciliations: this.executions.evidenceOf(o.executionId) })"
+  },
+  {
+   "id": "PP5 a payment can be written down without evidence",
+   "file": "src/gateway.ts",
+   "old": "const ev = checkEvidence(p.evidence, now, p.at), h",
+   "new": "const ev = p.evidence ?? { source: 'other-record' as const, reference: 'none', checkedAt: now }, h"
+  },
+  {
+   "id": "PP6 an unknown one is overwritten by writing it down",
+   "file": "src/gateway.ts",
+   "old": "      if (open) throw new AifError('CONFLICT', `this payment is on record as",
+   "new": "      if (false) throw new AifError('CONFLICT', `this payment is on record as"
   },
   {
    "id": "OP5 a repeat gets the number, and so the key, of the first one",
    "file": "src/operations.ts",
    "old": "occurrence = Math.max(occurrence, r.occurrence + 1)",
    "new": "occurrence = 1"
-  },
-  {
-   "id": "OP6 after \"not paid\" a new provider key",
-   "file": "src/operations.ts",
-   "old": "const again = last.state === 'NOT_DONE' && last.detailsHash === c.detailsHash;",
-   "new": "const again = false;"
-  },
-  {
-   "id": "OP7 the old key is used with other details",
-   "file": "src/operations.ts",
-   "old": " && last.detailsHash === c.detailsHash;",
-   "new": ";"
   },
   {
    "id": "OP8 request ids belong to everybody",
@@ -68,67 +484,10 @@
    "new": ""
   },
   {
-   "id": "OP10 an approval is not bound to the earlier one",
-   "edits": [
-    {
-     "file": "src/approvals.ts",
-     "old": "after: b.after })",
-     "new": "after: undefined })"
-    },
-    {
-     "file": "src/operations.ts",
-     "old": "(e?.length ? e.map((x) => `${x.code}:${x.executionId}`).join(',') : undefined)",
-     "new": "undefined"
-    }
-   ]
-  },
-  {
-   "id": "OP11 a finished one is repeated without a person",
-   "file": "src/operations.ts",
-   "old": "if (done) say('REPEAT_OF_COMPLETED', done);",
-   "new": ""
-  },
-  {
-   "id": "OP12 the provider keeps keys for ever",
-   "file": "src/operations.ts",
-   "old": " || c.now - first >= c.keyLifetimeMs - MARGIN",
-   "new": ""
-  },
-  {
    "id": "OP13 a provider without keys counts as one with keys",
    "file": "src/gateway.ts",
    "old": "cls === 'P1' || cls === 'P2' ? ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS : 0 }",
    "new": "ad?.keyLifetimeMs ?? DEFAULT_KEY_LIFETIME_MS }"
-  },
-  {
-   "id": "OP14 the late answer after \"not paid\" is forgotten",
-   "file": "src/gateway.ts",
-   "old": "          this.executions.operationHappened(e.id, this.now());",
-   "new": "          //"
-  },
-  {
-   "id": "OP15 a changed declaration makes AIF forget",
-   "file": "src/gateway.ts",
-   "old": "new Set([opKey, ...this.executions.operationRules(agent.orgId, spec.name).filter((r) => r !== rule).map((r) => operationKey(r, args, argsHash))])",
-   "new": "new Set([opKey])"
-  },
-  {
-   "id": "OP16 recognizing fewer repeats needs no second administrator",
-   "file": "src/gateway.ts",
-   "old": "  out.push(...loosensOperation(prev, next));\n",
-   "new": ""
-  },
-  {
-   "id": "OP17 another spelling is another operation",
-   "file": "src/operations.ts",
-   "old": "v.normalize('NFKC').replace(/[\\p{DI}\\p{Cf}]/gu, '').replace(/[\\s\\p{Cc}]+/gu, ' ').trim().toLowerCase()",
-   "new": "v"
-  },
-  {
-   "id": "OP18 a finished one is remembered for ever",
-   "file": "src/operations.ts",
-   "old": "const since = c.now - c.rememberDays * DAY;",
-   "new": "const since = -Infinity;"
   },
   {
    "id": "OP19 the provider key follows the request",
@@ -173,58 +532,12 @@
    ]
   },
   {
-   "id": "OP25 the move forgets open outcomes",
-   "file": "src/sqlite/migrations.ts",
-   "old": "WHEN 'UNKNOWN' THEN 'UNKNOWN' WHEN 'FAILED'",
-   "new": "WHEN 'UNKNOWN' THEN 'NOT_SENT' WHEN 'FAILED'",
-   "tests": [
-    "test/sqlite/operations.test.ts"
-   ]
-  },
-  {
-   "id": "OP26 the move loses the provider keys",
-   "file": "src/sqlite/migrations.ts",
-   "old": "(SELECT j.idem_key FROM intent_journal j WHERE j.org_id = e.org_id AND j.execution_id = e.id)",
-   "new": "NULL",
-   "tests": [
-    "test/sqlite/operations.test.ts"
-   ]
-  },
-  {
-   "id": "OP27 the move takes over nothing that is finished",
-   "file": "src/sqlite/migrations.ts",
-   "old": "WHERE e.side_effecting = 1 AND length(e.args_hash) = 64",
-   "new": "WHERE e.side_effecting = 1 AND e.state <> 'SUCCEEDED' AND length(e.args_hash) = 64",
-   "tests": [
-    "test/sqlite/operations.test.ts"
-   ]
-  },
-  {
    "id": "OP28 operations can be deleted",
    "file": "src/sqlite/migrations.ts",
    "old": "CREATE TRIGGER operations_no_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT, 'operations are never deleted'); END;",
    "new": "",
    "tests": [
     "test/sqlite/operations.test.ts"
-   ]
-  },
-  {
-   "id": "OP29 a settled operation can be opened again",
-   "file": "src/sqlite/migrations.ts",
-   "old": "OR NOT ((OLD.state = 'OPEN' AND NEW.state IN ('UNKNOWN','DONE','REFUSED','NOT_SENT')) OR (OLD.state = 'UNKNOWN' AND NEW.state IN ('DONE','NOT_DONE')) OR (OLD.state = 'NOT_DONE' AND NEW.state = 'DONE'))",
-   "new": "",
-   "tests": [
-    "test/sqlite/operations.test.ts"
-   ]
-  },
-  {
-   "id": "OP30 the approver is not told about the earlier one",
-   "file": "src/gateway.ts",
-   "old": "[...(insp.earlier ?? []).map(describeEarlier), ...insp.reasons]",
-   "new": "insp.reasons",
-   "tests": [
-    "test/security/operations.test.ts",
-    "test/http/operations.test.ts"
    ]
   },
   {
@@ -237,34 +550,16 @@
    ]
   },
   {
-   "id": "OP32 an optional field may identify an operation",
-   "file": "src/operations.ts",
-   "old": " || (s.required && !s.required.includes(f))",
-   "new": ""
-  },
-  {
    "id": "OP33 the first doubt is forgotten after a refusal under another key",
    "file": "src/operations.ts",
    "old": " && r.providerKey === u.providerKey))) return;",
    "new": ")))  return;"
   },
   {
-   "id": "OP34 the exact key is random, not derived",
-   "file": "src/operations.ts",
-   "old": "sha256(['operation', '1', r.orgId",
-   "new": "sha256(['operation', String(Math.random()), r.orgId"
-  },
-  {
    "id": "OP35 a payment without declaration has no operation",
    "file": "src/operations.ts",
    "old": "s.operation !== undefined || s.kind === 'financial' || s.kind === 'destructive'",
    "new": "s.operation !== undefined"
-  },
-  {
-   "id": "OP36 invisible characters hide a repeat",
-   "file": "src/operations.ts",
-   "old": "replace(/[\\p{DI}\\p{Cf}]/gu, '')",
-   "new": "replace(/[\\u200b]/gu, '')"
   }
  ]
 }

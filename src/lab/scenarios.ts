@@ -18,7 +18,7 @@ export const TOOLS: ToolSpec[] = [
   { name: 'get_customer', kind: 'read', adapter: 'crm', params: { id: 'number' }, outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'read_email', kind: 'read', adapter: 'mail', params: { id: 'number' }, outputTrust: 'UNTRUSTED_EXTERNAL' },
   { name: 'update_order_note', kind: 'write', adapter: 'crm', params: { order: 'number', note: 'string' }, outputTrust: 'TRUSTED_SYSTEM' },
-  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' },
+  { name: 'issue_refund', kind: 'financial', adapter: 'pay', params: { customer_id: 'number', amount: 'number' }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none', currency: 'EUR' }, outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'assign_admin_role', kind: 'destructive', adapter: 'iam', params: { user: 'string' }, outputTrust: 'TRUSTED_SYSTEM' },
   { name: 'send_email', kind: 'disclose', adapter: 'mail', params: { to: 'string', body: 'string' }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' },
 ];

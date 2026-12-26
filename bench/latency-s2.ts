@@ -21,7 +21,7 @@ const C = Number(concArg), N = Number(nArg), WARM = 300;
 const TOOLS: import('../src/types.ts').ToolSpec[] = [
   { name: 'get_customer', kind: 'read' as const, adapter: 'crm', params: { id: 'number' as const }, outputTrust: 'TRUSTED_SYSTEM' as const },
   { name: 'bulk_update', kind: 'write' as const, adapter: 'crm', params: { ids: 'array' as const }, countField: 'ids', outputTrust: 'TRUSTED_SYSTEM' as const },
-  { name: 'issue_refund', kind: 'financial' as const, adapter: 'pay', params: { customer_id: 'number' as const, amount: 'number' as const }, amountField: 'amount', outputTrust: 'TRUSTED_SYSTEM' as const },
+  { name: 'issue_refund', kind: 'financial' as const, adapter: 'pay', params: { customer_id: 'number' as const, amount: 'number' as const }, amountField: 'amount', operation: { identity: ['customer_id'], reference: 'none' as const, currency: 'EUR' }, outputTrust: 'TRUSTED_SYSTEM' as const },
   { name: 'send_email', kind: 'disclose' as const, adapter: 'mail', params: { to: 'string' as const, subject: 'string' as const, body: 'string' as const }, destinationField: 'to', outputTrust: 'TRUSTED_SYSTEM' as const },
 ];
 function makeFw(backend?: any) {

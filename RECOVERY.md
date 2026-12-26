@@ -28,4 +28,4 @@ This page says which guide to use. The guides themselves are not repeated here.
 4. Everything after that backup is missing. Compare the outside systems before you lift the kill switch.
 
 ## Limits
-A restore is not exactly-once: AIF cannot know what happened after the backup. An outside action already under way cannot be recalled.
+A restore is not exactly-once. AIF takes over the payments it wrote outside the database (`AIF_ANCHOR_DIR`); without that file it pays nothing until a person has compared with the provider (`docs/platform/IDEMPOTENCY.md`). Other outside actions after the backup are unknown to it. One already under way cannot be recalled.
