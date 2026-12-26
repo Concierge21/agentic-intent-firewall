@@ -931,7 +931,8 @@ export class Firewall {
       return e ? this.executions.get(executionId)! : { id: executionId, orgId, state: outcome };
     });
   }
-  private needsEvidence(o: OperationRecord): boolean { const s = this.registry.tool(o.orgId, o.tool); return !s || isOperation(s); }
+  /** A record this version made is one of a payment, deletion or declared operation, whatever its tool is called today. */
+  private needsEvidence(o: OperationRecord): boolean { if (o.origin === 'aif') return true; const s = this.registry.tool(o.orgId, o.tool); return !s || isOperation(s); }
   /** The history of payments and other operations, newest first, with everything a person said about them. */
   listOperations(userId: string, orgId: string, f: { tool?: string; state?: OperationState; limit?: number } = {}) {
     this.guard(userId, orgId, 'execution:read');

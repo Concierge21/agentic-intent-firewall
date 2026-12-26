@@ -44,7 +44,7 @@ export class ExecutionLedger implements LedgerPort {
   private ops = new Map<string, OperationRecord>();
   /** org + key -> execution ids */
   private opKeys = new Map<string, Set<string>>();
-  private opEvidence = new Map<string, Reconciliation[]>(); private opFiled = new Set<string>(); private opGaps: HistoryGap[] = [];
+  private opEvidence = new Map<string, Reconciliation[]>(); private opFiled = new Map<string, string>(); private opGaps: HistoryGap[] = [];
   private opSeq = new Map<string, number>();
   private put(o: OperationRecord, keys: readonly string[]): void { this.ops.set(o.executionId, o); if (!this.opSeq.has(o.executionId)) this.opSeq.set(o.executionId, this.opSeq.size); for (const k of keys) { const x = opKey(o.orgId, '', '', k); let l = this.opKeys.get(x); if (!l) this.opKeys.set(x, (l = new Set())); l.add(o.executionId); } }
   private copy(o: OperationRecord): OperationRecord { const e = this.opEvidence.get(o.executionId)?.at(-1); return structuredClone({ ...o, ...(e ? { evidence: e } : {}) }); }
@@ -70,10 +70,10 @@ export class ExecutionLedger implements LedgerPort {
   operationAnswered(executionId: string, answer: string): void { const o = this.ops.get(executionId); if (o) o.answer ??= answer; }
   addEvidence(executionId: string, e: Reconciliation): void { if (!this.ops.has(executionId)) throw new Error('no such operation'); this.opEvidence.set(executionId, [...(this.opEvidence.get(executionId) ?? []), structuredClone(e)]); }
   evidenceOf(executionId: string): Reconciliation[] { return structuredClone(this.opEvidence.get(executionId) ?? []); }
-  filed(orgId: string, tool: string, contract: string): boolean { return this.opFiled.has(opKey(orgId, contract, tool, '')); }
+  filed(orgId: string, tool: string, contract: string): boolean { return this.opFiled.get(opKey(orgId, '', tool, '')) === contract; }
   file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number {
     let n = 0; for (const o of [...this.ops.values()]) if (o.orgId === orgId && o.tool === tool) { this.put(o, keysFor(this.copy(o))); n++; }
-    this.opFiled.add(opKey(orgId, contract, tool, '')); return n;
+    this.opFiled.set(opKey(orgId, '', tool, ''), contract); return n;
   }
   openGap(g: HistoryGap): void { this.opGaps.push(structuredClone(g)); }
   gaps(orgId: string): HistoryGap[] { return structuredClone(this.opGaps.filter((g) => g.orgId === orgId)); }

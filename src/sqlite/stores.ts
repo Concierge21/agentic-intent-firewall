@@ -326,7 +326,7 @@ export class SqliteLedger implements LedgerPort {
   file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number {
     return this.db.tx(() => {
       const l = this.db.all<Row>('SELECT * FROM operations WHERE org_id=? AND tool=?', orgId, tool); for (const r of l) this.fileUnder(orgId, r.execution_id, keysFor(this.op(r)));
-      this.db.run('INSERT OR IGNORE INTO operation_contracts (org_id,tool,contract) VALUES (?,?,?)', orgId, tool, contract); return l.length;
+      this.db.run('DELETE FROM operation_contracts WHERE org_id=? AND tool=?', orgId, tool); this.db.run('INSERT INTO operation_contracts (org_id,tool,contract) VALUES (?,?,?)', orgId, tool, contract); return l.length;
     });
   }
   openGap(g: HistoryGap): void { this.db.tx(() => { this.db.run('INSERT INTO history_gaps (id,org_id,reason,known_until,found_at,closed_at,closed_by,evidence) VALUES (?,?,?,?,?,?,?,?)', g.id, g.orgId, g.reason, g.knownUntil, g.foundAt, g.closedAt, g.closedBy, g.evidence && J(g.evidence)); this.db.guard?.touch('gap', g.id); }); }

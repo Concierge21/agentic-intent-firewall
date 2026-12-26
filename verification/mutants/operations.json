@@ -192,6 +192,24 @@
    ]
   },
   {
+   "id": "PH16 a contract that comes back does not know what was paid in between [sqlite]",
+   "file": "src/sqlite/stores.ts",
+   "old": "this.db.run('DELETE FROM operation_contracts WHERE org_id=? AND tool=?', orgId, tool); this.db.run('INSERT INTO",
+   "new": "this.db.run('INSERT OR IGNORE INTO"
+  },
+  {
+   "id": "PH17 a contract that comes back does not know what was paid in between [memory]",
+   "file": "src/executions.ts",
+   "old": "return this.opFiled.get(opKey(orgId, '', tool, '')) === contract; }",
+   "new": "return this.opFiled.has(opKey(orgId, '', tool, '')); }"
+  },
+  {
+   "id": "PU13 evidence is asked for only while the tool is called a payment",
+   "file": "src/gateway.ts",
+   "old": "if (o.origin === 'aif') return true; ",
+   "new": ""
+  },
+  {
    "id": "PU1 an unknown or open one stops nobody",
    "file": "src/operations.ts",
    "old": "let stop = open && stopFor(open);",

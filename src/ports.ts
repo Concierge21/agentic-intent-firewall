@@ -90,7 +90,7 @@ export interface LedgerPort {
   operationAnswered(executionId: string, answer: string): void;
   addEvidence(executionId: string, e: Reconciliation): void;
   evidenceOf(executionId: string): Reconciliation[];
-  /** Have all records of this tool been filed under this contract? */
+  /** Have all records of this tool been filed under this contract? Only the last one counts: what is paid under another one in between has to be filed again. */
   filed(orgId: string, tool: string, contract: string): boolean;
   file(orgId: string, tool: string, contract: string, keysFor: (r: OperationRecord) => readonly string[]): number;
   openGap(g: HistoryGap): void;

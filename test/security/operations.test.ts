@@ -232,6 +232,14 @@ both('changing the contract does not make AIF forget', {}, async (x) => {
   }
   assert.equal(x.paid.length, 2);
 });
+both('a contract that is changed and changed back knows what was paid in between', {}, async (x) => {
+  x.fw.registry.addUser('orgA', 'admin2A', 'ORG_ADMIN'); const second = { loosenApprovedBy: 'admin2A' }, a = x.agent('one'); x.fw.registerTool(x.A.admin, 'orgA', { ...SUPPLIER, operation: { identity: ['supplier'], reference: 'none', currency: 'currency' } }, second);
+  assert.equal(code(await a.ask({ invoice: 'INV-5' })), 'EXECUTED'); x.fw.registerTool(x.A.admin, 'orgA', SUPPLIER, second); assert.equal(code(await a.ask({ invoice: 'INV-5', amount: 60 })), 'PENDING_APPROVAL:REPEAT_WITH_CHANGES'); assert.equal(x.paid.length, 1);
+});
+both('a payment whose outcome is unknown needs evidence also after its tool has been declared to be something else', {}, async (x) => {
+  x.answers('lost'); const a = x.agent('one'); await a.ask(); x.older({ ...SUPPLIER, name: 'send_payment', kind: 'write', operation: undefined }); x.clock.t += LATER;
+  for (const as of ['FAILED', 'SUCCEEDED'] as const) assert.throws(() => x.fw.resolveExecution(x.A.admin, 'orgA', x.unknown(), as, 'a note alone'), { code: 'INVALID' }); x.settle('SUCCEEDED');
+});
 both('while a tool has no contract its earlier payments could be anything of that amount; with a contract it is known again what they were', {}, async (x) => {
   const a = x.agent('one'); assert.equal(code(await a.ask()), 'EXECUTED'); x.older(bare()); const other = () => a.use('quick_pay', { to_whom: 'Delta', amount: 50 });
   const h = await other(); assert.equal(code(h), 'PENDING_APPROVAL:POSSIBLE_REPEAT'); assert.match((x.fw.getApproval(x.A.approver, 'orgA', h.approvalId!) as any).summary.reasons[0], /what else it was is no longer known/); assert.equal(code(await a.use('quick_pay', { to_whom: 'Echo', amount: 51 })), 'EXECUTED', 'another amount is another payment');
