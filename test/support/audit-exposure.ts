@@ -28,7 +28,7 @@ function decoded(s: string): string[] {
   for (const [m] of s.matchAll(/(?:[0-9a-f][\s:]?){12,}/gi)) for (let i = 0; i < 2; i++) out.push(Buffer.from(m.replace(/[\s:]/g, '').slice(i), 'hex').toString('utf8'));
   return out;
 }
-const shows = (s: string, n: string, depth = 3): boolean => { const c = compact(s); return c.includes(n) || c.includes([...n].reverse().join('')) || (depth > 0 && decoded(s).some((x) => shows(x, n, depth - 1))); };
+export const shows = (s: string, n: string, depth = 3): boolean => { const c = compact(s); return c.includes(n) || c.includes([...n].reverse().join('')) || (depth > 0 && decoded(s).some((x) => shows(x, n, depth - 1))); };
 /** The form is right, but the number was only filled up to it: agt_000000104711. */
 const filledUp = (s: string, n: string) => { const body = s.replace(/^k2:.*:|^[a-z]+_/, ''); return body.includes(n) && new Set(body.replace(n, '')).size <= 1; };
 

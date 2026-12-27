@@ -1,0 +1,130 @@
+{
+ "tests": [
+  "test/session3/notice-exposure.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "NX1 the whole notice is searched again, so chance raises an alarm",
+   "file": "test/support/notice-exposure.ts",
+   "old": "if (Object.hasOwn(own, path) && v === own[path]) return '';",
+   "new": ""
+  },
+  {
+   "id": "NX2 any id is accepted in its field",
+   "file": "test/support/notice-exposure.ts",
+   "old": "&& v === own[path]) return '';",
+   "new": ") return '';"
+  },
+  {
+   "id": "NX3 the known id is accepted everywhere",
+   "file": "test/support/notice-exposure.ts",
+   "old": "Object.hasOwn(own, path) && v === own[path]",
+   "new": "Object.values(own).some((x) => s.includes(x))"
+  },
+  {
+   "id": "NX4 field names are not searched",
+   "file": "test/support/notice-exposure.ts",
+   "old": "if (!Array.isArray(v) && has(k)) hit(p);",
+   "new": ""
+  },
+  {
+   "id": "NX5 a new field is accepted",
+   "file": "test/support/notice-exposure.ts",
+   "old": "if (!FIELDS.includes(k)) hit(k);",
+   "new": "if (false) hit(k);"
+  },
+  {
+   "id": "NX6 pieces are not joined",
+   "file": "test/support/notice-exposure.ts",
+   "old": "if (found.size === before && has(all)) hit(path); return all;",
+   "new": "return all;"
+  },
+  {
+   "id": "NX7 the signature is not checked",
+   "file": "test/support/notice-exposure.ts",
+   "old": "k === 'x-aif-signature' ? v !==",
+   "new": "k === 'x-aif-signature' ? false && v !=="
+  },
+  {
+   "id": "NX8 other headers are not searched",
+   "file": "test/support/notice-exposure.ts",
+   "old": ": has(k) || has(String(v))) hit(k)",
+   "new": ": false) hit(k)"
+  },
+  {
+   "id": "NX9 capital letters hide a word",
+   "file": "test/support/notice-exposure.ts",
+   "old": "|| shows(s.toLowerCase(), x.toLowerCase())",
+   "new": ""
+  },
+  {
+   "id": "NX10 nothing to look for is fine",
+   "file": "test/support/notice-exposure.ts",
+   "old": "!wanted.length || wanted.some((x) => x.length < 3)",
+   "new": "false"
+  },
+  {
+   "id": "NX11 a body that is no notice is accepted",
+   "file": "test/support/notice-exposure.ts",
+   "old": " || JSON.stringify(body) !== n.body",
+   "new": ""
+  },
+  {
+   "id": "NX12 the report repeats the value",
+   "file": "test/support/notice-exposure.ts",
+   "old": "has(p) ? '(field name)' : p || '(notice)'",
+   "new": "p || '(notice)'"
+  },
+  {
+   "id": "NX13 an id given by the test is not looked at",
+   "file": "test/support/notice-exposure.ts",
+   "old": "if (!r.test(own[k])) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "NT1 the notifier sends the arguments",
+   "file": "src/notifier.ts",
+   "old": "agentId: a.agentId, tool: a.tool,",
+   "new": "agentId: a.agentId, tool: a.tool, args: a.args,",
+   "tests": [
+    "test/session3/criteria-negative.test.ts"
+   ]
+  },
+  {
+   "id": "NT2 the notifier sends the amount in the risk",
+   "file": "src/notifier.ts",
+   "old": "risk: (a as any).summary?.risk,",
+   "new": "risk: `${(a as any).summary?.risk} ${a.args?.amount}`,",
+   "tests": [
+    "test/session3/criteria-negative.test.ts"
+   ]
+  },
+  {
+   "id": "NT3 the notifier sends the customer number coded",
+   "file": "src/notifier.ts",
+   "old": "agentId: a.agentId, tool: a.tool,",
+   "new": "agentId: a.agentId, tool: a.tool + ' ' + Buffer.from('for ' + a.args?.customer_id).toString('base64'),",
+   "tests": [
+    "test/session3/criteria-negative.test.ts"
+   ]
+  },
+  {
+   "id": "NT4 the notifier sends the names of the arguments",
+   "file": "src/notifier.ts",
+   "old": "String(r).slice(0, 120))",
+   "new": "String(r).slice(0, 80) + Object.keys(a.args ?? {}).join())",
+   "tests": [
+    "test/session3/criteria-negative.test.ts"
+   ]
+  },
+  {
+   "id": "NT5 the notifier signs something else",
+   "file": "src/notifier.ts",
+   "old": ".update(body).digest",
+   "new": ".update(body + ' ').digest",
+   "tests": [
+    "test/session3/criteria-negative.test.ts"
+   ]
+  }
+ ]
+}
