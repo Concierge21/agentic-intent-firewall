@@ -95,7 +95,16 @@ Older tests changed: the notifier now needs `orgId`; two tests used invented num
 
 The attack suite found one mistake in the new code before it was committed: an answer of a channel that breaks when it is read carried its error message past the boundary. Repaired.
 
-The complete suites run on the commit that adds this file; the next commit writes their results here.
+Complete runs on commit `281ce57`, each in a fresh clone with `npm ci`:
+
+| Run | Result |
+|---|---|
+| Administrator (root), with boundary and payments | 997 of 997, none skipped |
+| Ordinary user | 985 passed, 12 skipped (they need root and pass in the run above) |
+| SQLite once more / dashboard / examples / build and types | 68 of 68 / 29 of 29 / 4 of 4 / passed |
+| GitHub, [run 52085961631](https://github.com/Concierge21/agentic-intent-firewall/actions/runs/52085961631) | root passed, **ordinary user failed** in one test |
+
+The failure on GitHub was no leak. A test tried times until the signature contained `450`; about once in 100 runs the time contained it itself (TST-3, also on `main`). Now the key is changed and not the time: 100 repeats without a failure. The commit after `281ce57` changes only tests and documents, not `src/`. All complete runs are repeated on it; those results and the run on GitHub are named in the report to the owner, because a commit cannot contain its own result.
 
 ## 8. Sabotage
 
@@ -104,6 +113,8 @@ The complete suites run on the commit that adds this file; the next commit write
 Two of the 62 are noticed **only by a test that reads the source** (C2, C3): each check of the bytes is backed by the others, so without it nothing changes that one could see from outside.
 
 `notice-exposure.json` was fitted to the new notice: 18 of 18. The former set is kept in `verification/mutants/retired/`.
+
+All 25 sets of the repository were run: 642 sabotages, 640 noticed. The two others were known before and are protected twice (AR11, DD49). In the first round the disk was full of test folders from the author's own runs; every set from there on was repeated completely with free space. AA11 had survived in that round by a gap in a test, older than this work (TST-4); it is noticed now.
 
 ## 9. Speed
 
