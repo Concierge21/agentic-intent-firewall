@@ -1560,8 +1560,8 @@ export class Firewall {
     // 2. ...so that the commit itself (claims + state changes + audit) is ONE synchronous step with no await inside.
     const r = await this.backend.txDurable(() => this.commitSync(req, insp, correlationId, impact));   // S3: group commit (durable before return)
     // 3. notification is best-effort and honest: its result is recorded, never assumed. Only the boundary turns the approval into something that leaves AIF.
-    if (r.notify && spec) {
-      const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());
+    if (r.notify) {
+      const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());
       if (n.notice.decision === 'REFUSED') this.audit.append(orgId, 'notification.refused', correlationId, { agentId: agent.id, approvalId: r.notify.id, event: 'approval.requested', code: n.notice.code, schema: n.notice.schema, note: 'nothing was sent; the approval is unchanged' }, this.now());
       this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: r.notify.id, tool: r.notify.tool, notifier: n.notifier, notifierMode: n.notifierMode, delivered: n.delivered, detail: n.detail, notice: n.notice, expiresAt: r.notify.expiresAt, impact: r.notify.summary.impact }, this.now());
     }

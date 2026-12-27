@@ -73,11 +73,13 @@ export function openNotice(n: ReleasedNotice, orgId: string): string {
   const org = n && typeof n === 'object' ? released.get(n) : undefined; if (org === undefined) refuse('NOT_RELEASED'); if (org !== orgId) refuse('WRONG_ORGANIZATION');
   const body = n.body; checkWire(body); return body;
 }
+/** What the gateway knows. Without a kind (the tool is not described) nothing is sent, and the audit says so. */
+export interface ApprovalEvent { approval: Approval; kind: ToolKind | undefined }
 /** The internal event becomes a notice, or nothing. Every field is named here one by one; nothing is copied over. */
-export function releaseApproval(ev: { approval: Approval; kind: ToolKind }, now: number): ReleasedNotice {
+export function releaseApproval(ev: ApprovalEvent, now: number): ReleasedNotice {
   try {
     const a = ev.approval; classified(a, APPROVAL_FIELDS); classified(a.summary, SUMMARY_FIELDS); if (a.status !== 'PENDING') refuse('NOT_PENDING'); if (typeof a.orgId !== 'string' || !a.orgId) refuse('WRONG_ORGANIZATION');
-    const notice: ApprovalNotice = { v: NOTICE_VERSION, id: 'ntf_' + randomBytes(16).toString('hex'), event: 'approval.requested', workflow: a.id, status: 'PENDING', approvalRequired: true, at: now, expiresAt: a.expiresAt, category: ev.kind, risk: a.summary.risk as Risk, details: WHERE };
+    const notice: ApprovalNotice = { v: NOTICE_VERSION, id: 'ntf_' + randomBytes(16).toString('hex'), event: 'approval.requested', workflow: a.id, status: 'PENDING', approvalRequired: true, at: now, expiresAt: a.expiresAt, category: ev.kind as ToolKind, risk: a.summary.risk as Risk, details: WHERE };
     if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');
     const out: ReleasedNotice = Object.freeze({ id: notice.id, body: JSON.stringify(notice) }); checkWire(out.body); released.set(out, a.orgId); return out;
   } catch (e) { throw e instanceof NotificationRefused ? e : new NotificationRefused('BOUNDARY_FAILED'); }      // the first message may contain the value it failed on
@@ -118,7 +120,7 @@ export class NotificationBoundary {
   }
   status(orgId: string): { name: string; mode: string } { const c = this.channels.get(orgId); return c ? { name: c.name, mode: c.mode } : { name: 'none', mode: 'unconfigured' }; }
   /** Never throws and never waits for ever: what happens to a notice changes nothing about the approval. */
-  async approvalRequested(ev: { approval: Approval; kind: ToolKind }, now: number): Promise<NoticeOutcome> {
+  async approvalRequested(ev: ApprovalEvent, now: number): Promise<NoticeOutcome> {
     let c: { name: string; mode: 'live'; to: Notifier } | undefined; try { c = this.channels.get(ev.approval.orgId); } catch { /* unclear whose it is: no channel */ }
     const base = { notifier: c?.name ?? 'none', notifierMode: c?.mode ?? 'unconfigured' };
     if (!c) return { ...base, delivered: false, detail: 'no notification channel configured', notice: { decision: 'NO_CHANNEL', schema: NOTICE_VERSION } };

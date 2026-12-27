@@ -442,8 +442,8 @@
   {
    "id": "R1 the gateway hands the approval to the channel",
    "file": "src/gateway.ts",
-   "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());",
-   "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+   "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());",
+   "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
   },
   {
    "id": "R2 the webhook sends whatever it gets",
@@ -456,8 +456,8 @@
    "edits": [
     {
      "file": "src/gateway.ts",
-     "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());",
-     "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+     "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());",
+     "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
     },
     {
      "file": "src/notifier.ts",

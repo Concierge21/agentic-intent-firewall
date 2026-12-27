@@ -82,9 +82,9 @@ Host Manager: 9 kinds of alert with 12 fixed sentences, checked when sent, so an
 
 | Group | Attack | Legitimate |
 |---|---|---|
-| 1. Values | 27 values (amounts, names, invoice, customer, phone, e-mail, account, key, token, Arabic, Chinese, invisible characters, wide digits, URL, Base64, JSON, escapes, line break, 200,000 characters, ...) in every field, also in pieces and cut off; the same through the engine, in memory and SQLite | the same notice leaves each time; at least 30 approvals announced; all 28 pairs of category and risk |
+| 1. Values | 29 values (amounts, names, invoice, customer, phone, e-mail, account, key, token, Arabic, Chinese, invisible characters, wide digits, URL, Base64, JSON, escapes, line break, 200,000 characters, ...) in every field, also in pieces and cut off; the same through the engine, in memory and SQLite | the same notice leaves each time; at least 30 approvals announced; all 28 pairs of category and risk |
 | 2. Ways | 4 contract deviations, 5 kinds of repeats, unknown outcome, decisions | the approver sees the reasons and each state in AIF |
-| 3. In doubt | 8 broken or unknown approvals, 24 changed notices | the approval then works without a notice; the next one is announced |
+| 3. In doubt | 8 broken or unknown approvals, 26 changed notices | the approval then works without a notice; the next one is announced |
 | 4. Channels | raw event, copies, changed notices, 8 bad answers and errors, one that never answers, bad addresses | a real channel gets and sends it |
 | 5. Organizations | A does not hear of B, also not when the channel renames itself | each hears of its own |
 | 6. No permission | notice, signature and secret used to sign in and approve, other organization, wrong role, changed and repeated notices, 40 at once | the approver approves; every approval announced once per request |
