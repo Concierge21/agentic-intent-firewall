@@ -4,8 +4,9 @@ import { canaryPrint, findCanaries, makeCanary } from './canary.ts';
 import { guardFor, runGuarded } from './netguard.ts';
 import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256 } from './crypto.ts';
 import { Keyring } from './keyring.ts';
-import { UnconfiguredNotifier } from './approvals.ts';
-import type { Approval, Notifier } from './approvals.ts';
+import { NotificationBoundary } from './notification-boundary.ts';
+import type { Notifier } from './notification-boundary.ts';
+import type { Approval } from './approvals.ts';
 import { Containment } from './containment.ts';
 import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, termsOf, validateDlpPolicy } from './dlp.ts';
 import type { DlpPolicy } from './dlp.ts';
@@ -103,7 +104,7 @@ export interface FirewallOptions {
   /** Session 3: purpose-separated, rotatable keys for tokens, audit and checkpoints (src/keyring.ts). Without it: legacy single-key mode. Pass the SAME keyring to the backend. */
   keyring?: Keyring;
   now?: () => number;
-  notifier?: Notifier;
+  /** ways out for notices, each for ONE organization. They get finished notices without any content (src/notification-boundary.ts) */ notifier?: Notifier | readonly Notifier[];
   execTokenTtlMs?: number; approvalTtlMs?: number; sessionTtlMs?: number; adapterTimeoutMs?: number;
   rateLimitPerMinute?: number; loopThreshold?: number; breakerThreshold?: number; breakerWindowMs?: number;
   /** Session 3 (criteria 10, 12): failed/UNKNOWN executions of side-effecting tools per adapter within breakerWindowMs that open the adapter breaker (default 5). */
@@ -214,13 +215,13 @@ export class Firewall {
   private now: () => number;
   private attested = new Map<string, { cls: ProviderClass; evidenceRef: string }>();
   private o: Required<Omit<FirewallOptions, 'signingKey' | 'keyring' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs' | 'legacyAgentKeys'>> & Pick<FirewallOptions, 'intentJudge'>;
-  private notifier: Notifier; private creds: CredentialAuthority; private legacyUntil?: number;
+  private notices: NotificationBoundary; private creds: CredentialAuthority; private legacyUntil?: number;
 
   constructor(opts: FirewallOptions) {
     validateSigningKey(opts.signingKey);                    // ONE rule for library and CLI (src/keys.ts): >= 32 chars/bytes, no placeholders
     this.key = opts.signingKey; this.now = opts.now ?? Date.now;
     this.kr = opts.keyring ?? Keyring.legacy(opts.signingKey);
-    this.notifier = opts.notifier ?? new UnconfiguredNotifier();
+    this.notices = new NotificationBoundary(opts.notifier);
     this.o = {
       execTokenTtlMs: opts.execTokenTtlMs ?? 30_000, approvalTtlMs: opts.approvalTtlMs ?? 15 * 60_000, sessionTtlMs: opts.sessionTtlMs ?? 3_600_000,
       adapterTimeoutMs: opts.adapterTimeoutMs ?? 10_000, rateLimitPerMinute: opts.rateLimitPerMinute ?? 60,
@@ -1253,7 +1254,7 @@ export class Firewall {
     this.guard(userId, orgId, 'audit:read');
     let fresh: { blocked: boolean; status: string } = { blocked: false, status: 'FRESH' };
     try { const r = this.backend.restoreState?.(); if (r) fresh = { blocked: r.blocked, status: r.status }; } catch { fresh = { blocked: true, status: 'UNKNOWN' }; }
-    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: { name: this.notifier.name, mode: this.notifier.mode }, agentIsolation: this.isolationStatus(), agentCredentials: { ttlMs: this.o.agentCredentialTtlMs, oldKeys: this.legacyUntil !== undefined && this.now() < this.legacyUntil ? `accepted for enrollment until ${new Date(this.legacyUntil).toISOString()}` : 'refused' } };
+    return { backend: this.backend.kind, readOnly: !!this.backend.readOnly, freshness: fresh, adapters: this.adapterStatus(), notifier: this.notices.status(orgId), agentIsolation: this.isolationStatus(), agentCredentials: { ttlMs: this.o.agentCredentialTtlMs, oldKeys: this.legacyUntil !== undefined && this.now() < this.legacyUntil ? `accepted for enrollment until ${new Date(this.legacyUntil).toISOString()}` : 'refused' } };
   }
   /** Unauthenticated liveness: true only when enforcement could run (backend reachable and provably current). */
   healthy(): boolean {
@@ -1558,11 +1559,11 @@ export class Firewall {
       impact = await assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter));
     // 2. ...so that the commit itself (claims + state changes + audit) is ONE synchronous step with no await inside.
     const r = await this.backend.txDurable(() => this.commitSync(req, insp, correlationId, impact));   // S3: group commit (durable before return)
-    // 3. notification is best-effort and honest: its result is recorded, never assumed.
-    if (r.notify) {
-      let n = { delivered: false, detail: 'notifier error' };
-      try { n = await this.notifier.notify(r.notify); } catch { /* recorded as undelivered */ }
-      this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: r.notify.id, tool: r.notify.tool, notifier: this.notifier.name, notifierMode: this.notifier.mode, delivered: n.delivered, detail: n.detail, expiresAt: r.notify.expiresAt, impact: r.notify.summary.impact }, this.now());
+    // 3. notification is best-effort and honest: its result is recorded, never assumed. Only the boundary turns the approval into something that leaves AIF.
+    if (r.notify && spec) {
+      const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());
+      if (n.notice.decision === 'REFUSED') this.audit.append(orgId, 'notification.refused', correlationId, { agentId: agent.id, approvalId: r.notify.id, event: 'approval.requested', code: n.notice.code, schema: n.notice.schema, note: 'nothing was sent; the approval is unchanged' }, this.now());
+      this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: r.notify.id, tool: r.notify.tool, notifier: n.notifier, notifierMode: n.notifierMode, delivered: n.delivered, detail: n.detail, notice: n.notice, expiresAt: r.notify.expiresAt, impact: r.notify.summary.impact }, this.now());
     }
     return { decision: insp.decision, status: r.status, correlationId, risk: insp.risk, reasons: insp.reasons, findings: insp.findings, approvalId: r.approvalId, execToken: r.execToken,
       explanation: explain({ decision: insp.decision, agent: agent.name, tool: req.tool, risk: insp.risk, reasons: insp.reasons, findings: insp.findings }) };

@@ -48,7 +48,7 @@ None is needed for local use, and none was added to `package.json`.
 | Tailscale (optional) | Private network, HTTPS name, optional public address | Its account controls who is in the network; Funnel is a beta feature | Modes B and "Funnel" off |
 | cloudflared (optional) | Public address | Reads traffic; the quick kind has no uptime promise | Cloudflare modes off |
 | `one.one.one.one`, `dns.google` | Tells whether there is internet: opens and closes a connection, sends nothing | They see your address. Change or switch off under `connectivity` in `host/config.json` | Internet shows "Not checked" |
-| Your webhook (optional) | Alerts | It learns when AIF starts, fails or is opened to remote access | No alerts |
+| Your webhook (optional) | Alerts | It learns when AIF starts, fails or is opened to remote access, in one of 12 fixed sentences; no names, numbers or causes | No alerts |
 
 ## Changes to existing parts
 

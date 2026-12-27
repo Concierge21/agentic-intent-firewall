@@ -148,15 +148,15 @@ test('C11: webhook notifier: retries transient failures, reports exact delivery,
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)).on('end', () => { notices.push({ body: b, headers: q.headers }); n++; r.writeHead(n < 3 ? 503 : 200).end(); }); });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok)); const port = (srv.address() as any).port;
   try {
-    const notifier = new WebhookNotifier({ url: `http://127.0.0.1:${port}/hook`, secret, backoffMs: 5 });
+    const notifier = new WebhookNotifier({ url: `http://127.0.0.1:${port}/hook`, secret, orgId: 'orgA', backoffMs: 5 });
     const w = world({ fw: { notifier } }); const s = w.session();
     const p = await w.call(s.id, 'issue_refund', { customer_id: 104711, amount: 450.75 }, { idempotencyKey: 'notify-1' });
     assert.equal(p.status, 'PENDING_APPROVAL'); assert.equal(n, 3, 'two 503s then delivered');
     const rec = w.fw.audit.query('orgA', { type: 'approval.requested' }).at(-1)!.data as any;
     assert.equal(rec.delivered, true); assert.equal(rec.notifier, 'webhook');
-    assert.equal(notices.length, 3); for (const x of notices) assert.deepEqual(noticeExposures(x, { approvalId: p.approvalId!, agentId: w.agentId, secret }, [450, 450.75, 104711, 'customer_id', 'notify-1']), [], 'the notice carries no arguments');
+    assert.equal(notices.length, 3); for (const x of notices) assert.deepEqual(noticeExposures(x, { approvalId: p.approvalId!, noticeId: rec.notice.id, secret }, [450, 450.75, 104711, 'customer_id', 'notify-1']), [], 'the notice carries no arguments');
     assert.equal(w.pay.calls.length, 0, 'a delivered notification executes nothing');
-    const dead = new WebhookNotifier({ url: `http://127.0.0.1:1/hook`, secret: 'webhook-secret-0123456789', attempts: 2, backoffMs: 1 });
+    const dead = new WebhookNotifier({ url: `http://127.0.0.1:1/hook`, secret: 'webhook-secret-0123456789', orgId: 'orgA', attempts: 2, backoffMs: 1 });
     const w2 = world({ fw: { notifier: dead } }); const s2 = w2.session(); await w2.refund(s2.id, 450, 'notify-2');
     assert.equal((w2.fw.audit.query('orgA', { type: 'approval.requested' }).at(-1)!.data as any).delivered, false, 'an undelivered notice is recorded as undelivered');
   } finally { srv.close(); }

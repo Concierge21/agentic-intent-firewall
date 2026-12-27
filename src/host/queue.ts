@@ -6,6 +6,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { createHmac, randomUUID } from 'node:crypto';
+import { NotificationRefused, releaseHostAlert } from '../notification-boundary.ts';
 export const RETRY_SAFE: readonly string[] = Object.freeze(['alert.webhook']);
 export class NotRetrySafe extends Error {}
 export interface QueueItem { id: string; kind: string; payload: any; createdAt: number; attempts: number; nextAt: number; lastError: string | null }
@@ -33,6 +34,7 @@ export class OfflineQueue {
         if (this.now() - Number(x.created_at) > MAX_AGE) { drop('too old to be useful'); continue; }
         try { await send({ id: x.id, kind: x.kind, payload: JSON.parse(x.payload), createdAt: Number(x.created_at), attempts: Number(x.attempts), nextAt: Number(x.next_at), lastError: x.last_error }); this.db.prepare("UPDATE q SET state='sent', attempts=attempts+1, last_error=NULL WHERE id=?").run(x.id); r.sent++; }
         catch (e) {
+          if (e instanceof NotificationRefused) { drop(e.message); continue; }      // trying again would not change it, and the others must not wait for it
           const n = Number(x.attempts) + 1; const msg = String((e as Error).message).slice(0, 160); r.failed++;
           if (n >= MAX_ATTEMPTS) drop(`gave up after ${n} attempts: ${msg}`); else this.db.prepare('UPDATE q SET attempts=?, next_at=?, last_error=? WHERE id=?').run(n, this.now() + Math.min(3_600_000, 5000 * 2 ** n), msg, x.id);
           break;
@@ -45,9 +47,9 @@ export class OfflineQueue {
   dueNow(): void { this.db.prepare("UPDATE q SET next_at=? WHERE state='queued'").run(this.now()); }
   close(): void { this.db.close(); }
 }
-/** Signed alert to the owner's own webhook. The same delivery id is used on every attempt. */
+/** Signed alert to the owner's own webhook. The same delivery id is used on every attempt. The notification boundary writes the text. */
 export async function sendAlert(i: QueueItem, url: string, secret: string, f: typeof fetch = fetch): Promise<void> {
-  const body = JSON.stringify({ deliveryId: i.id, ...i.payload, createdAt: new Date(i.createdAt).toISOString() });
+  const body = releaseHostAlert(i);
   const r = await f(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'x-aif-delivery-id': i.id, 'x-aif-signature': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex') }, body, signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }

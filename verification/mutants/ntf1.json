@@ -1,0 +1,575 @@
+{
+ "tests": [
+  "test/security/ntf1.test.ts"
+ ],
+ "mutants": [
+  {
+   "id": "A1 the list of allowed fields is gone",
+   "file": "src/notification-boundary.ts",
+   "old": "keys.length === wanted.length && ",
+   "new": ""
+  },
+  {
+   "id": "A2 the whole event is written out, the last check still stands",
+   "file": "src/notification-boundary.ts",
+   "old": "body: JSON.stringify(notice)",
+   "new": "body: JSON.stringify(a)"
+  },
+  {
+   "id": "A3 the whole event is written out and no check of the bytes is left",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "body: JSON.stringify(notice)",
+     "new": "body: JSON.stringify(a)"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A4 approval reasons leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, reasons: a.summary.reasons } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A5 payment amounts leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, amount: a.args.amount } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A6 the earlier payment leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, earlier: a.summary.earlier } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A7 the name of the tool leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, tool: a.tool } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A8 the agent leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, agentId: a.agentId } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A9 the arguments, coded leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, ref: Buffer.from(JSON.stringify(a.args)).toString('base64') } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A10 the first letters of a reason leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, hint: String(a.summary.reasons[0]).slice(0, 12) } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A11 the mark of the exact operation leave, with every check off",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, hash: a.bindingHash } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "A12 a new field in the notice, the checks still stand",
+   "file": "src/notification-boundary.ts",
+   "old": "risk: a.summary.risk as Risk, details: WHERE };",
+   "new": "risk: a.summary.risk as Risk, details: WHERE, reasons: a.summary.reasons } as any;"
+  },
+  {
+   "id": "C1 the notice is not checked before it is written",
+   "file": "src/notification-boundary.ts",
+   "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+   "new": ""
+  },
+  {
+   "id": "C2 the bytes are not checked when released",
+   "file": "src/notification-boundary.ts",
+   "old": "checkWire(out.body); released.set(out, a.orgId);",
+   "new": "released.set(out, a.orgId);"
+  },
+  {
+   "id": "C3 the bytes are not checked before sending",
+   "file": "src/notification-boundary.ts",
+   "old": "checkWire(body); return body;",
+   "new": "return body;"
+  },
+  {
+   "id": "C4 the bytes may be written another way",
+   "file": "src/notification-boundary.ts",
+   "old": " || JSON.stringify(o) !== body",
+   "new": ""
+  },
+  {
+   "id": "C5 a notice of any length",
+   "file": "src/notification-boundary.ts",
+   "old": "if (Buffer.byteLength(body) > MAX_NOTICE_BYTES) refuse('TOO_LARGE');",
+   "new": ""
+  },
+  {
+   "id": "C6 any number is a time",
+   "file": "src/notification-boundary.ts",
+   "old": "Number.isSafeInteger(v) && (v as number) >= 1_500_000_000_000 && (v as number) < 4_102_444_800_000",
+   "new": "typeof v === 'number'"
+  },
+  {
+   "id": "C7 any text after the sentence",
+   "file": "src/notification-boundary.ts",
+   "old": "risk: listed(RISKS), details: is(WHERE),",
+   "new": "risk: listed(RISKS), details: (v) => String(v).startsWith(WHERE),"
+  },
+  {
+   "id": "C8 any risk",
+   "file": "src/notification-boundary.ts",
+   "old": "risk: listed(RISKS), details",
+   "new": "risk: () => true, details"
+  },
+  {
+   "id": "C9 any category",
+   "file": "src/notification-boundary.ts",
+   "old": "category: listed(KINDS)",
+   "new": "category: () => true"
+  },
+  {
+   "id": "C10 any reference",
+   "file": "src/notification-boundary.ts",
+   "old": "workflow: form(/^apr_[0-9a-f]{16}$/)",
+   "new": "workflow: form(/^apr_/)"
+  },
+  {
+   "id": "C11 inherited words count as listed",
+   "file": "src/notification-boundary.ts",
+   "old": "typeof v === 'string' && Object.hasOwn(t, v)",
+   "new": "typeof v === 'string' && v in t"
+  },
+  {
+   "id": "C12 an unknown field of the approval is accepted",
+   "file": "src/notification-boundary.ts",
+   "old": "if (typeof k !== 'string' || !Object.hasOwn(table, k)) refuse('UNCLASSIFIED_FIELD');",
+   "new": "void k;"
+  },
+  {
+   "id": "C13 only visible fields are looked at",
+   "file": "src/notification-boundary.ts",
+   "old": "for (const k of Reflect.ownKeys(o as object)) if",
+   "new": "for (const k of Object.keys(o as object)) if"
+  },
+  {
+   "id": "C14 the fields below are not looked at",
+   "file": "src/notification-boundary.ts",
+   "old": "classified(a.summary, SUMMARY_FIELDS);",
+   "new": ""
+  },
+  {
+   "id": "C15 a decided approval is announced as open",
+   "file": "src/notification-boundary.ts",
+   "old": "if (a.status !== 'PENDING') refuse('NOT_PENDING');",
+   "new": ""
+  },
+  {
+   "id": "C16 the first error message goes on",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "return out;\n  } catch (e) { throw e instanceof NotificationRefused ? e : new NotificationRefused('BOUNDARY_FAILED'); }",
+     "new": "return out;\n  } catch (e) { throw e; }"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "e instanceof NotificationRefused ? e.code : 'BOUNDARY_FAILED' } }",
+     "new": "e instanceof NotificationRefused ? e.code : (e as any).message } }"
+    }
+   ]
+  },
+  {
+   "id": "C17 refused, but the raw event is sent anyway",
+   "file": "src/notification-boundary.ts",
+   "old": "catch (e) { return { ...base, delivered: false, detail: 'NOT sent",
+   "new": "catch (e) { await c.to.notify(ev.approval as any); return { ...base, delivered: false, detail: 'NOT sent"
+  },
+  {
+   "id": "K1 anything can be sent",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (org === undefined) refuse('NOT_RELEASED'); if (org !== orgId)",
+     "new": "if (org !== undefined && org !== orgId)"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ]
+  },
+  {
+   "id": "K2 a copy counts as released",
+   "file": "src/notification-boundary.ts",
+   "old": "if (org === undefined) refuse('NOT_RELEASED'); if (org !== orgId)",
+   "new": "if (org !== undefined && org !== orgId)"
+  },
+  {
+   "id": "K3 a notice of another organization",
+   "file": "src/notification-boundary.ts",
+   "old": "if (org !== orgId) refuse('WRONG_ORGANIZATION');",
+   "new": ""
+  },
+  {
+   "id": "K4 one channel hears of everybody",
+   "file": "src/notification-boundary.ts",
+   "old": "c = this.channels.get(ev.approval.orgId);",
+   "new": "c = this.channels.get(ev.approval.orgId) ?? [...this.channels.values()][0];"
+  },
+  {
+   "id": "K5 a channel need not say whose it is",
+   "file": "src/notification-boundary.ts",
+   "old": "if (typeof c.orgId !== 'string' || !c.orgId) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "K6 a second channel replaces the first",
+   "file": "src/notification-boundary.ts",
+   "old": "if (this.channels.has(c.orgId)) throw",
+   "new": "if (false) throw"
+  },
+  {
+   "id": "K7 a finished notice can be changed",
+   "file": "src/notification-boundary.ts",
+   "old": "const out: ReleasedNotice = Object.freeze({ id: notice.id, body: JSON.stringify(notice) });",
+   "new": "const out: ReleasedNotice = { id: notice.id, body: JSON.stringify(notice) };"
+  },
+  {
+   "id": "K8 the answer of a channel is repeated",
+   "file": "src/notification-boundary.ts",
+   "old": "?? 'CHANNEL_ERROR';\n",
+   "new": "?? String(c);\n"
+  },
+  {
+   "id": "K9 the answer is read twice",
+   "file": "src/notification-boundary.ts",
+   "old": "` (HTTP ${h})`",
+   "new": "` (HTTP ${(r as any).httpStatus})`"
+  },
+  {
+   "id": "K10 a channel may hold the request for ever",
+   "file": "src/notification-boundary.ts",
+   "old": "timer = setTimeout(ok, this.waitMs,",
+   "new": "timer = setTimeout(ok, 6000,"
+  },
+  {
+   "id": "K11 the error of a channel stops the request",
+   "file": "src/notification-boundary.ts",
+   "old": "} catch { r = undefined; } finally",
+   "new": "} finally"
+  },
+  {
+   "id": "K12 not delivered counts as delivered",
+   "file": "src/notification-boundary.ts",
+   "old": "if (d === true && c === 'DELIVERED')",
+   "new": "if (d)"
+  },
+  {
+   "id": "K13 a strange answer stops the request",
+   "file": "src/notification-boundary.ts",
+   "old": "} catch { return { delivered: false, detail: 'NOT delivered: CHANNEL_ERROR' }; }",
+   "new": "} finally { /* nothing */ }"
+  },
+  {
+   "id": "R1 the gateway hands the approval to the channel",
+   "file": "src/gateway.ts",
+   "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());",
+   "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+  },
+  {
+   "id": "R2 the webhook sends whatever it gets",
+   "file": "src/notifier.ts",
+   "old": "body = openNotice(n, this.orgId);",
+   "new": "body = typeof (n as any).body === 'string' ? n.body : JSON.stringify(n);"
+  },
+  {
+   "id": "R3 the gateway goes around, and the webhook sends whatever it gets",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now());",
+     "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+    },
+    {
+     "file": "src/notifier.ts",
+     "old": "body = openNotice(n, this.orgId);",
+     "new": "body = typeof (n as any).body === 'string' ? n.body : JSON.stringify(n);"
+    }
+   ]
+  },
+  {
+   "id": "R4 a new way out somewhere else",
+   "file": "src/operations.ts",
+   "old": "export function checkOperation(",
+   "new": "export const tellSomebody = (e: unknown) => fetch('https://hook.example', { method: 'POST', body: JSON.stringify(e) });\nexport function checkOperation("
+  },
+  {
+   "id": "R5 a refused notice is not written down",
+   "file": "src/gateway.ts",
+   "old": "if (n.notice.decision === 'REFUSED') this.audit",
+   "new": "if (false) this.audit"
+  },
+  {
+   "id": "R6 a refused notice withdraws the approval",
+   "file": "src/gateway.ts",
+   "old": "if (n.notice.decision === 'REFUSED') this.audit",
+   "new": "if (n.notice.decision === 'REFUSED') this.approvals.revoke(orgId, r.notify.id); if (n.notice.decision === 'REFUSED') this.audit"
+  },
+  {
+   "id": "R7 a delivered notice approves",
+   "file": "src/gateway.ts",
+   "old": "if (n.notice.decision === 'REFUSED') this.audit",
+   "new": "if (n.delivered) (this.approvals.get(orgId, r.notify.id) as any).status = 'APPROVED'; if (n.notice.decision === 'REFUSED') this.audit"
+  },
+  {
+   "id": "W1 the error text is kept",
+   "file": "src/notifier.ts",
+   "old": "'TIMEOUT' : 'NETWORK', attempts: i };",
+   "new": "'TIMEOUT' : (e as any)?.message, attempts: i } as any;"
+  },
+  {
+   "id": "W2 a password in the address",
+   "file": "src/notifier.ts",
+   "old": "u.username || u.password || ",
+   "new": ""
+  },
+  {
+   "id": "W3 http to anywhere",
+   "file": "src/notifier.ts",
+   "old": "&& LOCAL.has(u.hostname)",
+   "new": ""
+  },
+  {
+   "id": "W4 the error repeats the address",
+   "file": "src/notifier.ts",
+   "old": "throw new Error('webhook notifier needs an https address",
+   "new": "throw new Error(o.url + ' webhook notifier needs an https address"
+  },
+  {
+   "id": "W5 the tries have different bodies",
+   "file": "src/notifier.ts",
+   "old": "body, signal:",
+   "new": "body: body + ' '.repeat(i - 1), signal:"
+  },
+  {
+   "id": "W6 the signature does not cover the notice",
+   "file": "src/notifier.ts",
+   "old": ".update(body).digest",
+   "new": ".update(n.id).digest"
+  },
+  {
+   "id": "H1 an alert is written out as it waits",
+   "file": "src/host/queue.ts",
+   "old": "const body = releaseHostAlert(i);",
+   "new": "const body = JSON.stringify({ deliveryId: i.id, ...(i.payload as any), createdAt: new Date(i.createdAt).toISOString() });"
+  },
+  {
+   "id": "H2 any sentence in an alert",
+   "file": "src/notification-boundary.ts",
+   "old": "text: (v) => (HOST_ALERTS[p.type] as readonly unknown[]).includes(v)",
+   "new": "text: (v) => typeof v === 'string'"
+  },
+  {
+   "id": "H3 a refused alert holds up the others",
+   "file": "src/host/queue.ts",
+   "old": "if (e instanceof NotificationRefused) { drop(e.message); continue; }",
+   "new": ""
+  },
+  {
+   "id": "H4 the manager writes a sentence of its own",
+   "file": "src/host/manager.ts",
+   "old": "pr.mode === 'private' ? 'Remote access was turned on (private)' : 'Remote access was turned on (public)'",
+   "new": "`Remote access was turned on by ${pr.label}` as any",
+   "tests": [
+    "test/host/remote.test.ts"
+   ]
+  },
+  {
+   "id": "O1 any code of an internal agent leaves",
+   "file": "src/notification-boundary.ts",
+   "old": "!(OPS_CODES as readonly unknown[]).includes(code) || ",
+   "new": ""
+  },
+  {
+   "id": "O2 the broker goes around the boundary",
+   "file": "src/ops/broker.ts",
+   "old": "n = releaseOpsNotice(role, a.code, a.severity);",
+   "new": "n = { from: role, code: a.code, severity: a.severity };"
+  },
+  {
+   "id": "O3 a broken channel stops the agent",
+   "file": "src/ops/broker.ts",
+   "old": "try { this.o.onNotify(n); } catch { log('notice.failed', { why: 'the channel broke' }); }",
+   "new": "this.o.onNotify(n);"
+  }
+ ]
+}

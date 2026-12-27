@@ -82,37 +82,113 @@
    "new": "if (false) throw"
   },
   {
-   "id": "NT1 the notifier sends the arguments",
-   "file": "src/notifier.ts",
-   "old": "agentId: a.agentId, tool: a.tool,",
-   "new": "agentId: a.agentId, tool: a.tool, args: a.args,",
+   "id": "NT1 the notice holds the arguments",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, args: a.args } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ],
    "tests": [
     "test/session3/criteria-negative.test.ts"
    ]
   },
   {
-   "id": "NT2 the notifier sends the amount in the risk",
-   "file": "src/notifier.ts",
-   "old": "risk: (a as any).summary?.risk,",
-   "new": "risk: `${(a as any).summary?.risk} ${a.args?.amount}`,",
+   "id": "NT2 the notice holds the amount",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, hint: `${a.summary.risk} ${a.args.amount}` } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ],
    "tests": [
     "test/session3/criteria-negative.test.ts"
    ]
   },
   {
-   "id": "NT3 the notifier sends the customer number coded",
-   "file": "src/notifier.ts",
-   "old": "agentId: a.agentId, tool: a.tool,",
-   "new": "agentId: a.agentId, tool: a.tool + ' ' + Buffer.from('for ' + a.args?.customer_id).toString('base64'),",
+   "id": "NT3 the notice holds the customer number, coded",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, hint: Buffer.from('for ' + a.args.customer_id).toString('base64') } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ],
    "tests": [
     "test/session3/criteria-negative.test.ts"
    ]
   },
   {
-   "id": "NT4 the notifier sends the names of the arguments",
-   "file": "src/notifier.ts",
-   "old": "String(r).slice(0, 120))",
-   "new": "String(r).slice(0, 80) + Object.keys(a.args ?? {}).join())",
+   "id": "NT4 the notice holds the names of the arguments",
+   "edits": [
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "risk: a.summary.risk as Risk, details: WHERE };",
+     "new": "risk: a.summary.risk as Risk, details: WHERE, hint: Object.keys(a.args).join() } as any;"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "if (!conforms(notice, NOTICE_SCHEMA)) refuse('SCHEMA');",
+     "new": ""
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(out.body); released.set(out, a.orgId);",
+     "new": "released.set(out, a.orgId);"
+    },
+    {
+     "file": "src/notification-boundary.ts",
+     "old": "checkWire(body); return body;",
+     "new": "return body;"
+    }
+   ],
    "tests": [
     "test/session3/criteria-negative.test.ts"
    ]

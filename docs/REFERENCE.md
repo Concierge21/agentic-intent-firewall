@@ -48,7 +48,7 @@ agent --API key--> authorize(sessionId, tool, args, idempotencyKey?, approvalId?
    approval check (exact binding, single use)               -> the most restrictive verdict wins
    ALLOW            -> one atomic claim (approval consume + idempotency key + spend reservation + ledger record + audit),
                        then a short-lived, single-use, signed execution token bound to the args hash and the agent epoch
-   REQUIRE_APPROVAL -> approval record created; the notifier is called (honestly reports "not delivered" if unconfigured)
+   REQUIRE_APPROVAL -> approval record created; the notifier gets a notice without arguments, reasons or names (src/notification-boundary.ts; honestly reports "not delivered" if unconfigured)
    BLOCK            -> denied; incident if severity >= high; circuit breaker counted
    every path       -> signed audit entry with findings and an explanation
 execute(token, args): signature, expiry, replay (PENDING -> EXECUTING compare-and-set before the adapter is touched),

@@ -25,10 +25,12 @@ import { impactedTests, networkIsolation, runTests, typecheck, withPatchedClone 
 import { VERIFIER_SUITE, challenge } from './challenge.ts';
 import { rank } from './opportunities.ts';
 import type { SecEvent } from './detect.ts';
+import { releaseOpsNotice } from '../notification-boundary.ts';
+import type { OpsNotice } from '../notification-boundary.ts';
 import type { IssuedCredential } from '../agent-proof.ts';
 
 export interface Credentials { role: OpsRole; agentId: string; ticket: string; sessionId: string; privatePem: string }
-export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: { from: string; code: string; severity: string }) => void }
+export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: OpsNotice) => void }
 const CODE = /^[A-Z][A-Z0-9_]{2,60}$/;
 const need = (ok: unknown, why: string) => { if (!ok) throw new AdapterRejected(why); };           // thrown before any effect
 const HUMANS = { owner: 'ops-owner', approver: 'ops-approver', releaser: 'ops-releaser' };
@@ -160,7 +162,7 @@ export class OpsBroker {
         const all = new Map(T.fw.queryAudit(T.reader, T.orgId).map((e) => [e.seq, e.hash])); need(i.evidence.every((s: number) => all.has(s)), 'EVIDENCE_NOT_FOUND');       // hashes are read here, not taken from the agent
         const e = log('incident.recorded', { ...i, evidence: i.evidence.map((s: number) => ({ seq: s, hash: all.get(s) })) }); return { incident: e.seq }; }
       case 'record_security_review': { const { v, author } = this.view(a.change, a.hash); need(author !== actor, 'SELF_REVIEW'); need(['PASS', 'FAIL'].includes(a.result), 'RESULT'); log('change.security_review', { change: v.id, hash: v.hash, result: a.result, reasons: a.reasons }); return { recorded: true }; }
-      case 'notify_administrators': { need(CODE.test(a.code) && ['medium', 'high', 'critical'].includes(a.severity), 'NOTICE'); log('notice.queued', { code: a.code, severity: a.severity }); this.o.onNotify?.({ from: role, code: a.code, severity: a.severity }); return { queued: true, delivered: 'only if an onNotify channel is configured' }; }
+      case 'notify_administrators': { need(CODE.test(a.code) && ['medium', 'high', 'critical'].includes(a.severity), 'NOTICE'); log('notice.queued', { code: a.code, severity: a.severity }); if (this.o.onNotify) { let n: OpsNotice | undefined; try { n = releaseOpsNotice(role, a.code, a.severity); } catch { log('notice.refused', { why: 'not one of the codes that may leave AIF; it stays in this journal' }); } if (n) try { this.o.onNotify(n); } catch { log('notice.failed', { why: 'the channel broke' }); } } return { queued: true, delivered: 'only if an onNotify channel is configured' }; }
     }
     throw new AdapterRejected('NO_HANDLER');
   }

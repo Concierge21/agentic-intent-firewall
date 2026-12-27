@@ -20,6 +20,7 @@ import { Service, TIMING, baseEnv } from './service.ts';
 import type { Timing } from './service.ts';
 import { Connectivity, probeInternet } from './connectivity.ts';
 import { OfflineQueue, sendAlert } from './queue.ts';
+import type { HostAlert } from '../notification-boundary.ts';
 import { Devices } from './devices.ts';
 import { Gate, OWNER_COOKIE, pingAnswer } from './gate.ts';
 import type { ApiCall, ApiReply } from './gate.ts';
@@ -65,7 +66,7 @@ export class HostManager {
       const j = this.logs.journal.verify(); if (!j.ok) this.logs.note('error', `The host journal does not verify (${j.reason}). Older host records may have been changed`);
       this.devices = new Devices(this.p.at('devices.db'), this.logs.secret); this.queue = new OfflineQueue(this.p.at('queue.db'));
       this.fullCheck = fs.existsSync(this.p.at('running'));
-      if (this.fullCheck) { this.logs.note('warn', 'AIF was not shut down normally last time (power loss, crash or forced stop). Running the full database check'); if (isSetUp(this.p)) this.alert('host.unclean_restart', 'AIF restarted after an unexpected stop'); }
+      if (this.fullCheck) { this.logs.note('warn', 'AIF was not shut down normally last time (power loss, crash or forced stop). Running the full database check'); if (isSetUp(this.p)) this.alert('aif.host.unclean_restart', 'AIF restarted after an unexpected stop'); }
       else this.logs.note('info', 'Starting AIF on this computer');
       writePrivate(this.p.at('running'), new Date().toISOString() + '\n');
       this.services();
@@ -86,7 +87,7 @@ export class HostManager {
       if (s === this.backend && s.state === 'waiting' && from === 'starting') port = '0';          // the old port may have been taken: use any free one
       if (s.state === 'healthy') { this.logs.note('info', s.restarts && from !== 'unhealthy' ? `${s.spec.label} is running again` : `${s.spec.label} is running`); if (this.ready()) this.onReady(); }
       else if (s.state === 'unhealthy' || s.state === 'waiting') this.logs.note('warn', `${s.spec.label}: ${s.detail}`);
-      else if (s.state === 'failed') { this.logs.note('error', `${s.spec.label}: ${s.detail}`); this.alert('service.failed', `${s.spec.label} could not be kept running`); this.openOwnerOnce(); }
+      else if (s.state === 'failed') { this.logs.note('error', `${s.spec.label}: ${s.detail}`); this.alert('aif.service.failed', s.spec.name === 'dashboard' ? 'Dashboard could not be kept running' : 'AIF engine could not be kept running'); this.openOwnerOnce(); }
     };
     const http200 = async (url: string, ms: number, headers: Record<string, string> = {}) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); const b: any = await r.json(); return r.status === 200 && b; };
     this.backend = new Service({ name: 'backend', label: 'AIF engine', lockFile: this.p.at('backend.lock'), onChange: note, gate: () => this.checkDb(),
@@ -120,7 +121,7 @@ export class HostManager {
       this.nextBackup = Date.now() + 3_600_000;                                    // after a failure: again in an hour
       const r = (await this.dbTask(['backup', this.cfg.backup.folder || this.p.backups])) as DbHealth & { file?: string }; const at = Date.now();
       if (r.ok) { this.backup = { state: 'ok', at, detail: r.detail, file: r.file }; writePrivate(this.p.at('last-backup.json'), JSON.stringify({ at, file: r.file, detail: r.detail }) + '\n'); this.nextBackup = at + this.cfg.backup.everyHours * 3_600_000; this.logs.note('info', `Automatic backup made: ${r.file}`); }
-      else { this.backup = { ...this.backup, state: 'failed', detail: r.detail }; this.logs.note('error', `The automatic backup failed: ${r.detail}. AIF tries again in an hour`); this.alert('backup.failed', 'The automatic backup failed'); }
+      else { this.backup = { ...this.backup, state: 'failed', detail: r.detail }; this.logs.note('error', `The automatic backup failed: ${r.detail}. AIF tries again in an hour`); this.alert('aif.backup.failed', 'The automatic backup failed'); }
     })().catch(() => { this.backup = { ...this.backup, state: 'failed', detail: 'the result could not be recorded' }; }).finally(() => { this.backingUp = undefined; }));
   }
   private nextAgents = 0; private cycle?: ChildProcess; private cycling?: Promise<void>;
@@ -133,7 +134,7 @@ export class HostManager {
       this.nextAgents = Date.now() + 3_600_000;                                    // after a failure: again in an hour
       const end = (state: typeof this.internal.state, detail: string, needsYou: string[] = []) => { this.internal = { state, at: Date.now(), detail, needsYou }; };
       if (process.platform !== 'linux') { this.nextAgents = Infinity; return end('unavailable', 'the internal agents need Linux: only there AIF can start them without network'); }
-      const prep = (await this.dbTask(['agents'])) as DbHealth & { file?: string }; if (!prep.ok) { end('failed', prep.detail); this.logs.note('error', `The internal agents could not start: ${prep.detail}`); this.alert('agents.failed', 'The internal agents could not start'); return; }
+      const prep = (await this.dbTask(['agents'])) as DbHealth & { file?: string }; if (!prep.ok) { end('failed', prep.detail); this.logs.note('error', `The internal agents could not start: ${prep.detail}`); this.alert('aif.agents.failed', 'The internal agents could not start'); return; }
       if (this.phase === 'stopping') return;
       const r = await new Promise<{ code: number | null; out: string; err: string }>((ok) => {
         const k = (this.cycle = spawn(process.execPath, ['--no-warnings', at('src/host/child.ts'), this.p.at('agents.lock'), at('src/ops/cycle.ts'), '--config', prep.file!], { env: baseEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true })); let out = '', err = ''; const t = setTimeout(() => k.kill('SIGKILL'), 45 * 60_000);
@@ -141,10 +142,10 @@ export class HostManager {
       });
       if ((this.phase as Phase) === 'stopping') return;
       let v: { reports: Array<{ ok: boolean; role: string }>; needsHuman: string[] } | undefined; try { v = JSON.parse(r.out); } catch { /* reported below */ }
-      if (!v || (r.code !== 0 && r.code !== 1)) { const why = r.err.trim().split('\n').pop()?.slice(0, 200) || `ended with code ${r.code}`; end('failed', why); this.logs.note('error', `The cycle of the internal agents failed: ${why}. AIF tries again in an hour`); this.alert('agents.failed', 'The cycle of the internal agents failed'); return; }
+      if (!v || (r.code !== 0 && r.code !== 1)) { const why = r.err.trim().split('\n').pop()?.slice(0, 200) || `ended with code ${r.code}`; end('failed', why); this.logs.note('error', `The cycle of the internal agents failed: ${why}. AIF tries again in an hour`); this.alert('aif.agents.failed', 'The cycle of the internal agents failed'); return; }
       const n = v.needsHuman.length; end(n ? 'attention' : 'ok', `${v.reports.filter((x) => x.ok).length} of ${v.reports.length} runs in order${n ? `; ${n} point(s) need you` : ''}`, v.needsHuman.map((x) => String(x).slice(0, 300)).slice(0, 20));
       writePrivate(this.p.at('last-agents.json'), JSON.stringify(this.internal) + '\n'); this.nextAgents = Date.now() + this.cfg.agents.everyHours * 3_600_000;
-      this.logs.note(n ? 'warn' : 'info', `Internal agents: ${this.internal.detail}`); for (const x of this.internal.needsYou) this.logs.note('warn', `Needs you: ${x}`); if (n) this.alert('agents.attention', `${n} point(s) of the internal agents need you`);
+      this.logs.note(n ? 'warn' : 'info', `Internal agents: ${this.internal.detail}`); for (const x of this.internal.needsYou) this.logs.note('warn', `Needs you: ${x}`); if (n) this.alert('aif.agents.attention', 'The internal agents need you');
     })().catch((e) => { this.internal = { ...this.internal, state: 'failed', detail: (e as Error).message.slice(0, 200) }; }).finally(() => { this.cycling = undefined; }));
   }
   private async bring(): Promise<void> {
@@ -157,7 +158,7 @@ export class HostManager {
   ready(): boolean { return this.phase !== 'stopping' && this.phase !== 'setup' && this.backend.fresh() && this.dashboard.fresh(); }
   private onReady(): void {
     if (this.phase === 'starting' || this.phase === 'blocked') { this.phase = 'running'; this.blocked = ''; }
-    const ex = this.exception(); if (ex) { this.logs.security('isolation-weakened', { until: ex.until, agents: ex.agents.length }); this.logs.note('warn', `Agents: ${this.agents(ex)}`); this.alert('isolation.weakened', `${ex.agents.length} agent(s) may act without isolation until ${ex.until}`); }
+    const ex = this.exception(); if (ex) { this.logs.security('isolation-weakened', { until: ex.until, agents: ex.agents.length }); this.logs.note('warn', `Agents: ${this.agents(ex)}`); this.alert('aif.isolation.weakened', 'Agents may act without isolation'); }
     if (this.announced) return; this.announced = true;
     const x = this.db.executions; if (x && x.unknown + x.executing > 0) this.logs.note('warn', `${x.unknown + x.executing} earlier operation(s) have an unknown or unfinished outcome. AIF will not repeat them: check the outside system, then settle them in AIF`);
     this.logs.note('info', `AIF is ready at ${this.url()}`); this.openOwner('/'); void this.drain();
@@ -199,7 +200,7 @@ export class HostManager {
   private openOwnerOnce(): void { this.openOwner('/host/'); }
 
   /* ---------------- alerts (the only user of the offline queue) ---------------- */
-  private alert(type: string, text: string): void { if (!this.cfg.alerts.webhookUrl) return; try { this.queue.add('alert.webhook', { type: 'aif.' + type, text }); } catch (e) { this.logs.note('warn', `An alert was not queued: ${(e as Error).message}`); } void this.drain(); }
+  private alert(type: HostAlert['type'], text: HostAlert['text']): void { if (!this.cfg.alerts.webhookUrl) return; try { this.queue.add('alert.webhook', { type, text }); } catch (e) { this.logs.note('warn', `An alert was not queued: ${(e as Error).message}`); } void this.drain(); }
   private async drain(): Promise<void> {
     if (!this.cfg.alerts.webhookUrl || !this.net || this.net.state === 'offline' || this.net.state === 'unknown' || this.phase === 'stopping') return;
     if (this.backend.state !== 'healthy' && this.phase !== 'blocked') return;          // reconcile first, then resume
@@ -225,11 +226,11 @@ export class HostManager {
         onChange: (s) => {
           if (epoch !== this.remoteEpoch) return;
           if (s.state === 'waiting') { this.logs.note('warn', `Remote access: the tunnel program ${s.detail}`); this.setRemote(this.net.state === 'offline' ? 'waiting-for-internet' : 'unreachable', `The tunnel program ${s.detail}`); this.remote.verifiedAt = 0; }
-          if (s.state === 'failed') { this.logs.note('error', `Remote access: the tunnel program ${s.detail}`); this.setRemote(this.net.state === 'offline' ? 'waiting-for-internet' : 'failed', `The tunnel program ${s.detail}`); this.remote.verifiedAt = 0; this.alert('remote.failed', 'Remote access stopped working'); }
+          if (s.state === 'failed') { this.logs.note('error', `Remote access: the tunnel program ${s.detail}`); this.setRemote(this.net.state === 'offline' ? 'waiting-for-internet' : 'failed', `The tunnel program ${s.detail}`); this.remote.verifiedAt = 0; this.alert('aif.remote.failed', 'Remote access stopped working'); }
           if (s.state === 'healthy') this.scheduleRemote(0);
         } }, { ...this.t, startTimeoutMs: this.o.remoteStartMs ?? 45_000 });
       if (this.cfg.remote.resumeAfterRestart) writePrivate(this.p.at('remote-wanted'), id);
-      this.logs.security('remote-access-on', { provider: id, mode: pr.mode, hours }); this.logs.note('info', `Turning on ${pr.mode} remote access with ${pr.label} for up to ${hours} h`); this.alert('remote.on', `Remote access was turned on (${pr.mode})`);
+      this.logs.security('remote-access-on', { provider: id, mode: pr.mode, hours }); this.logs.note('info', `Turning on ${pr.mode} remote access with ${pr.label} for up to ${hours} h`); this.alert('aif.remote.on', pr.mode === 'private' ? 'Remote access was turned on (private)' : 'Remote access was turned on (public)');
       void this.tunnel.start(); return { status: 202, data: { state: 'starting' } };
     } finally { this.busy = false; }
   }
@@ -259,7 +260,7 @@ export class HostManager {
     this.gate.closeRemote(); this.remoteEpoch++; clearTimeout(this.remoteTimer);
     const was = this.remote.provider; const t = this.tunnel; this.tunnel = undefined; this.remote = OFF(); const n = this.devices.revokeAll();
     fs.rmSync(this.p.at('remote-wanted'), { force: true });
-    if (was) { this.logs.security('remote-access-off', { why, by, devicesSignedOut: n }); this.logs.note('info', `Remote access is off: ${why}`); if (!quiet) this.alert('remote.off', 'Remote access was turned off'); }
+    if (was) { this.logs.security('remote-access-off', { why, by, devicesSignedOut: n }); this.logs.note('info', `Remote access is off: ${why}`); if (!quiet) this.alert('aif.remote.off', 'Remote access was turned off'); }
     if (t) await t.stop(true); return { devicesSignedOut: n };
   }
 

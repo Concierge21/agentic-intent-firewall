@@ -50,13 +50,6 @@ export function checkApproval(key: ApprovalKeys, a: Approval | undefined, cur: B
   return { ok: true, approval: a };
 }
 
-export interface Notifier { name: string; mode: 'live' | 'unconfigured'; notify(a: Approval): Promise<{ delivered: boolean; detail: string }> }
-/** Honest default: never pretends a notification was sent. Slack/Teams/email adapters are NOT implemented yet. */
-export class UnconfiguredNotifier implements Notifier {
-  name = 'none'; mode = 'unconfigured' as const;
-  async notify(): Promise<{ delivered: boolean; detail: string }> { return { delivered: false, detail: 'no notification channel configured' }; }
-}
-
 /**
  * An approval is bound to (org, agent, session, tool, exact args, policy version, expiry), signed,
  * single-use, and expires. Changing ANY bound field invalidates it.

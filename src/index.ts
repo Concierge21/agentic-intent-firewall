@@ -10,6 +10,6 @@ export type { ExecutionRecord } from './executions.ts';
 export type { Adapter } from './adapters.ts';
 export { defaultRules, validateRules } from './policy.ts';
 export { PERMISSIONS } from './registry.ts';
-export { UnconfiguredNotifier } from './approvals.ts';
-export type { Notifier } from './approvals.ts';
+export { UnconfiguredNotifier } from './notification-boundary.ts';
+export type { Notifier, NotifyResult, ReleasedNotice } from './notification-boundary.ts';
 export * from './types.ts';

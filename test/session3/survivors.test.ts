@@ -13,6 +13,7 @@ import { scanValue } from '../../src/dlp.ts';
 import { Witness, verifyReceipt, verifyWitnessLog } from '../../src/witness/witness.ts';
 import { anchorToWitness } from '../../src/witness/anchor.ts';
 import { WebhookNotifier } from '../../src/notifier.ts';
+import { releaseApproval } from '../../src/notification-boundary.ts';
 import { world, T0, SECRET } from '../helpers.ts';
 
 const mk = () => mkdtempSync(join(tmpdir(), 'aif-surv-'));
@@ -79,8 +80,8 @@ test('W03 (equivalent mutant, documented): receipts from another witness, or wit
 test('G04: the webhook notifier backs off exponentially between retries (no retry storm)', async () => {
   const at: number[] = [];
   const fetchImpl = (async () => { at.push(performance.now()); return new Response('busy', { status: 503 }); }) as typeof fetch;
-  const n = new WebhookNotifier({ url: 'http://127.0.0.1:9/hook', secret: 'webhook-secret-0123456789', attempts: 3, backoffMs: 40, fetchImpl });
-  const res = await n.notify({ id: 'apr-1', orgId: 'orgA', agentId: 'a', tool: 'issue_refund', expiresAt: T0 } as any);
+  const n = new WebhookNotifier({ url: 'http://127.0.0.1:9/hook', secret: 'webhook-secret-0123456789', orgId: 'orgA', attempts: 3, backoffMs: 40, fetchImpl });
+  const res = await n.notify(releaseApproval({ approval: { id: 'apr_0123456789abcdef', orgId: 'orgA', agentId: 'a', tool: 'issue_refund', status: 'PENDING', expiresAt: T0, summary: { risk: 'LOW', reasons: [] } } as any, kind: 'financial' }, T0));
   assert.equal(res.delivered, false); assert.equal(at.length, 3);
   assert.ok(at[1] - at[0] >= 35, `first back-off ${at[1] - at[0]} ms`);
   assert.ok(at[2] - at[1] >= 75, `second back-off ${at[2] - at[1]} ms (doubled)`);

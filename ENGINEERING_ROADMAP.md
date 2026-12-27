@@ -26,6 +26,7 @@ They come before everything below. Details and the full order: `audit/2026-12-23
 | A13 | The Host Manager starts AIF inside the boundary | the simple local start only watches now | Open. No owner needed |
 | A14 | More speed: one engine for each organization | criterion 13 | Open. Design: `verification/C13-PARTS-2026-12-23.md` |
 | A15 | One intention, one effect: identity contract, history for ever, evidence for unknown outcomes, provider key follows the operation; with the repairs of stored answers and contexts | IDM-1 to IDM-10, CTX-1, CTX-2 | **Done 2026-12-26**, on public `main` with `1b5feb4`, approved by the owner (DEC-1291): `docs/platform/IDEMPOTENCY.md`. Open: IDM-11, IDM-12, CTX-3, a real provider, independent review |
+| A16 | Notices without payment or customer data: one boundary for all of them | NTF-1 | **Built 2026-12-27** on `security/2026-12-27-ntf1-webhook-isolation`; waits for the owner's approval and for somebody else's examination. `verification/NTF1-WEBHOOK-SECURITY-2026-12-27.md` |
 
 ## Then, no owner needed
 Item 3 is now A1; the agent half of item 5 is A8.
