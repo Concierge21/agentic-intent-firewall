@@ -57,8 +57,6 @@ export class NoticeDesk {
       then(mine ? { ...said, state, detail: state === said.state ? said.detail : `delivery NOT confirmed: an earlier round was interrupted; the last one said ${said.code}`, rounds } : { ...said, delivered: false, state: 'UNKNOWN', detail: 'delivery NOT confirmed: another process took over', rounds });
     });
   }
-  /** Once the program has started: what an earlier run left is looked at. */
-  start(): void { setImmediate(() => void this.recover()).unref(); }
   /** Goes on with what an earlier run, or another process, left unfinished. Never throws. A pass that is under way for an organization is waited for, not doubled. */
   async recover(): Promise<Pass> {
     const r: Pass = { sent: 0, ended: 0 }; if (!this.usable()) return r; clearTimeout(this.timer); this.timer = undefined;

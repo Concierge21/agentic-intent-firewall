@@ -31,6 +31,8 @@ If AIF stopped while an agent's operation was running, nobody can know from here
 
 Only alerts to your own webhook. Each has an ID, so a repeat can be recognised. Payments, messages, deletions and every other agent operation are never put in a queue.
 
+An alert is tried at most 12 times within 3 days. When it is given up, the recovery log says so with a reason and one of three ends: not sent, failed, or unknown (it may have arrived). It is given up at once when the receiver refuses it for good, answers with a redirect, or when you changed the address after it was queued. The alert's text is not repeated there.
+
 ## You lost your phone
 
 1. Sign in with one of your recovery codes in place of the code. Then set up the new phone: account menu, "Second factor".

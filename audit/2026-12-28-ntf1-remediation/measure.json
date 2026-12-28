@@ -1,0 +1,348 @@
+{
+ "5194f58": [
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 1.211,
+    "p95": 1.94,
+    "p99": 4.102
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.687,
+    "p95": 11.357,
+    "p99": 16.984
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.516,
+    "p95": 0.686,
+    "p99": 2.184
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.477,
+    "p95": 1.938,
+    "p99": 3.837
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 4.741,
+    "p95": 8.038,
+    "p99": 11.355
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.283,
+    "p95": 0.614,
+    "p99": 1.606
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 502,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 358,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 296,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 832
+  },
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 1.112,
+    "p95": 1.791,
+    "p99": 4.029
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.604,
+    "p95": 10.18,
+    "p99": 11.877
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.545,
+    "p95": 0.773,
+    "p99": 2.662
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.377,
+    "p95": 1.835,
+    "p99": 3.829
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 4.971,
+    "p95": 8.605,
+    "p99": 11.205
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.364,
+    "p95": 0.634,
+    "p99": 2.396
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 500,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 355,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 295,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 381
+  },
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 1.213,
+    "p95": 1.913,
+    "p99": 4.455
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.524,
+    "p95": 9.655,
+    "p99": 11.547
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.452,
+    "p95": 0.637,
+    "p99": 2.299
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.46,
+    "p95": 1.986,
+    "p99": 4.114
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 4.67,
+    "p95": 7.802,
+    "p99": 10.873
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.369,
+    "p95": 0.657,
+    "p99": 1.072
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 501,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 355,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 313,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 787
+  }
+ ],
+ "remediation": [
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 1.218,
+    "p95": 1.944,
+    "p99": 3.752
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.755,
+    "p95": 10.146,
+    "p99": 11.283
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.54,
+    "p95": 0.715,
+    "p99": 2.213
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.424,
+    "p95": 2.007,
+    "p99": 3.377
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 5.11,
+    "p95": 7.912,
+    "p99": 11.01
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.266,
+    "p95": 0.371,
+    "p99": 0.624
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 501,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 356,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 261,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 25,
+   "after a stop: 1 unfinished notice(s)": {
+    "open the database, ms": 2.1,
+    "send them, ms": 6.7,
+    "sent": 1,
+    "ended": 0
+   },
+   "after a stop: 100 unfinished notice(s)": {
+    "open the database, ms": 2.6,
+    "send them, ms": 351.2,
+    "sent": 100,
+    "ended": 0
+   }
+  },
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 1.232,
+    "p95": 2.029,
+    "p99": 4.297
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.699,
+    "p95": 10.986,
+    "p99": 13.143
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.58,
+    "p95": 0.767,
+    "p99": 2.878
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.389,
+    "p95": 1.741,
+    "p99": 3.359
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 5.268,
+    "p95": 8.14,
+    "p99": 11.09
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.288,
+    "p95": 0.501,
+    "p99": 0.681
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 502,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 356,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 236,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 26,
+   "after a stop: 1 unfinished notice(s)": {
+    "open the database, ms": 2.2,
+    "send them, ms": 7.1,
+    "sent": 1,
+    "ended": 0
+   },
+   "after a stop: 100 unfinished notice(s)": {
+    "open the database, ms": 2.8,
+    "send them, ms": 309.9,
+    "sent": 100,
+    "ended": 0
+   }
+  },
+  {
+   "request that is allowed, memory, ms": {
+    "n": 1500,
+    "p50": 0.976,
+    "p95": 1.596,
+    "p99": 3.547
+   },
+   "request that is allowed, SQLite, ms": {
+    "n": 600,
+    "p50": 5.793,
+    "p95": 9.931,
+    "p99": 12.756
+   },
+   "request that waits for a person, memory, no channel, ms": {
+    "n": 1000,
+    "p50": 0.568,
+    "p95": 0.773,
+    "p99": 2.753
+   },
+   "the same with a webhook, memory, ms": {
+    "n": 1000,
+    "p50": 1.406,
+    "p95": 1.854,
+    "p99": 3.442
+   },
+   "the same with a webhook, SQLite, ms": {
+    "n": 500,
+    "p50": 5.242,
+    "p95": 8.138,
+    "p99": 11.37
+   },
+   "one notice to a real server, ms": {
+    "n": 1500,
+    "p50": 0.267,
+    "p95": 0.406,
+    "p99": 0.622
+   },
+   "receiver never answers, limit 500 ms": {
+    "ms": 501,
+    "code": "TIMEOUT"
+   },
+   "receiver answers 500, 4 tries, waits 50, 100, 200 ms": {
+    "ms": 356,
+    "attempts": 4
+   },
+   "50 requests at once, receiver takes 50 ms, SQLite": {
+    "ms": 259,
+    "held": 50
+   },
+   "memory still held after 10,000 more notices, KB": 35,
+   "after a stop: 1 unfinished notice(s)": {
+    "open the database, ms": 2.3,
+    "send them, ms": 7.2,
+    "sent": 1,
+    "ended": 0
+   },
+   "after a stop: 100 unfinished notice(s)": {
+    "open the database, ms": 2.6,
+    "send them, ms": 338.9,
+    "sent": 100,
+    "ended": 0
+   }
+  }
+ ]
+}

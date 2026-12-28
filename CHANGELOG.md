@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Breaking: own notifiers (since 2026-12-27)**
+- A notifier needs `orgId`, one for each organization, and gets `{ id, body }` instead of the approval. Send `body` as it is.
+- Receivers get version 1 of the notice. `type`, `approvalId`, `orgId`, `agentId`, `tool` and `reasons` are gone; `approvalId` is now `workflow`.
+
+**Changed on branch `security/2026-12-28-ntf1-remediation` (not on `main`)**
+- Webhooks and alerts: redirects are final, not tried again. An address in a private network is refused unless `allowPrivateNetwork` is set. **Who has such a receiver has to set it**, otherwise nothing arrives and the audit says `DESTINATION`.
+- The audit field `state` says `PENDING`, `DELIVERED`, `FAILED` or `UNKNOWN`. The text for "nobody knows" is now `delivery NOT confirmed: ...`; before, it was `NOT delivered: ...`.
+- A notice that a stopped program left unfinished is sent again after the restart, at most 3 rounds. The receiver can get the same `id` twice. An own notifier has to say where it goes (`destination`) for this.
+- `onNotify` of the internal agents may return a promise; a failure no longer ends the program.
+- Database step 13 (one new table). An older AIF refuses a database that has it: keep a backup from before the update.
+- Alerts of the Host Manager that wait during the update and were queued by an older version are given up, with a record.
+
 ## 0.1.0
 
 First public release of the rewritten engine (v0.1.0). An early preview, not for production: no independent security review, and the interfaces can change.

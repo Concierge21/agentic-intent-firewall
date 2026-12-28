@@ -52,6 +52,8 @@ function written(n: ts.Node): string {
   const src = c.getSourceFile().text, start = c.getStart(); let s = '', at = start; const cut = (x: ts.Node): void => { if (ts.isBlock(x) && ts.isFunctionLike(x.parent)) { s += src.slice(at, x.getStart()) + '{}'; at = x.end; } else ts.forEachChild(x, cut); }; cut(c); s += src.slice(at, c.end);
   s = s.replace(/\s+/g, ' '); return s.length <= 150 ? s : `${s.slice(0, 110)}... #${createHash('sha256').update(s).digest('hex').slice(0, 12)}`;
 }
+/** Without brackets, `as any` and `!`. */
+const plain = (n: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n) ? plain(n.expression) : n);
 const bare = (m: string) => m.replace(/^node:/, '');
 export function waysOut(src: Source): Found {
   const files = Object.keys(src), parsed = new Map(files.map((f) => [f, ts.createSourceFile(f, src[f], ts.ScriptTarget.Latest, true, /\.m?js$|\.cjs$/.test(f) ? ts.ScriptKind.JS : ts.ScriptKind.TS)]));
@@ -72,7 +74,7 @@ export function waysOut(src: Source): Found {
       }
       if (ts.isExportDeclaration(n) && n.moduleSpecifier && !n.isTypeOnly) spec(n.moduleSpecifier, n, 'passed on'); if (ts.isImportEqualsDeclaration(n) && !n.isTypeOnly) seen(n, 'import =');
       if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) spec(n.arguments[0], n, 'import()');
-      if (ts.isElementAccessExpression(n)) { const a = n.argumentExpression; if (ts.isStringLiteralLike(a)) { if (GLOBALS.has(a.text) || DYNAMIC.has(a.text) || CHANNEL.has(a.text)) seen(n, `['${a.text}']`); } else if (n.expression.getText() === 'process') seen(n, 'process[...]'); }
+      if (ts.isElementAccessExpression(n)) { const a = n.argumentExpression; if (ts.isStringLiteralLike(a)) { if (GLOBALS.has(a.text) || DYNAMIC.has(a.text) || CHANNEL.has(a.text)) seen(n, `['${a.text}']`); } else if (plain(n.expression).getText() === 'process') seen(n, 'process[...]'); }
       if (ts.isBindingElement(n) && n.propertyName && ts.isComputedPropertyName(n.propertyName)) seen(n, 'a computed name taken out of an object');
       if (ts.isIdentifier(n) && !isNaming(n) && !isType(n) && !ts.isImportSpecifier(n.parent) && !ts.isImportClause(n.parent) && !ts.isNamespaceImport(n.parent)) {
         const t = n.text, member = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;

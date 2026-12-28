@@ -242,7 +242,7 @@ export class Firewall {
     this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
     this.staleMs = opts.staleExecutionMs;
     this.desk = new NoticeDesk({ backend: this.backend, boundary: this.notices, key: this.key, now: () => this.now() });
-    if (!this.backend.readOnly) { this.recoverExecutions(); this.desk.start(); }      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
+    if (!this.backend.readOnly) this.recoverExecutions();      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN, and notices it left unfinished go on (housekeeping)
   }
   /** Releases the backend (closes the database for SQLite). The Firewall must not be used afterwards. */
   close(): void { this.desk.close(); this.backend.close(); }

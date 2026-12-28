@@ -1,0 +1,848 @@
+{
+ "target": {
+  "repository": "https://github.com/Concierge21/agentic-intent-firewall",
+  "branch": "main",
+  "commit": "5194f58fc42faa9be7bfc9f2e0d7444b21bb03ff",
+  "parentCompared": "18b1e077374f505aa576c11df401c35e540b3306",
+  "endState": {
+   "target": {
+    "head": "5194f58fc42faa9be7bfc9f2e0d7444b21bb03ff",
+    "changedFiles": 0
+   },
+   "parent": {
+    "head": "18b1e077374f505aa576c11df401c35e540b3306",
+    "changedFiles": 0
+   },
+   "disposable": {
+    "head": "5194f58fc42faa9be7bfc9f2e0d7444b21bb03ff",
+    "changedFiles": 0
+   }
+  }
+ },
+ "reviewer": {
+  "context": "separate AI reviewer agent started by the implementation author's session, different model configuration",
+  "participatedInImplementation": false,
+  "human": false,
+  "independentThirdParty": "INDEPENDENT THIRD-PARTY REVIEW: NOT ACHIEVED."
+ },
+ "verdict": "PARTIALLY VERIFIED",
+ "createdUtc": "2026-12-27T19:55:10.751061+00:00",
+ "environment": {
+  "os": "Linux 6.18.44-fc-v5796",
+  "node": "v22.24.0",
+  "cpus": 4,
+  "user": "root"
+ },
+ "ci": {
+  "runId": 52157373529,
+  "jobs": [
+   "Ordinary user success 2026-12-27T19:08:32Z 2026-12-27T19:14:23Z",
+   "Root, with the boundary tests success 2026-12-27T19:08:33Z 2026-12-27T19:12:41Z"
+  ],
+  "logsRead": false
+ },
+ "commands": [
+  {
+   "name": "typecheck",
+   "cwd": "target",
+   "command": "npm run typecheck",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:20:02.827190+00:00",
+   "seconds": 6.0,
+   "log": "output/evidence/typecheck.log"
+  },
+  {
+   "name": "ntf1-tests",
+   "cwd": "target",
+   "command": "node --test test/security/ntf1.test.ts test/session3/notice-exposure.test.ts test/session3/survivors.test.ts test/session3/criteria-negative.test.ts test/host/units.test.ts test/security/audit-attacks.test.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:20:08.857231+00:00",
+   "seconds": 6.1,
+   "log": "output/evidence/ntf1-tests.log"
+  },
+  {
+   "name": "exp1-paths-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp1_paths.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:21:27.248150+00:00",
+   "seconds": 1.2,
+   "log": "output/evidence/exp1-paths-target.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp1-paths-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp1_paths.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:21:28.472813+00:00",
+   "seconds": 1.6,
+   "log": "output/evidence/exp1-paths-parent.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp1-paths-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp1_paths.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:21:37.579216+00:00",
+   "seconds": 1.0,
+   "log": "output/evidence/exp1-paths-target.log"
+  },
+  {
+   "name": "exp1-paths-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp1_paths.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:21:38.621823+00:00",
+   "seconds": 1.6,
+   "log": "output/evidence/exp1-paths-parent.log"
+  },
+  {
+   "name": "exp2-boundary-fuzz",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp2_boundary_fuzz.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:22:28.154318+00:00",
+   "seconds": 0.1,
+   "log": "output/evidence/exp2-boundary-fuzz.log"
+  },
+  {
+   "name": "exp3-transport",
+   "cwd": "experiments",
+   "command": "node --no-warnings --expose-gc exp3_transport.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:22:28.328116+00:00",
+   "seconds": 5.8,
+   "log": "output/evidence/exp3-transport.log"
+  },
+  {
+   "name": "exp4-endless-webhook",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp4_endless_body.ts webhook 50 40",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:22:49.220976+00:00",
+   "seconds": 40.2,
+   "log": "output/evidence/exp4-endless-webhook.log"
+  },
+  {
+   "name": "full-suite",
+   "cwd": "target",
+   "command": "npm test",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:20:18.090546+00:00",
+   "seconds": 221.4,
+   "log": "output/evidence/full-suite.log"
+  },
+  {
+   "name": "exp4-endless-alert",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp4_endless_body.ts alert 50 40",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:23:29.496803+00:00",
+   "seconds": 40.3,
+   "log": "output/evidence/exp4-endless-alert.log"
+  },
+  {
+   "name": "exp4-endless-control-consumed",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp4_endless_body.ts control-consumed 50 15",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:24:09.787000+00:00",
+   "seconds": 18.1,
+   "log": "output/evidence/exp4-endless-control-consumed.log"
+  },
+  {
+   "name": "exp4-endless-webhook-500",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp4_endless_body.ts webhook-500 50 15",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:24:27.967638+00:00",
+   "seconds": 15.2,
+   "log": "output/evidence/exp4-endless-webhook-500.log"
+  },
+  {
+   "name": "exp5-hostile",
+   "cwd": "experiments",
+   "command": "timeout 300 node --no-warnings exp5_hostile.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:25:28.401338+00:00",
+   "seconds": 0.9,
+   "log": "output/evidence/exp5-hostile.log"
+  },
+  {
+   "name": "exp6-orgs",
+   "cwd": "experiments",
+   "command": "timeout 300 node --no-warnings exp6_orgs.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:25:29.368757+00:00",
+   "seconds": 1.3,
+   "log": "output/evidence/exp6-orgs.log"
+  },
+  {
+   "name": "exp9-hostalerts",
+   "cwd": "experiments",
+   "command": "timeout 300 node --no-warnings exp9_hostalerts.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:25:30.727806+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp9-hostalerts.log"
+  },
+  {
+   "name": "exp8-crash-target",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp8_crash.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:25:56.694948+00:00",
+   "seconds": 2.3,
+   "log": "output/evidence/exp8-crash-target.log"
+  },
+  {
+   "name": "exp10-ops-target",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp10_ops.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:25:59.035077+00:00",
+   "seconds": 0.6,
+   "log": "output/evidence/exp10-ops-target.log"
+  },
+  {
+   "name": "exp10-ops-async-target",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp10_ops.ts target async-crash",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:25:59.624331+00:00",
+   "seconds": 0.5,
+   "log": "output/evidence/exp10-ops-async-target.log"
+  },
+  {
+   "name": "exp8-crash-parent",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp8_crash.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:00.141653+00:00",
+   "seconds": 2.3,
+   "log": "output/evidence/exp8-crash-parent.log"
+  },
+  {
+   "name": "exp10-ops-parent",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp10_ops.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:02.472507+00:00",
+   "seconds": 0.6,
+   "log": "output/evidence/exp10-ops-parent.log"
+  },
+  {
+   "name": "exp10-ops-async-parent",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp10_ops.ts parent async-crash",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:26:03.104628+00:00",
+   "seconds": 0.5,
+   "log": "output/evidence/exp10-ops-async-parent.log"
+  },
+  {
+   "name": "exp11-inprocess-covert",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp11_inprocess_covert.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:03.625678+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp11-inprocess-covert.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp11-inprocess-covert",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp11_inprocess_covert.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:10.258961+00:00",
+   "seconds": 0.4,
+   "log": "output/evidence/exp11-inprocess-covert.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp11-inprocess-covert",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp11_inprocess_covert.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:15.185235+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp11-inprocess-covert.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp11-inprocess-covert",
+   "cwd": "experiments",
+   "command": "timeout 100 node --no-warnings exp11_inprocess_covert.ts",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:26:18.319048+00:00",
+   "seconds": 0.4,
+   "log": "output/evidence/exp11-inprocess-covert.log"
+  },
+  {
+   "name": "mutants-ntf1",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py verification/mutants/ntf1.json --jobs 2",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:24:47.169937+00:00",
+   "seconds": 181.4,
+   "log": "output/evidence/mutants-ntf1.log"
+  },
+  {
+   "name": "mutants-notice-exposure",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py verification/mutants/notice-exposure.json --jobs 2",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:27:48.581070+00:00",
+   "seconds": 7.8,
+   "log": "output/evidence/mutants-notice-exposure.log"
+  },
+  {
+   "name": "mutants-agent-isolation",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py verification/mutants/agent-isolation.json --jobs 2",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:27:56.382709+00:00",
+   "seconds": 134.5,
+   "log": "output/evidence/mutants-agent-isolation.log"
+  },
+  {
+   "name": "mutants-default-deny",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py verification/mutants/default-deny.json --jobs 2",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:30:10.963096+00:00",
+   "seconds": 458.4,
+   "log": "output/evidence/mutants-default-deny.log"
+  },
+  {
+   "name": "exp12-mutate-runtime",
+   "cwd": "experiments",
+   "command": "python3 exp12_mutate_runtime.py",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:42:50.985491+00:00",
+   "seconds": 15.6,
+   "log": "output/evidence/exp12-mutate-runtime.log"
+  },
+  {
+   "name": "exp13-new-mutants",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py experiments/exp13_new_mutants.json --jobs 3",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:43:06.649227+00:00",
+   "seconds": 34.2,
+   "log": "output/evidence/exp13-new-mutants.log"
+  },
+  {
+   "name": "exp13b-survivors-host-tests",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py experiments/exp13b_survivors_with_host_tests.json --jobs 2",
+   "exitCode": 2,
+   "startedUtc": "2026-12-27T19:43:54.858929+00:00",
+   "seconds": 159.3,
+   "log": "output/evidence/exp13b-survivors-host-tests.log"
+  },
+  {
+   "name": "exp13c-survivors-host-tests",
+   "cwd": "disposable",
+   "command": "python3 verification/mutate.py experiments/exp13b_survivors_with_host_tests.json --jobs 2",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:46:38.150514+00:00",
+   "seconds": 132.5,
+   "log": "output/evidence/exp13c-survivors-host-tests.log"
+  },
+  {
+   "name": "exp14-survivors-runtime",
+   "cwd": "experiments",
+   "command": "python3 exp14_survivors_runtime.py",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:49:01.368512+00:00",
+   "seconds": 37.2,
+   "log": "output/evidence/exp14-survivors-runtime.log"
+  },
+  {
+   "name": "exp15-dd49",
+   "cwd": "experiments",
+   "command": "python3 exp15_dd49.py",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:49:51.585214+00:00",
+   "seconds": 0.4,
+   "log": "output/evidence/exp15-dd49.log"
+  },
+  {
+   "name": "exp7-availability-target",
+   "cwd": "experiments",
+   "command": "timeout 500 node --no-warnings exp7_availability.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:50:07.456911+00:00",
+   "seconds": 88.0,
+   "log": "output/evidence/exp7-availability-target.log"
+  },
+  {
+   "name": "exp7-availability-parent",
+   "cwd": "experiments",
+   "command": "timeout 500 node --no-warnings exp7_availability.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:51:35.495824+00:00",
+   "seconds": 28.1,
+   "log": "output/evidence/exp7-availability-parent.log"
+  },
+  {
+   "name": "exp16-original-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts parent",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:52:55.429021+00:00",
+   "seconds": 0.2,
+   "log": "output/evidence/exp16-original-parent.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "author-probe-parent",
+   "cwd": "target",
+   "command": "node --no-warnings audit/2026-12-27-ntf1/probe-before.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:52:55.647845+00:00",
+   "seconds": 0.2,
+   "log": "output/evidence/author-probe-parent.log"
+  },
+  {
+   "name": "exp16-original-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts target",
+   "exitCode": 1,
+   "startedUtc": "2026-12-27T19:52:55.888264+00:00",
+   "seconds": 0.2,
+   "log": "output/evidence/exp16-original-target.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "author-probe-target",
+   "cwd": "target",
+   "command": "node --no-warnings audit/2026-12-27-ntf1/probe-before.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:52:56.116316+00:00",
+   "seconds": 0.2,
+   "log": "output/evidence/author-probe-target.log"
+  },
+  {
+   "name": "exp16-original-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:52:59.940586+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-parent.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp16-original-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:00.275431+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-target.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp16-original-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:04.020657+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-parent.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp16-original-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:16.043944+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-parent.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp16-original-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:16.390778+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-target.log",
+   "logOverwrittenByLaterRunOfSameName": true
+  },
+  {
+   "name": "exp16-original-parent",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts parent",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:19.948689+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-parent.log"
+  },
+  {
+   "name": "exp16-original-target",
+   "cwd": "experiments",
+   "command": "node --no-warnings exp16_parent_original.ts target",
+   "exitCode": 0,
+   "startedUtc": "2026-12-27T19:53:20.304496+00:00",
+   "seconds": 0.3,
+   "log": "output/evidence/exp16-original-target.log"
+  }
+ ],
+ "notes": [
+  "A log holds the output of the last run with its name; earlier runs are listed with their exit codes.",
+  "Non-zero exits that are expected: mutants-agent-isolation and mutants-default-deny (one known survivor each), exp10-ops-async-* (the crash that is the finding), exp13 and exp13c (survivors).",
+  "Failed attempts: exp13b exit 2 (control failed because host/local.test.ts does not run in the mutation copy; removed for exp13c); first exp16-original-target exit 1 (script gave a too short note; fixed and repeated).",
+  "full-suite ran while some short experiments ran; it passed 998 of 998.",
+  "Run.py gave each command a new TMPDIR and AIF_ANCHOR_DIR and removed them afterwards."
+ ],
+ "testsNotPerformed": [
+  "real external webhook receiver and public certificate",
+  "DNS rebinding with a real resolver",
+  "cross-organization exhaustion of HTTP API or engine socket slots",
+  "every Host Manager alert trigger observed on the wire in a running manager",
+  "full test suite as an ordinary user (only CI)",
+  "npm run test:sqlite, dashboard tests, examples as separate runs",
+  "21 of the 25 sabotage sets",
+  "full suite per surviving sabotage (only the listed test files)",
+  "MCP and engine socket paths under attack (read in source only)",
+  "Windows and macOS",
+  "long soak test",
+  "reading of CI logs",
+  "human review"
+ ],
+ "artifacts": [
+  {
+   "name": "output/NTF1_ATTACK_MATRIX.md",
+   "bytes": 10103,
+   "sha256": "ee7443a5260f7043874aab1b67358f6a8e0c6827320a694f212d054488902ede"
+  },
+  {
+   "name": "output/NTF1_INDEPENDENT_SECURITY_REVIEW.md",
+   "bytes": 20119,
+   "sha256": "4d1623756f4710dca46b6609f1dd21e964d441b99ba99bb97cb630c56298f0f6"
+  },
+  {
+   "name": "output/NTF1_REVIEW_HANDOFF.md",
+   "bytes": 3461,
+   "sha256": "4f1cfaca615f64d844a60431743854f5615148f3761cd929a2bf3129c7ce57f6"
+  },
+  {
+   "name": "output/evidence/author-probe-parent.log",
+   "bytes": 828,
+   "sha256": "4ecb61b1ffc6b50f5ec2d8f2a4dde7347c5084eb519113d13831042b4bd6ebcd"
+  },
+  {
+   "name": "output/evidence/author-probe-target.log",
+   "bytes": 630,
+   "sha256": "dfa5e768d2b60f2bd31a1e36371e580ba802310e36d435f9030fa6cfc16c9880"
+  },
+  {
+   "name": "output/evidence/ci-jobs.txt",
+   "bytes": 144,
+   "sha256": "3f4cb3034a2dacd851cbd3ad02e94fe55e134d1fe2a48956e7c9ec6f83b3c4fd"
+  },
+  {
+   "name": "output/evidence/commands.jsonl",
+   "bytes": 12517,
+   "sha256": "bfaed28960f9d718111013b9626bb3ee7d9fbca9d9a4b34684657ca7b0426d0e"
+  },
+  {
+   "name": "output/evidence/exp1-paths-parent.log",
+   "bytes": 45234,
+   "sha256": "e2a9894dfff311d6cd059a2bea9dd3d55ef800d98596946c53c5cf3705d4e10e"
+  },
+  {
+   "name": "output/evidence/exp1-paths-target.log",
+   "bytes": 31072,
+   "sha256": "6d9f97cb66a6dc1d9cb07fa9405f6b80aea1a228729e280e7d37d0dddabb7aa5"
+  },
+  {
+   "name": "output/evidence/exp10-ops-async-parent.log",
+   "bytes": 1469,
+   "sha256": "66aabb257e4a33cb81e1aee7e28014399062c4e3f58c50b21a466c34e2ada3eb"
+  },
+  {
+   "name": "output/evidence/exp10-ops-async-target.log",
+   "bytes": 1469,
+   "sha256": "5a62b401ba859a9218f5d229a347b1e0d1af5b4be9fe2e9a07eacc05e23746aa"
+  },
+  {
+   "name": "output/evidence/exp10-ops-parent.log",
+   "bytes": 725,
+   "sha256": "21d3d41b989cbca0ff574258d909f36ed21329e6f6c7358b82a44049083555b3"
+  },
+  {
+   "name": "output/evidence/exp10-ops-target.log",
+   "bytes": 600,
+   "sha256": "4cfbf0e0deec497567a0f56f1566f0048d2c59f55e429111add08f8b9d9ff778"
+  },
+  {
+   "name": "output/evidence/exp11-inprocess-covert.log",
+   "bytes": 660,
+   "sha256": "ad2279b72fe3a3254ef1d194453f9f0fa91ba2753a8de95713f53602524a6df2"
+  },
+  {
+   "name": "output/evidence/exp12-mutate-runtime.log",
+   "bytes": 1454,
+   "sha256": "8155f26898e98b38b8fa5d54097db76f1bc19e452051f3807b08a694d3a72da2"
+  },
+  {
+   "name": "output/evidence/exp13-new-mutants.log",
+   "bytes": 1314,
+   "sha256": "667b3e5c4cf6b411b09ab15e3065883bcfd2215f45b767ba7df779bcc34b2dba"
+  },
+  {
+   "name": "output/evidence/exp13b-survivors-host-tests.log",
+   "bytes": 257,
+   "sha256": "a7a556d53213f6d74932b691aceae65fe33516e1298c881895b04aea6ef5d723"
+  },
+  {
+   "name": "output/evidence/exp13c-survivors-host-tests.log",
+   "bytes": 539,
+   "sha256": "6fee3c83877b5fae7c138a89cc9cd331eb8101392e8bc80ed5a6c545197fdee0"
+  },
+  {
+   "name": "output/evidence/exp14-survivors-runtime.log",
+   "bytes": 1595,
+   "sha256": "0c08a03c0b9c0fb8574e4c1711e36b446e81488d4ca65cc7ff3f254a810f1b56"
+  },
+  {
+   "name": "output/evidence/exp15-dd49.log",
+   "bytes": 350,
+   "sha256": "5790256256ed0722b3d311e69521ce5ef93d9231f0ba1d2fbcf7f923d7d7a74b"
+  },
+  {
+   "name": "output/evidence/exp16-original-parent.log",
+   "bytes": 1111,
+   "sha256": "dbcca0fe9f6d39cc100b65ad35e9c177bdb933552029e14aed858ceef183c5f9"
+  },
+  {
+   "name": "output/evidence/exp16-original-target.log",
+   "bytes": 874,
+   "sha256": "c9728b41f6dfefa26072de224f7c400766dbdc8d6b4a9031cc04741975db4a3a"
+  },
+  {
+   "name": "output/evidence/exp2-boundary-fuzz.log",
+   "bytes": 1414,
+   "sha256": "e623e4d1605991b1eacf6d7b6c1c8446fc7a01751a384e2d72e675740804616a"
+  },
+  {
+   "name": "output/evidence/exp3-transport.log",
+   "bytes": 3316,
+   "sha256": "d1f9b1667832f90ee0f838f986d29cac8919a025923f08a3a6b0bba6f9101e46"
+  },
+  {
+   "name": "output/evidence/exp4-endless-alert.log",
+   "bytes": 699,
+   "sha256": "0294fc4adc0a527fe8223ce52449c2e7c82d49f120e99454361266b8a7c0be87"
+  },
+  {
+   "name": "output/evidence/exp4-endless-control-consumed.log",
+   "bytes": 402,
+   "sha256": "3ef4ceee8c76b6d859ec2d64585623c6414fc04de3f83d86909697fcf5576997"
+  },
+  {
+   "name": "output/evidence/exp4-endless-webhook-500.log",
+   "bytes": 455,
+   "sha256": "0c07914cf10b8920ff36ed111a0889c450ad50cb66e6cb1280edd2ad97b2125f"
+  },
+  {
+   "name": "output/evidence/exp4-endless-webhook.log",
+   "bytes": 759,
+   "sha256": "af4080817febef14a1f025a625dbce1d1388ffa558f528ad431a40e0b7c41266"
+  },
+  {
+   "name": "output/evidence/exp5-hostile.log",
+   "bytes": 3151,
+   "sha256": "d5a628193868366e2ef2c8b556a1a8e4674e5f670b1ebf2e736c4b7a70e3ac32"
+  },
+  {
+   "name": "output/evidence/exp6-orgs.log",
+   "bytes": 2708,
+   "sha256": "0784cf5fa53e0430523eb17b2df8d2fc778ce34741934cf90ce7db1656755d9e"
+  },
+  {
+   "name": "output/evidence/exp7-availability-parent.log",
+   "bytes": 648,
+   "sha256": "a29f4a3f5913a828f14ac022857255e7f60812ec75458b6ee6a3ff3d22e4099d"
+  },
+  {
+   "name": "output/evidence/exp7-availability-target.log",
+   "bytes": 1374,
+   "sha256": "3e67efce0263cee6b95abf37cfb5732468167f9f69138bb704e47fcc634fdb5c"
+  },
+  {
+   "name": "output/evidence/exp8-crash-parent.log",
+   "bytes": 431,
+   "sha256": "6394d52fdadf6604a1ea2648f4df2ece06d796f28e4333e10d9822bdf29b391f"
+  },
+  {
+   "name": "output/evidence/exp8-crash-target.log",
+   "bytes": 431,
+   "sha256": "9a3eadd15058ce85bfbe1a71432d5b34c8f21b56501b17927d0d53e00d4422dd"
+  },
+  {
+   "name": "output/evidence/exp9-hostalerts.log",
+   "bytes": 1293,
+   "sha256": "5b0a569ae80765c7631f50cef61bac19ae1a46fb94ee778f18f2f805a4d90d6d"
+  },
+  {
+   "name": "output/evidence/full-suite.log",
+   "bytes": 306506,
+   "sha256": "2e78bf6f7a9b7fd96b768c8f777497a5ec4904eaf6a5dfe6bc44bd55d491186f"
+  },
+  {
+   "name": "output/evidence/mutants-agent-isolation.log",
+   "bytes": 3167,
+   "sha256": "744372716cf27e150b8743a3fce8f01a1d52a185799a378662e59303fb1f4a77"
+  },
+  {
+   "name": "output/evidence/mutants-default-deny.log",
+   "bytes": 7212,
+   "sha256": "80668bb751eae00c93a44ba56706e555c4270b78ac19d6e3b7b954b69b6f09e4"
+  },
+  {
+   "name": "output/evidence/mutants-notice-exposure.log",
+   "bytes": 2836,
+   "sha256": "69b0ab684a5305bb5f0b5dff036eed4cdc278bc6e1f0610641c46d202d627486"
+  },
+  {
+   "name": "output/evidence/mutants-ntf1.log",
+   "bytes": 11000,
+   "sha256": "8836ac1cbe679ab0f5bd810923f70e02d5eb76681f2871ab90fbd3f3a2477485"
+  },
+  {
+   "name": "output/evidence/ntf1-tests.log",
+   "bytes": 23789,
+   "sha256": "08babae7fbc29f6de1ff6190d87d6cd6d8c33a63142e3b9b2fead9e188c95c3e"
+  },
+  {
+   "name": "output/evidence/typecheck.log",
+   "bytes": 98,
+   "sha256": "f23921313ebd084e7ff99d8c7f55f6b3d7cef0344573f6523f445f69a2f29d5e"
+  },
+  {
+   "name": "output/evidence/scripts/exp10_ops.ts",
+   "bytes": 1472,
+   "sha256": "3bb07ce994e3ba8143a111209e68dc9e38e5e5d9de9b51d6076b136c193ca999"
+  },
+  {
+   "name": "output/evidence/scripts/exp11_inprocess_covert.ts",
+   "bytes": 4634,
+   "sha256": "a75d588ce86edc7d2536ad1726fd2e2aa4fbb1cf8e1aee1d57701564fdad5fc1"
+  },
+  {
+   "name": "output/evidence/scripts/exp12_mutate_runtime.py",
+   "bytes": 1774,
+   "sha256": "a77d7169122a8f53f1386997af4d9150c82023b46a72d6d2229ed2c64f5d116b"
+  },
+  {
+   "name": "output/evidence/scripts/exp12_wire.ts",
+   "bytes": 1768,
+   "sha256": "bcad0eebe18b2d833198b4a23f98cd5a7347e7a656f7db92b19d84d18bc55632"
+  },
+  {
+   "name": "output/evidence/scripts/exp13_new_mutants.json",
+   "bytes": 3629,
+   "sha256": "c03ff4a1edcb64134680ae2a471aa75d6aa6e1b5aa3c6019b216b6407603ff2f"
+  },
+  {
+   "name": "output/evidence/scripts/exp13b_survivors_with_host_tests.json",
+   "bytes": 2576,
+   "sha256": "e573cc7352dd2213cde3eb10c0e2a4a222269f2a525700da1d057aea77c2788c"
+  },
+  {
+   "name": "output/evidence/scripts/exp14_survivors_runtime.py",
+   "bytes": 2548,
+   "sha256": "6f6b4b0ff34205c9a5bfe3b3e0eb77503a340c320858d2498e0de3e77e67ed68"
+  },
+  {
+   "name": "output/evidence/scripts/exp15_dd49.py",
+   "bytes": 1010,
+   "sha256": "b2d64439248a9a8ef545bf7908e59f330d838da910a4f9db01e5657372417bf6"
+  },
+  {
+   "name": "output/evidence/scripts/exp15_dd49.ts",
+   "bytes": 710,
+   "sha256": "fee47b403977691fb27cf5ee520f704aa7c8ecdb507a2a2a5e8fc5dd8b876034"
+  },
+  {
+   "name": "output/evidence/scripts/exp16_parent_original.ts",
+   "bytes": 3822,
+   "sha256": "3d3f86114e76597b4b4fc0b06fe3160fa6c670d1b9371316d691f2936cc5f234"
+  },
+  {
+   "name": "output/evidence/scripts/exp1_paths.ts",
+   "bytes": 8241,
+   "sha256": "4eafb0b59fc4c7bf4dcf09c2731b8b13c56bde5a6d308b7571d4617a85c25f77"
+  },
+  {
+   "name": "output/evidence/scripts/exp2_boundary_fuzz.ts",
+   "bytes": 5042,
+   "sha256": "384d1006e3ef0184c3f7f5d9ea2e68283a5500abdb9bcfbbf6d6c8e037e63e79"
+  },
+  {
+   "name": "output/evidence/scripts/exp3_transport.ts",
+   "bytes": 6322,
+   "sha256": "43c6e5d537648fa54325e7bb0f7347db30c5ad58421666f82cac102aa13ccb99"
+  },
+  {
+   "name": "output/evidence/scripts/exp4_endless_body.ts",
+   "bytes": 3262,
+   "sha256": "4b3919c2f24d63dec6b57ee4ce5898ee1657f5489fb737a40c81ab64b03bb962"
+  },
+  {
+   "name": "output/evidence/scripts/exp5_hostile.ts",
+   "bytes": 5981,
+   "sha256": "3c9a7d56d0aa8c2db90d8b018b674a515aade0eb31405dd30174870f2ec243be"
+  },
+  {
+   "name": "output/evidence/scripts/exp6_orgs.ts",
+   "bytes": 6282,
+   "sha256": "fc00ee4786920005c6e80242dcb7eaba2f49c9deaeb273fc17bcfa04c3af89ef"
+  },
+  {
+   "name": "output/evidence/scripts/exp7_availability.ts",
+   "bytes": 5761,
+   "sha256": "dd2e850df3eec25c26a6ee0b6d22833d3f52c6ea912941ad3f6be301f14ca8b5"
+  },
+  {
+   "name": "output/evidence/scripts/exp8_crash.ts",
+   "bytes": 2189,
+   "sha256": "9f010d47b5a7d24900899a15e5616b6aa36f77ddb267c36c2454fc3f1adabb92"
+  },
+  {
+   "name": "output/evidence/scripts/exp9_hostalerts.ts",
+   "bytes": 4697,
+   "sha256": "2e70a2cfa77c88a863a37d565a968db848c38e696da1d2757de8614c01782a36"
+  },
+  {
+   "name": "output/evidence/scripts/lib.ts",
+   "bytes": 2991,
+   "sha256": "032de5206588973e38ac5037241ee70bd51b5cd0e3da8e73615b8d7b287ff2a2"
+  },
+  {
+   "name": "output/evidence/scripts/manifest.py",
+   "bytes": 3274,
+   "sha256": "76454262f5dd8f212716cdbaee62d9d6f5a5a22b841e42c6702a9035e6cdceba"
+  },
+  {
+   "name": "output/evidence/scripts/matrix.py",
+   "bytes": 9961,
+   "sha256": "cf91d163b5e59504895b710856c1eee5c3f2a34b32c7c8ca1aa126993abda013"
+  },
+  {
+   "name": "output/evidence/scripts/run.py",
+   "bytes": 1339,
+   "sha256": "eec5557b6ff3dc1463997384c83c3ca758f0840ed1e5a0c6d426652926d3b9b9"
+  }
+ ]
+}

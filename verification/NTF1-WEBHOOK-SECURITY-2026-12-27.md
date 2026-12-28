@@ -164,3 +164,13 @@ No database change; 12 migrations as before. The approvals and the audit stay re
 3. Somebody tries it with a real receiver of webhooks.
 
 Until then: NTF-1 stays **PARTIAL**. Leave `onDeviation` at `BLOCK` and do not connect a webhook in production.
+
+## 13. Added on 2026-12-28
+
+The text above is left as it was written on 2026-12-27. What has changed or was wrong:
+
+- **Section 1 and 12:** the repair is on public `main` since 2026-12-27 (`5194f58`), by the owner's order and for development only. NTF-1 stays PARTIAL.
+- **Section 3, wrong:** "An agent ... send a message out ... only values from closed lists leave". The values are closed, but their choice, time and number can carry a message (NTF-R06, open). A channel that is hostile can read more than the notice (NTF-ARCH-1, open).
+- **Section 7:** a separate AI model reviewed the repair and answered PARTIALLY VERIFIED: `verification/ntf1-review-2026-12-27/`. No human did.
+- **Section 8:** C2 can be tested while the program runs, by a `toJSON` on `Object.prototype`. There is still no such test (NTF-R14).
+- **Section 10:** the source is no longer searched for words; the connections are listed and refused while the program runs. This and the other repairs stand in branch `security/2026-12-28-ntf1-remediation`: `NTF1_REMEDIATION_REPORT.md`.

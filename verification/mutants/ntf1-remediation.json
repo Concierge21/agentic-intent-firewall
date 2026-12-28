@@ -361,8 +361,7 @@
    "old": "allow: new Set([key(host, port)]) }, fn)",
    "new": "allow: { has: () => true } as any }, fn)",
    "tests": [
-    "test/session3/egress.test.ts",
-    "test/security/completion-controls.test.ts"
+    "test/security/notice-delivery.test.ts"
    ]
   },
   {
@@ -413,7 +412,7 @@
   {
    "id": "S6 the reader leaves out: process[...]",
    "file": "test/support/ways-out.ts",
-   "old": "else if (n.expression.getText() === 'process') seen(n, 'process[...]');",
+   "old": "else if (plain(n.expression).getText() === 'process') seen(n, 'process[...]');",
    "new": "",
    "tests": [
     "test/security/notice-bypass.test.ts"
@@ -700,9 +699,9 @@
   },
   {
    "id": "P3 nothing is found again",
-   "file": "src/notice-desk.ts",
-   "old": "start(): void { setImmediate(() => void this.recover()).unref(); }",
-   "new": "start(): void { /* nothing */ }",
+   "file": "src/gateway.ts",
+   "old": " void this.recoverNotices(); }",
+   "new": " }",
    "tests": [
     "test/security/notice-recovery.test.ts"
    ]

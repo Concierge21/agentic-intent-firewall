@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { WebhookNotifier } from '../../src/notifier.ts'; import { AlertNotDelivered, sendAlert } from '../../src/host/queue.ts';
 import { MAX_ATTEMPT_MS, addressAllowed, addressProblem, attempt } from '../../src/notification-delivery.ts';
 import { NotificationBoundary, checkOutgoing, meaning, releaseApproval, releaseHostAlert } from '../../src/notification-boundary.ts';
-import { roomCa } from '../../src/agent-room/certs.ts';
+import { runClosed, withPermit } from '../../src/netguard.ts'; import { roomCa } from '../../src/agent-room/certs.ts';
 
 const secret = 'webhook-secret-0123456789', NOW = 1.76e12, ID = '11111111-2222-4333-8444-555555555555';
 const approval: any = { id: 'apr_0123456789abcdef', orgId: 'orgA', agentId: 'a', sessionId: 's', requestedBy: 'u', tool: 'pay', args: { supplier: 'KD-104711' }, policyVersion: 1, dedupeKey: 'd', bindingHash: 'b', status: 'PENDING', createdAt: NOW, expiresAt: NOW + 9e5, summary: { risk: 'HIGH', reasons: [] } };
@@ -89,6 +89,11 @@ const mine = Object.values(os.networkInterfaces()).flat().find((a) => a && !a.in
 test('a receiver in the own network, over a real connection: refused, and reached when the owner allows it', { skip: mine ? false : 'this computer has no private network address' }, async () => {
   const pki = roomCa(), got: string[] = []; const s = https.createServer(pki.forHost('relay.lab'), (q, r) => { q.resume(); got.push(q.url!); r.end(); }); await new Promise<void>((ok) => s.listen(0, mine, ok)); open.push({ close: () => { s.closeAllConnections(); s.close(); } }); const url = `https://relay.lab:${(s.address() as AddressInfo).port}/`, lookup = async () => [{ address: mine!, family: 4 }];
   assert.equal((await both(url, { ca: pki.ca, lookup })).r.code, 'DESTINATION'); assert.equal(got.length, 0); assert.equal((await both(url, { ca: pki.ca, lookup, allowPrivateNetwork: true })).state, 'DELIVERED'); assert.equal(got.length, 2);
+});
+test('inside a closed part of the program the sender gets through to its own receiver, and the permit it uses opens that one address and nothing else', async () => {
+  const s = await server(ok), other = await server(ok), refused: string[] = [], url = (p: number) => `http://127.0.0.1:${p}/`; await runClosed('aif', refused, async () => {
+    assert.equal((await attempt(notice().body, { url: url(s.port), secret }, { timeoutMs: 1000 })).delivered, true); assert.deepEqual(refused, []); await assert.rejects(fetch(url(other.port)), /did not declare/); assert.equal(refused.length, 1);
+    await withPermit('127.0.0.1', s.port, async () => { assert.equal((await fetch(url(s.port))).status, 200); await assert.rejects(fetch(url(other.port)), /did not declare/); }); await assert.rejects(fetch(url(s.port)), /did not declare/, 'afterwards it is closed again'); }); assert.deepEqual([s.got.length, other.got.length, refused.length], [2, 0, 3]);
 });
 test('the sending place takes only a finished notice or alert, whoever calls it', async () => {
   const s = await server(ok), to = { url: `http://127.0.0.1:${s.port}/`, secret }, good = notice().body, al = releaseHostAlert(alert);

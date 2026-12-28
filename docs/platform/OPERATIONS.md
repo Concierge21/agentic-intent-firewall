@@ -55,6 +55,6 @@ Targets are proposals for you to confirm.
 | Audit altered | **asks you** for the kill switch | approve or refuse; preserve the database; compare off-host checkpoints |
 | Approval abuse, loops, administrator probing, credential guessing | notifies | investigate |
 
-Notices are only queued unless you connect a channel (`onNotify`). It gets only three codes: `HEALTH_CHECK_FAILED`, `RECOVERY_NOT_READY`, `SECURITY_INCIDENT`; anything else an agent writes stays in the journal. Emergency stop for the agents themselves: `broker.emergencyStop('ops-owner')`.
+Notices are only queued unless you connect a channel (`onNotify`). It gets only three codes: `HEALTH_CHECK_FAILED`, `RECOVERY_NOT_READY`, `SECURITY_INCIDENT`; anything else an agent writes stays in the journal. Return a promise with the result (`{ delivered, code }`); the agent does not wait for it. The journal then says `notice.delivered`, `notice.failed` or `notice.unknown`; a channel that returns nothing is `unknown`. Nothing is tried again, and at most 32 wait at a time. Emergency stop for the agents themselves: `broker.emergencyStop('ops-owner')`.
 
 **AIF never strikes back.** No tool contacts, scans or disrupts an outside system. Report attackers to their provider or the authorities.
