@@ -1,0 +1,663 @@
+{
+ "mission": "NTF-1 remediation, R01 to R05",
+ "date": "2026-12-28",
+ "writtenBy": "the author of the repairs; no independent review",
+ "startCommit": "5194f58fc42faa9be7bfc9f2e0d7444b21bb03ff",
+ "testedCommit": "a2977573d5ff3387a01c1354a6a1fbf96571e0ab",
+ "branch": "security/2026-12-28-ntf1-remediation",
+ "environment": "Linux, Node 22.24, 4 processors, root unless stated; invented data; servers on this computer only",
+ "status": {
+  "NTF-1": "PARTIAL",
+  "reviewVerdict": "PARTIALLY VERIFIED",
+  "production": "NO-GO",
+  "criterion13": "FAIL"
+ },
+ "findings": {
+  "NTF-ARCH-1": "OPEN",
+  "NTF-R01": "FIXED",
+  "NTF-R02": "PARTIALLY FIXED",
+  "NTF-R03": "FIXED",
+  "NTF-R04": "FIXED",
+  "NTF-R05": "FIXED (SQLite)",
+  "NTF-R06": "OPEN",
+  "NTF-R07": "OPEN",
+  "NTF-R08": "FIXED",
+  "NTF-R09": "PARTIALLY FIXED",
+  "NTF-R10": "FIXED",
+  "NTF-R11": "OPEN",
+  "NTF-R12": "OPEN",
+  "NTF-R13": "FIXED",
+  "NTF-R14": "OPEN",
+  "NTF-R15": "FIXED",
+  "H-05": "UNVERIFIED",
+  "G-05": "FIXED, invented resolver only",
+  "G-06": "UNVERIFIED"
+ },
+ "fixedMeans": "repaired and tested by the author, not verified",
+ "originalReview": {
+  "NTF1_ATTACK_MATRIX.md": "ee7443a5260f7043874aab1b67358f6a8e0c6827320a694f212d054488902ede",
+  "NTF1_EVIDENCE_MANIFEST.json": "93380ce879a1c66025fbfc5da393be23f86c3e3a533fb99b3aa56b86bde760ca",
+  "NTF1_INDEPENDENT_SECURITY_REVIEW.md": "4d1623756f4710dca46b6609f1dd21e964d441b99ba99bb97cb630c56298f0f6",
+  "NTF1_REVIEW_HANDOFF.md": "4f1cfaca615f64d844a60431743854f5615148f3761cd929a2bf3129c7ce57f6"
+ },
+ "criteria": {
+  "completion/AIF_15_CRITERIA_ACCEPTANCE_REGISTER.md": "63072a1fcbdee9f708c0fd719dab6b28b73939d891df4e2dd58b3b3e039b183e",
+  "completion/AIF_CHECKLIST_TRACEABILITY_MATRIX.md": "b674784a93790ab0a29f695580c8651587cf049cc0be29df758a099d572db526"
+ },
+ "runs": [
+  {
+   "name": "full-root",
+   "command": "npm ci --ignore-scripts && npm run typecheck && npm test",
+   "exit": 0,
+   "seconds": 226,
+   "logSha256": "1c986476a2f260ef77a39399563787cd2e560e724b4912b1056dede214382502",
+   "counts": {
+    "tests": 1123,
+    "pass": 1122,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "sqlite",
+   "command": "npm run -s test:sqlite",
+   "exit": 0,
+   "seconds": 19,
+   "logSha256": "3afc3e9d335f85bf973a8490c36b981a480ac823206d70c562443927544b0dfc",
+   "counts": {
+    "tests": 68,
+    "pass": 68,
+    "fail": 0,
+    "skipped": 0
+   }
+  },
+  {
+   "name": "dashboard",
+   "command": "npm run -s test:dashboard",
+   "exit": 0,
+   "seconds": 4,
+   "logSha256": "15f598496b7aafef989447fe6e64560f73ed72bcf0e59c9ed851e4260c5f9c16",
+   "counts": {
+    "tests": 29,
+    "pass": 29,
+    "fail": 0,
+    "skipped": 0
+   }
+  },
+  {
+   "name": "build",
+   "command": "npm run -s build",
+   "exit": 0,
+   "seconds": 3,
+   "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "examples",
+   "command": "npm run -s test:examples",
+   "exit": 0,
+   "seconds": 1,
+   "logSha256": "e67fa75526737eaff26c313b71d83e0a9057c791045afefbc3434a487dc21669"
+  },
+  {
+   "name": "demo",
+   "command": "npm run -s demo",
+   "exit": 0,
+   "seconds": 0,
+   "logSha256": "41407cf6df6c632493521812b91bc50e0a94e3d092ddba468dd429685489058d"
+  },
+  {
+   "name": "lab",
+   "command": "npm run -s lab:report -- --markdown",
+   "exit": 0,
+   "seconds": 0,
+   "logSha256": "aa27d038203684bcca761abde0aa042c0f0329f8f0f1ef9a983cd9cd36cb5aad"
+  },
+  {
+   "name": "guard",
+   "command": "node --no-warnings test/support/ways-out.ts",
+   "exit": 0,
+   "seconds": 1,
+   "logSha256": "51b2bf9157d96e10dbc9d1884a3bb9834e1b308512cb0bbf6e3f166f2e85f96d"
+  },
+  {
+   "name": "user",
+   "command": "npm test, as uid 1000 in a clean clone of its own",
+   "exit": 0,
+   "seconds": 208,
+   "logSha256": "23caed30865ac4f26d1e5ed265f8f991622a3ecca071e98cc604b6ab1c43b132",
+   "counts": {
+    "tests": 1123,
+    "pass": 1110,
+    "fail": 0,
+    "skipped": 13
+   }
+  },
+  {
+   "name": "browser-e2e-live",
+   "command": "node dashboard/test/e2e-live.cjs <scratch>/shots/e2e-live",
+   "exit": 0,
+   "seconds": 102,
+   "logSha256": "60172be7f6dff0dffe6b7475d23c6ae2fd23f7e4afe639acaaf8655ab1d8802b"
+  },
+  {
+   "name": "browser-e2e-7.3",
+   "command": "node dashboard/test/e2e-7.3.cjs <scratch>/shots/e2e-7.3",
+   "exit": 0,
+   "seconds": 166,
+   "logSha256": "3b7a93b6cbe2b51fe32506464896408d94178738806f69a22010b00e32667b31"
+  },
+  {
+   "name": "browser-e2e-7.4",
+   "command": "node dashboard/test/e2e-7.4.cjs <scratch>/shots/e2e-7.4",
+   "exit": 0,
+   "seconds": 111,
+   "logSha256": "c484635ddb905c641078cf251195fea1fea8158b557b64d876a6f6c8fb279657"
+  },
+  {
+   "name": "browser-e2e-second-factor",
+   "command": "node dashboard/test/e2e-second-factor.cjs <scratch>/shots/e2e-second-factor",
+   "exit": 0,
+   "seconds": 106,
+   "logSha256": "aaea6b92a140d80769ffcd90b8c0295360887e2c7380ae4e9ad9e5422307377f"
+  },
+  {
+   "name": "browser-xss-check",
+   "command": "node dashboard/test/xss-check.cjs",
+   "exit": 0,
+   "seconds": 7,
+   "logSha256": "0275b4016b372ba66395d9c1c7e9160f73212e27c6376978a401d17cae5fec39"
+  },
+  {
+   "name": "browser-xss-check-7.3",
+   "command": "node dashboard/test/xss-check-7.3.cjs",
+   "exit": 0,
+   "seconds": 7,
+   "logSha256": "7778cda7ec589c0e18186474ea969c1202e5aaf52a5c802a091d680c1ac71ad8"
+  },
+  {
+   "name": "browser-xss-check-7.4",
+   "command": "node dashboard/test/xss-check-7.4.cjs",
+   "exit": 0,
+   "seconds": 3,
+   "logSha256": "8d4fe68dc8e4f22eba0abf9e5842897016d0c0d9863b43bd4463a3f62fb2b1dd"
+  },
+  {
+   "name": "browser-regression-7.1A",
+   "command": "node dashboard/test/regression-7.1A.cjs <scratch>/shots/reg/",
+   "exit": 0,
+   "seconds": 11,
+   "logSha256": "4f0f658943a5958d5e6ed68c98b07fe4cf6c205e41b805925894d5051869a6b3"
+  },
+  {
+   "name": "dashboard-types",
+   "command": "npx tsc -p dashboard/tsconfig.node.json",
+   "exit": 0,
+   "seconds": 2,
+   "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "repeat-1",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "5f511d724b7461d4a4cb5fc3728b58eed104c7c354a73c7b2e0ad012adc4c75d",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-2",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 34,
+   "logSha256": "b973ca950da8e07d4924c5622d7657a09da3cce945c595d3cac9d1041530b805",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-3",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "3b09f4cc13be7d32a16bb12a3205c7389a3463e4d6f763acbafefeb66add41bc",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-4",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "c9992346dc16e968b29d2a44064bcbaa190e053839f4a31be8e7b270ebee04d4",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-5",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "3b1b4b2743ca01431876beedc5059d8fa2a943c20c03045bbd68f2c8f4929d6b",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-6",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "6d4d3e5261a4463e1d576790632130aa1dd579ea1ca8bf08d0661e1da9109662",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-7",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 36,
+   "logSha256": "46883a1a29ba7e443bc1cc6e0695e6d07cbfa4a0996bee41e16868bb631dbcd5",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-8",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 35,
+   "logSha256": "07b56487bfde95d6eb304472d3733e972e048f50391aad68c9307bfc74c3ef51",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-9",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 34,
+   "logSha256": "4403ad934e686a8b0c3843fc89a9a750872227b3f93dc97d95dca0a004c778c0",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "repeat-10",
+   "command": "node --test test/security/notice-delivery.test.ts test/security/notice-recovery.test.ts test/ops/notice-channel.test.ts test/host/alerts.test.ts test/security/notice-bypass.test.ts test/security/notice-bypass-run.test.ts test/security/ntf1.test.ts",
+   "exit": 0,
+   "seconds": 34,
+   "logSha256": "b8a77c2c84be385c55c3ae1e6dd0cfa0e313020f1379ee1fcf8de7ab1b16a937",
+   "counts": {
+    "tests": 153,
+    "pass": 152,
+    "fail": 0,
+    "skipped": 1
+   }
+  },
+  {
+   "name": "set-ntf1-remediation",
+   "command": "python3 -u verification/mutate.py verification/mutants/ntf1-remediation.json --jobs 4",
+   "exit": 0,
+   "seconds": 399,
+   "logSha256": "4efe19d83a0b9e1004addc5144ae6d545df4b91744a311511da1f2c18ae93b4d",
+   "noticed": 95,
+   "of": 95,
+   "survived": []
+  },
+  {
+   "name": "set-ntf1",
+   "command": "python3 -u verification/mutate.py verification/mutants/ntf1.json --jobs 4",
+   "exit": 0,
+   "seconds": 171,
+   "logSha256": "86618944fba7d0b6f68afa769f181df2213e4d4a825d55066d4ba84720fd1e8f",
+   "noticed": 62,
+   "of": 62,
+   "survived": []
+  },
+  {
+   "name": "set-notice-exposure",
+   "command": "python3 -u verification/mutate.py verification/mutants/notice-exposure.json --jobs 4",
+   "exit": 0,
+   "seconds": 5,
+   "logSha256": "d7815a1e1bb29ec797cbe4672a7fe6320118b4c8d1972c69d0a977c120397fad",
+   "noticed": 18,
+   "of": 18,
+   "survived": []
+  },
+  {
+   "name": "set-authority-and-egress",
+   "command": "python3 -u verification/mutate.py verification/mutants/authority-and-egress.json --jobs 4",
+   "exit": 0,
+   "seconds": 77,
+   "logSha256": "1f03cb36abb377936e5df89833c3b783855cc44589f8041f80bed6c9d3895b2e",
+   "noticed": 28,
+   "of": 28,
+   "survived": []
+  },
+  {
+   "name": "set-agent-credentials",
+   "command": "python3 -u verification/mutate.py verification/mutants/agent-credentials.json --jobs 4",
+   "exit": 0,
+   "seconds": 156,
+   "logSha256": "6d0332b7c655da213a08e130454371715128ff263357626a3c77d324a5245cdd",
+   "noticed": 51,
+   "of": 51,
+   "survived": []
+  },
+  {
+   "name": "set-agent-isolation",
+   "command": "python3 -u verification/mutate.py verification/mutants/agent-isolation.json --jobs 4",
+   "exit": 0,
+   "seconds": 105,
+   "logSha256": "26de699967bfa7f98c83e1acf3b0c7e7d5e5c08cb164de761a19ff03c655bfd1",
+   "noticed": 21,
+   "of": 21,
+   "survived": [],
+   "correction": "AR11 counted as noticed by a chance failure; not noticed in 4 of 4 repeats. Honest count: 20 of 21"
+  },
+  {
+   "name": "set-approval-resume",
+   "command": "python3 -u verification/mutate.py verification/mutants/approval-resume.json --jobs 4",
+   "exit": 0,
+   "seconds": 23,
+   "logSha256": "8fa5b6d194d923816eefb71aeee86f4da02bd7465955b8da91bf233aeab96761",
+   "noticed": 16,
+   "of": 16,
+   "survived": []
+  },
+  {
+   "name": "set-approval-step-up",
+   "command": "python3 -u verification/mutate.py verification/mutants/approval-step-up.json --jobs 4",
+   "exit": 0,
+   "seconds": 28,
+   "logSha256": "28c7a3666316c548313aa9bf5c0d717071d9374cbc1a2061ec6fe08e2948b797",
+   "noticed": 16,
+   "of": 16,
+   "survived": []
+  },
+  {
+   "name": "set-audit-attacks",
+   "command": "python3 -u verification/mutate.py verification/mutants/audit-attacks.json --jobs 4",
+   "exit": 0,
+   "seconds": 85,
+   "logSha256": "942d392a7ecd63d24503033b9ab2ccd4b635ff5984f1cf6766a7dfd2a837f7dd",
+   "noticed": 30,
+   "of": 30,
+   "survived": []
+  },
+  {
+   "name": "set-audit-exposure",
+   "command": "python3 -u verification/mutate.py verification/mutants/audit-exposure.json --jobs 4",
+   "exit": 0,
+   "seconds": 20,
+   "logSha256": "3a8bbe7a429cac07850302ea6aab1f9d69e9ddf9c955fbbf076222d07cfad15d",
+   "noticed": 23,
+   "of": 23,
+   "survived": []
+  },
+  {
+   "name": "set-audit-findings",
+   "command": "python3 -u verification/mutate.py verification/mutants/audit-findings.json --jobs 4",
+   "exit": 0,
+   "seconds": 57,
+   "logSha256": "373d2a8e7bf0a54cfb59f0c0d429f28a9ea4b3cfa4d7aabfd4ad1c4354ce4ba5",
+   "noticed": 34,
+   "of": 34,
+   "survived": []
+  },
+  {
+   "name": "set-connector-host",
+   "command": "python3 -u verification/mutate.py verification/mutants/connector-host.json --jobs 4",
+   "exit": 0,
+   "seconds": 91,
+   "logSha256": "7e45dcd0dd33decea605b1e3cdd7b237e64ffe12dcfca6ab3b658b733042e8d4",
+   "noticed": 21,
+   "of": 21,
+   "survived": []
+  },
+  {
+   "name": "set-contexts",
+   "command": "python3 -u verification/mutate.py verification/mutants/contexts.json --jobs 4",
+   "exit": 0,
+   "seconds": 17,
+   "logSha256": "925b87d8deb44027b64991ba40dd745bb1b8aa315c40cce9309d3b518d2c8fc8",
+   "noticed": 14,
+   "of": 14,
+   "survived": []
+  },
+  {
+   "name": "set-default-deny",
+   "command": "python3 -u verification/mutate.py verification/mutants/default-deny.json --jobs 4",
+   "exit": 1,
+   "seconds": 295,
+   "logSha256": "2e1d4e31d21a90eef61ada2119984d253d02a55655ecd6c142ceeedc30a7b74a",
+   "noticed": 49,
+   "of": 50,
+   "survived": [
+    "DD49-suspended-agent-sends"
+   ]
+  },
+  {
+   "name": "set-engine-owner",
+   "command": "python3 -u verification/mutate.py verification/mutants/engine-owner.json --jobs 4",
+   "exit": 0,
+   "seconds": 144,
+   "logSha256": "b95a087697fe585289595bf24f3451d25ac1e8e51be056ba2a357ab15147c043",
+   "noticed": 10,
+   "of": 10,
+   "survived": []
+  },
+  {
+   "name": "set-execution-boundary",
+   "command": "python3 -u verification/mutate.py verification/mutants/execution-boundary.json --jobs 4",
+   "exit": 0,
+   "seconds": 768,
+   "logSha256": "ff37413ac09532164c4fe1f59347d26f20c7e0c4e30d214fcb403fd816682692",
+   "noticed": 38,
+   "of": 38,
+   "survived": []
+  },
+  {
+   "name": "set-host-agents",
+   "command": "python3 -u verification/mutate.py verification/mutants/host-agents.json --jobs 4",
+   "exit": 0,
+   "seconds": 44,
+   "logSha256": "4795e1f6484b2737cb2f5a26aa00a00a826e9f168b8eb2f4d82ec5ec134fab5e",
+   "noticed": 11,
+   "of": 11,
+   "survived": []
+  },
+  {
+   "name": "set-inspection-keys-backup",
+   "command": "python3 -u verification/mutate.py verification/mutants/inspection-keys-backup.json --jobs 4",
+   "exit": 0,
+   "seconds": 67,
+   "logSha256": "d1e5a9e53a812df343cdb14f38b9b7d707671860fb64983406ae51226d77913f",
+   "noticed": 21,
+   "of": 21,
+   "survived": []
+  },
+  {
+   "name": "set-layers",
+   "command": "python3 -u verification/mutate.py verification/mutants/layers.json --jobs 4",
+   "exit": 0,
+   "seconds": 85,
+   "logSha256": "9236b15fbf2bfe1a3909e3434cfb478d2512c1ca2a5a6f2f8dd1d7067c86054b",
+   "noticed": 8,
+   "of": 8,
+   "survived": []
+  },
+  {
+   "name": "set-operations",
+   "command": "python3 -u verification/mutate.py verification/mutants/operations.json --jobs 4",
+   "exit": 0,
+   "seconds": 215,
+   "logSha256": "e85ad2fc906cf8f6bf0a0576187d9ebedd34065765ae2462b459b75121353a69",
+   "noticed": 84,
+   "of": 84,
+   "survived": []
+  },
+  {
+   "name": "set-org-patterns",
+   "command": "python3 -u verification/mutate.py verification/mutants/org-patterns.json --jobs 4",
+   "exit": 0,
+   "seconds": 3,
+   "logSha256": "86bf5af1fd8b5414cd1677665794e1511045d279dd7f325a8b34e4b2968e52fb",
+   "noticed": 11,
+   "of": 11,
+   "survived": []
+  },
+  {
+   "name": "set-second-factor",
+   "command": "python3 -u verification/mutate.py verification/mutants/second-factor.json --jobs 4",
+   "exit": 0,
+   "seconds": 75,
+   "logSha256": "43abca227501f11d7e5566fbeb9e72bd908525bf2028de800906f79e06a57237",
+   "noticed": 36,
+   "of": 36,
+   "survived": []
+  },
+  {
+   "name": "set-stored-answers",
+   "command": "python3 -u verification/mutate.py verification/mutants/stored-answers.json --jobs 4",
+   "exit": 0,
+   "seconds": 8,
+   "logSha256": "167e5b1bdf5630d02d27c22dbf0d36b53b75b5552bf3454749afb981f7c23993",
+   "noticed": 12,
+   "of": 12,
+   "survived": []
+  },
+  {
+   "name": "set-unsent",
+   "command": "python3 -u verification/mutate.py verification/mutants/unsent.json --jobs 4",
+   "exit": 0,
+   "seconds": 15,
+   "logSha256": "f4d60127c59a36805d599fc21a7f847ef054ad6106903d6c22fd2fdeeb663359",
+   "noticed": 4,
+   "of": 4,
+   "survived": []
+  },
+  {
+   "name": "set-vouching",
+   "command": "python3 -u verification/mutate.py verification/mutants/vouching.json --jobs 4",
+   "exit": 0,
+   "seconds": 64,
+   "logSha256": "7f1b2e90794cbbef12004f44d0f06b52e9101abd5ded08e4c49864a7572b2cbc",
+   "noticed": 17,
+   "of": 17,
+   "survived": []
+  },
+  {
+   "name": "set-waits",
+   "command": "python3 -u verification/mutate.py verification/mutants/waits.json --jobs 4",
+   "exit": 0,
+   "seconds": 62,
+   "logSha256": "b98f48898c02b4818a633b19f60650c74ad8fdbefbc187d07dfd3f746f0a3751",
+   "noticed": 6,
+   "of": 6,
+   "survived": []
+  }
+ ],
+ "logs": "not in the repository, because they contain folders of the computer; their SHA-256 is given",
+ "notRun": [
+  "GitHub checks (need a push)",
+  "a real receiver",
+  "a real DNS server",
+  "Windows, macOS, a running systemd"
+ ],
+ "files": {
+  "CHANGELOG.md": "c037c64773f125448909ac5bcdc6eab72e2827515f13fd0324baf11b8e1552eb",
+  "DECISION_LOG.md": "09620e764920129fb9176fcf412dd94c7b4dfc079e4076a0d993d86a5a5489df",
+  "ENGINEERING_ROADMAP.md": "4fc6f3d1c244633be2391d1b8a2059fd651ebc22c31974d65f8dd418f5a5ce2c",
+  "PROJECT_STATE.md": "693404e06eac83a85540192db6571f5f9dd30d977de498904e4e81db9fb70ae7",
+  "SECURITY_FINDINGS.md": "0801ad62edf6c2a8b1f46b1f9911a6c460f9bd2a637f6908667dccb9fba6250b",
+  "audit/2026-12-28-ntf1-remediation/measure.json": "ee465ff3ce4edbfe6bdaa122a30d4fc3a1b4279adc753a1b9fac99efa9fea6a9",
+  "audit/2026-12-28-ntf1-remediation/measure.ts": "48a4bc4ed6aa768ff2071de7f6fe1ab357fa445ba9360dd76c2c98ba7bb7c0df",
+  "dashboard/src/live-views.ts": "184330f8ec4e63b531f9b5c519c58296614f52c27dbdeb1193fee4ab19ad9113",
+  "docs/REFERENCE.md": "e00fdb6f73f8f9643a4f6511e703843933daded8b2f31aec39d8aa4df5f80bd2",
+  "docs/host/RECOVERY.md": "560fc503cc9dcb003190a297f1f19b37dcb7fe97137a7e6ed79132bea3456970",
+  "docs/host/SECURITY.md": "b74ad9a666a7dfddf50d2173fc610397e49f10a2589e1ab39013a57c686e8928",
+  "docs/platform/OPERATIONS.md": "e756a093c6bae28f560c437e864bb28c484d528b6b9da02d71678894f9d4cd97",
+  "src/backend.ts": "e7387e95e9cd7370996c37f151c3e87c94bb93793cf74d2a6fca8d21d4856235",
+  "src/gateway.ts": "0374194c08b56f8251946b873d466b2e3c2cc964ae3e41030f5374329eac3b0e",
+  "src/host/config.ts": "16539b507e95ffef232ed5e8c2100c963e89f3260eb783b7d758bcd45f01e2cd",
+  "src/host/connectivity.ts": "2d36949914c3a77bc36b3bf9d870ba43b1268b9c8810cb3b60e19d8e8c43187a",
+  "src/host/gate.ts": "9c2a79c7891245e379ed676f881a4437edf3b99e30f89732ee39f3c2545835cf",
+  "src/host/main.ts": "c2791f6fabd0ab7c4d17938160458f2df95d6731c5a9f8bbd7e73a7da9d8d946",
+  "src/host/manager.ts": "1cfc3e4a3301b6bb576ed61569dd25f74ecec757b4c0b3b6f967c6948d2763a4",
+  "src/host/queue.ts": "1fc728d5a74f23a5bd9553a205e22cfa9ef1fe0d1f40122040d6d9aaeecd6ecd",
+  "src/netguard.ts": "099305c464787391483dfab8d98af5d61ffaa08a47c01560e6c883e7d3287664",
+  "src/notice-desk.ts": "0742f7c7e458a73c9c3d4a1b11ae3dae9f0a55bd900d3e571424738e85af1e6a",
+  "src/notification-boundary.ts": "a1590700c9329c9eb8c1d672b90e2fd4801b530008a0918e5812dca30bc07733",
+  "src/notification-delivery.ts": "a5c6fee87da08bc4e6ceda461164c9040f588996dd5054b41445c23358f4d25f",
+  "src/notifier.ts": "4bebff92af62827ebb5d782ab02c72b9199a8f4869616fcb83d93612c7c6d725",
+  "src/ops/broker.ts": "a15a9743e2982e6a975b365d55b2133641a51903c7647c7cccf09480f5222312",
+  "src/ops/notices.ts": "12450e92ed8eca4a8e164c478ea48b84c2fb8a0165359600f22162ebcef2c6f2",
+  "src/ports.ts": "e52156421aecad358273c2c4085465ab3a7ee5752644564834dd87e3b7e443d6",
+  "src/sqlite/index.ts": "13612c1ddcd6016e9fc8af9a6fb05ec53615d0a9a22577786d20a38a21bf5e7a",
+  "src/sqlite/migrations.ts": "7944545cfe6ee3162a1824fc830ed3483122beb804708460079d6ca39e961673",
+  "src/sqlite/stores.ts": "cf026ec04bb56e9013c361a5f996847332abb5dfdefac15adcd581b64121604d",
+  "test/host/alerts.test.ts": "fb601c9b97fc65ddf8edeb1373424fec3709c990f71739db29fe09dd8a3a8a11",
+  "test/ops/notice-channel.test.ts": "f041bf0521d55de03079f3e275fa1ee0a2d83a22f3e22abb563f1c10577dbdfb",
+  "test/security/notice-bypass-run.test.ts": "db97c7a0044f6fb5dc725c53fe6ccb3dd862720aeb1d79418a947d9912749464",
+  "test/security/notice-bypass.test.ts": "698c978260a5ca5ab91e038324455fa8976502fe7950da2a9895ab56e90e1041",
+  "test/security/notice-delivery.test.ts": "f12fe084d68ffa803d1e4415a380cae6e8ed0999c24d65bca247f0a3d2cbfacd",
+  "test/security/notice-recovery.test.ts": "d605e45c231980a2ca0380184d0a2bbcc76cb79e9a900b25f11662c07a17f791",
+  "test/security/ntf1.test.ts": "d8383f84700212cda9fd77ae89a83711aa106ba95f4e52f9afe41bef18ff9bc9",
+  "test/sqlite/migration4.test.ts": "e4888045094b1417eba027a4ddf3187d0f1a4ad930b468eb880bd35dfa96ed22",
+  "test/sqlite/migration5.test.ts": "c6433d58d4638784d6308c9cf120da21765c701404e2c9deccf72413b7e17f86",
+  "test/sqlite/migrations.test.ts": "148aacf1a29fada9a56e6e3a9f265d89e8f82f73b687fd8c995d6ad5addf5d35",
+  "test/sqlite/operations.test.ts": "a7242e75f73aac60c0ea94672dafc428b9dafcc0f757220369467cce4407c8b1",
+  "test/support/bypasses.ts": "b54745df7bf02f6484a90fb6ea9cee559cacd890e672166a3f7a58323e50cfff",
+  "test/support/ways-out.json": "5322a01509a01159aa2ecc2d04116e383395bffd2af6d98249484b341737cad1",
+  "test/support/ways-out.ts": "3e93bf319f58397d909b4996f1de0fe21db1d867fb1cdfd23ba987d55db2432f",
+  "test/workers/notice-worker.ts": "5fec5d976e32ce6461cb66f7461e53db84432e499d4a8cbacf0921e2cb482513",
+  "verification/NTF1-WEBHOOK-SECURITY-2026-12-27.md": "06693899a40f39b620840e4f754c808b4ae348a2114168ee24f49aecda5f2de7",
+  "verification/mutants/authority-and-egress.json": "fc4b26444c97d9863701c661bb4b5e8aeab8ccd0c8f3d299f9a73ce2a8f97b63",
+  "verification/mutants/notice-exposure.json": "a348a69a24f3f1c8ad2f82a78e22de0b5b65b3c2d0092a1505d48cabefda8bd4",
+  "verification/mutants/ntf1-remediation.json": "7532b40292a2a17fb31bcda2042d6d2488a7f4567daf736004f9fb371c27eeae",
+  "verification/mutants/ntf1.json": "ff71f186c30e8fb7a8c09b41d0a34d31539d1715f241e6def42dce29d8aa5453",
+  "verification/mutants/retired/authority-and-egress-2026-12-28.json": "0379d92faec29eba2f71654c887d4aee8341e17751ec478153f3f916e56104e4",
+  "verification/mutants/retired/notice-exposure-2026-12-28.json": "bebaca0e43d0b17bed7c689651981199605440ea14afb618072e4dc751b885ec",
+  "verification/mutants/retired/ntf1-2026-12-28.json": "690ad107a3b2723cbc83b98aa4623b3b50fdf2bbfc108d405189d868771f9ddc",
+  "verification/mutate.py": "7f948423b7162724fe63690a26606775489192d36d3f56d2c41b92c02320cc23",
+  "verification/ntf1-review-2026-12-27/NTF1_ATTACK_MATRIX.md": "ee7443a5260f7043874aab1b67358f6a8e0c6827320a694f212d054488902ede",
+  "verification/ntf1-review-2026-12-27/NTF1_EVIDENCE_MANIFEST.json": "93380ce879a1c66025fbfc5da393be23f86c3e3a533fb99b3aa56b86bde760ca",
+  "verification/ntf1-review-2026-12-27/NTF1_INDEPENDENT_SECURITY_REVIEW.md": "4d1623756f4710dca46b6609f1dd21e964d441b99ba99bb97cb630c56298f0f6",
+  "verification/ntf1-review-2026-12-27/NTF1_REVIEW_HANDOFF.md": "4f1cfaca615f64d844a60431743854f5615148f3761cd929a2bf3129c7ce57f6",
+  "NTF1_REMEDIATION_REPORT.md": "54dffbe3196538c00a44558a6337fc8d28c80d745f76ec7e9914a5fc1eb7f9b9",
+  "NTF1_REMEDIATION_TEST_MATRIX.md": "59f8933bf4ecf25b76e3143c650aef191825647b65dac8703e121f8ce2cc71e3",
+  "NTF1_REMAINING_RISKS.md": "676cb608434f39468d49d983e8bdb25c7fda4a8ebea1b620147786a749c97a1a"
+ }
+}
