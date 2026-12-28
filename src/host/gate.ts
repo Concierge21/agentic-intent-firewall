@@ -8,6 +8,7 @@
  */
 import http from 'node:http';
 import { isIP } from 'node:net';
+import { withPermit } from '../netguard.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
@@ -150,7 +151,7 @@ export class Gate {
     if (q.headers['transfer-encoding']) pass['transfer-encoding'] = 'chunked';
     if (q.headers.origin !== undefined) { if (q.headers.origin !== origin) { this.fail(r, 403, 'CROSS_ORIGIN_REFUSED', 'requests from other sites are refused', side); return; } pass.origin = q.headers.origin; }
     await new Promise<void>((done) => {
-      const up = http.request({ host: '127.0.0.1', port, path: q.url, method: q.method, headers: pass, timeout: 25_000 }, (u) => {
+      const up = withPermit('127.0.0.1', port, () => http.request({ host: '127.0.0.1', port, path: q.url, method: q.method, headers: pass, timeout: 25_000 }, (u) => {
         const c: Buffer[] = []; u.on('data', (d) => c.push(d)); u.on('error', () => { if (!r.headersSent) this.fail(r, 502, 'AIF_UNAVAILABLE', 'the connection to AIF was lost', side); done(); });
         u.on('end', () => {
           if (r.destroyed) { done(); return; }
@@ -158,7 +159,7 @@ export class Gate {
           const h: Record<string, string> = {}; for (const k of ['content-type', 'retry-after', 'allow']) if (typeof u.headers[k] === 'string') h[k] = u.headers[k] as string;
           r.writeHead(u.statusCode ?? 502, this.head(side, h)).end(q.method === 'HEAD' ? undefined : b); done();
         });
-      });
+      }));
       up.on('timeout', () => up.destroy()); up.on('error', () => { if (!r.headersSent && !r.destroyed) this.fail(r, 502, 'AIF_UNAVAILABLE', 'AIF did not answer', side); done(); });
       r.on('close', () => { if (!r.writableEnded) { up.destroy(); done(); } }); q.pipe(up);
     });

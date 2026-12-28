@@ -1,8 +1,9 @@
 /** Internet reachability: opens (and immediately closes) a TCP connection to the configured addresses. Sends no data. */
 import net from 'node:net';
 import os from 'node:os';
+import { withPermit } from '../netguard.ts';
 export type NetState = 'unknown' | 'online' | 'offline' | 'not-checked';
-const tcp = (hp: string, ms: number) => new Promise<boolean>((r) => { const i = hp.lastIndexOf(':'); const s = net.connect({ host: hp.slice(0, i), port: Number(hp.slice(i + 1)) }); const end = (v: boolean) => { s.destroy(); r(v); }; s.setTimeout(ms, () => end(false)); s.once('connect', () => end(true)); s.once('error', () => end(false)); });
+const tcp = (hp: string, ms: number) => new Promise<boolean>((r) => { const i = hp.lastIndexOf(':'); const host = hp.slice(0, i), port = Number(hp.slice(i + 1)), s = withPermit(host, port, () => net.connect({ host, port })); const end = (v: boolean) => { s.destroy(); r(v); }; s.setTimeout(ms, () => end(false)); s.once('connect', () => end(true)); s.once('error', () => end(false)); });
 export async function probeInternet(probes: string[], ms = 4000): Promise<boolean> {
   if (!Object.values(os.networkInterfaces()).flat().some((a) => a && !a.internal)) return false;
   return (await Promise.all(probes.map((p) => tcp(p, ms)))).some(Boolean);

@@ -19,8 +19,10 @@ import { HostLogs } from './logs.ts';
 import { Service, TIMING, baseEnv } from './service.ts';
 import type { Timing } from './service.ts';
 import { Connectivity, probeInternet } from './connectivity.ts';
-import { OfflineQueue, sendAlert } from './queue.ts';
-import type { HostAlert } from '../notification-boundary.ts';
+import { OfflineQueue, receiverOf, sendAlert } from './queue.ts';
+import { originOf, withPermit } from '../netguard.ts';
+import { alertRecord } from '../notification-boundary.ts';
+import type { AlertRecord, HostAlert } from '../notification-boundary.ts';
 import { Devices } from './devices.ts';
 import { Gate, OWNER_COOKIE, pingAnswer } from './gate.ts';
 import type { ApiCall, ApiReply } from './gate.ts';
@@ -48,6 +50,8 @@ const err = (status: number, code: string, message: string): ApiReply => ({ stat
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 export class AlreadyRunning extends Error {}
 
+/** One of the fixed connections of this program; every other one is refused (closeProcess in main.ts). */
+function permitted<T>(url: string, fn: () => T): T { const o = originOf(url), i = o.lastIndexOf(':'); return withPermit(o.slice(0, i), Number(o.slice(i + 1)), fn); }
 export class HostManager {
   readonly o: HostOptions; readonly p: Paths; cfg!: HostConfig; phase: Phase = 'starting'; blocked = ''; readonly instance = 'host_' + randomBytes(6).toString('hex'); readonly startedAt = Date.now();
   logs!: HostLogs; gate!: Gate; devices!: Devices; queue!: OfflineQueue; net!: Connectivity; backend!: Service; dashboard!: Service; tunnel?: Service;
@@ -89,7 +93,7 @@ export class HostManager {
       else if (s.state === 'unhealthy' || s.state === 'waiting') this.logs.note('warn', `${s.spec.label}: ${s.detail}`);
       else if (s.state === 'failed') { this.logs.note('error', `${s.spec.label}: ${s.detail}`); this.alert('aif.service.failed', s.spec.name === 'dashboard' ? 'Dashboard could not be kept running' : 'AIF engine could not be kept running'); this.openOwnerOnce(); }
     };
-    const http200 = async (url: string, ms: number, headers: Record<string, string> = {}) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers }); const b: any = await r.json(); return r.status === 200 && b; };
+    const http200 = async (url: string, ms: number, headers: Record<string, string> = {}) => { const r = await permitted(url, () => fetch(url, { signal: AbortSignal.timeout(ms), headers })); const b: any = await r.json(); return r.status === 200 && b; };
     this.backend = new Service({ name: 'backend', label: 'AIF engine', lockFile: this.p.at('backend.lock'), onChange: note, gate: () => this.checkDb(),
       command: () => ({ target: at('src/server-main.ts'), args: [], env: { AIF_DB_PATH: this.p.db, AIF_ANCHOR_DIR: this.p.anchors, AIF_SIGNING_KEY_FILE: this.p.signingKey, AIF_KEYRING_DIR: this.p.keyring, AIF_HTTP_HOST: '127.0.0.1', AIF_HTTP_PORT: port, AIF_TRUST_PROXY: '127.0.0.1', AIF_REQUIRE_SECOND_FACTOR: this.cfg.requireSecondFactor ? '1' : '0', ...(this.cfg.legacyAgentKeysUntil && Date.parse(this.cfg.legacyAgentKeysUntil) > Date.now() ? { AIF_LEGACY_AGENT_KEYS_UNTIL: this.cfg.legacyAgentKeysUntil } : {}), ...(this.cfg.remoteAgents.length ? { AIF_REMOTE_AGENTS: this.cfg.remoteAgents.join(',') } : {}), ...(fs.existsSync(this.p.at('development-exception.json')) ? { AIF_DEVELOPMENT_EXCEPTION_FILE: this.p.at('development-exception.json') } : {}), ...(process.platform === 'linux' && this.p.at('engine.sock').length < 100 ? { AIF_ENGINE_SOCKET: this.p.at('engine.sock') } : {}), ...(fs.existsSync(this.p.connectors) ? { AIF_CONNECTORS_FILE: this.p.connectors } : {}) } }),
       ready: (l) => { try { const j = JSON.parse(l); return j.event === 'listening' ? String(j.port) : null; } catch { return null; } },
@@ -200,12 +204,24 @@ export class HostManager {
   private openOwnerOnce(): void { this.openOwner('/host/'); }
 
   /* ---------------- alerts (the only user of the offline queue) ---------------- */
-  private alert(type: HostAlert['type'], text: HostAlert['text']): void { if (!this.cfg.alerts.webhookUrl) return; try { this.queue.add('alert.webhook', { type, text }); } catch (e) { this.logs.note('warn', `An alert was not queued: ${(e as Error).message}`); } void this.drain(); }
+  private alert(type: HostAlert['type'], text: HostAlert['text']): void {
+    if (!this.cfg.alerts.webhookUrl) return; const payload = { type, text };
+    try { this.queue.add('alert.webhook', payload, receiverOf(this.cfg.alerts.webhookUrl)); } catch { this.alertEnded(alertRecord({ payload, reason: 'NOT_QUEUED', now: Date.now() })); }
+    void this.drain();
+  }
+  /** R04: an alert nobody will get stands in the journal and in the owner's list, without a word of what was in it. */
+  private alertEnded(r: AlertRecord): void { this.logs.security('alert-ended', { ...r }); this.logs.note('warn', `An alert ${r.outcome === 'UNKNOWN' ? 'may not have arrived' : 'was not delivered'} (${r.category}, ${r.reason})`); }
+  private alertsWait = false;
   private async drain(): Promise<void> {
-    if (!this.cfg.alerts.webhookUrl || !this.net || this.net.state === 'offline' || this.net.state === 'unknown' || this.phase === 'stopping') return;
+    const { webhookUrl: url, allowPrivateNetwork } = this.cfg.alerts;
+    if (!url || !this.net || this.net.state === 'offline' || this.net.state === 'unknown' || this.phase === 'stopping') return;
     if (this.backend.state !== 'healthy' && this.phase !== 'blocked') return;          // reconcile first, then resume
-    if (!fs.existsSync(this.p.alertSecret)) writePrivate(this.p.alertSecret, randomBytes(32).toString('hex') + '\n');
-    const r = await this.queue.drain((i) => sendAlert(i, this.cfg.alerts.webhookUrl, fs.readFileSync(this.p.alertSecret, 'utf8').trim())).catch(() => null); if (r?.sent) this.logs.note('info', `${r.sent} waiting alert(s) delivered`);
+    try {
+      if (!fs.existsSync(this.p.alertSecret)) writePrivate(this.p.alertSecret, randomBytes(32).toString('hex') + '\n');
+      const r = await this.queue.drain((i) => sendAlert(i, url, fs.readFileSync(this.p.alertSecret, 'utf8').trim(), undefined, { allowPrivateNetwork }), { receiver: receiverOf(url), ended: (e) => this.alertEnded(e) });
+      if (r.sent) { this.alertsWait = false; this.logs.note('info', `${r.sent} waiting alert(s) delivered`); }
+      if (r.failed > r.dropped && !this.alertsWait) { this.alertsWait = true; this.logs.note('warn', 'The receiver of the alerts did not confirm. AIF tries again later'); }
+    } catch { if (!this.alertsWait && (this.phase as string) !== 'stopping') { this.alertsWait = true; try { this.logs.note('warn', 'Waiting alerts could not be worked on. They stay in the queue'); } catch { /* the journal is closed */ } } }
   }
 
   /* ---------------- remote access ---------------- */
@@ -244,7 +260,7 @@ export class HostManager {
   private async verifyRemote(epoch: number): Promise<void> {
     if (epoch !== this.remoteEpoch || !this.remote.url || !this.tunnel) return; const every = this.o.remoteProbeMs ?? 15_000; const url = this.remote.url;
     const nonce = randomBytes(16).toString('hex'); let good = false;
-    try { const f = this.o.probeRemote ?? (async (u: string) => (await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(10_000) })).json()); const b = await f(`${url}/host/ping?n=${nonce}`); good = typeof b?.answer === 'string' && same(b.answer, pingAnswer(this.control, nonce)); } catch { /* not reachable */ }
+    try { const f = this.o.probeRemote ?? (async (u: string) => (await permitted(u, () => fetch(u, { redirect: 'error', signal: AbortSignal.timeout(10_000) }))).json()); const b = await f(`${url}/host/ping?n=${nonce}`); good = typeof b?.answer === 'string' && same(b.answer, pingAnswer(this.control, nonce)); } catch { /* not reachable */ }
     if (epoch !== this.remoteEpoch || url !== this.remote.url) return;
     if (good && this.tunnel.state === 'healthy') { this.remote.misses = 0; this.remote.verifiedAt = Date.now(); if (this.remote.state !== 'online') { this.setRemote('online', 'A test request through the tunnel reached this computer'); this.logs.note('info', `Remote access works at ${url}`); } }
     else if (this.net.state === 'offline') this.setRemote('waiting-for-internet', 'No internet connection');

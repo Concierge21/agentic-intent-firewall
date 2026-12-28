@@ -21,6 +21,7 @@ import { baseEnv } from './service.ts';
 import { pathsFor } from './config.ts';
 import { AlreadyRunning, HostManager } from './manager.ts';
 import { openBrowser } from './browser.ts';
+import { closeProcess, withPermit } from '../netguard.ts';
 
 const argv = process.argv.slice(2); const hi = argv.indexOf('--home'); const home = hi >= 0 ? argv.splice(hi, 2)[1] : undefined;
 const no = argv.indexOf('--no-open'); const noOpen = no >= 0; if (noOpen) argv.splice(no, 1);
@@ -30,7 +31,7 @@ const show = (url: string) => { if (noOpen) say(`Open this address once, within 
 const quit = (code: number) => { if (process.env.AIF_LAUNCHER && process.stdin.isTTY) { say('\n  Press Enter to close this window.'); process.stdin.once('data', () => process.exit(code)); } else process.exit(code); };
 async function call(method: string, path: string): Promise<any> {
   let c: any; try { c = JSON.parse(fs.readFileSync(p.at('control.json'), 'utf8')); } catch { return null; }
-  try { const r = await fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, headers: { 'x-aif-control': c.secret, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) }, body: method === 'POST' ? '{}' : undefined, signal: AbortSignal.timeout(20_000) }); return await r.json(); } catch { return null; }
+  try { const r = await withPermit('127.0.0.1', Number(c.port), () => fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, headers: { 'x-aif-control': c.secret, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) }, body: method === 'POST' ? '{}' : undefined, signal: AbortSignal.timeout(20_000) })); return await r.json(); } catch { return null; }
 }
 /** The existing operator tool (src/cli.ts) with this home folder's paths filled in. */
 const operator = (args: string[], input?: string) => spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../cli.ts', import.meta.url)), ...args], { encoding: 'utf8', input, windowsHide: true, env: { ...baseEnv(), AIF_DB_PATH: p.db, AIF_ANCHOR_DIR: p.anchors, AIF_SIGNING_KEY_FILE: p.signingKey, AIF_KEYRING_DIR: p.keyring, ...(fs.existsSync(p.backupKey) ? { AIF_BACKUP_KEY_FILE: p.backupKey } : {}) } });
@@ -44,6 +45,8 @@ if (cmd === 'start') {
   const h = new HostManager({ paths: p, openBrowser: show, onExit: (c) => process.exit(c) });
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, () => void h.shutdown(s === 'SIGHUP' ? 'the window was closed' : 'you asked it to stop'));
   for (const s of ['uncaughtException', 'unhandledRejection'] as const) process.on(s, (e: any) => { try { h.logs.note('error', `Host Manager problem: ${String(e?.message ?? e).slice(0, 200)}. Shutting down safely`); } catch { say(String(e)); } void h.shutdown('internal problem', 1); setTimeout(() => process.exit(1), 45_000).unref(); });
+  // From here on this program opens only connections it knows (R02): a new one, wherever it is written, is refused and recorded.
+  closeProcess('host-manager', (target) => { h.logs.security('connection-refused', { target }); h.logs.note('error', 'AIF tried to open a connection it does not know. It was refused'); });
   try { await h.start(); }
   catch (e) {
     if (e instanceof AlreadyRunning) { const r = await call('GET', '/launch'); if (r?.ok) { say('  AIF is already running. Opening it in your browser.'); show(r.data.url); setTimeout(() => process.exit(0), 1500); } else { say('  AIF is already running or still shutting down, but it does not answer. Wait a minute and try again.'); quit(1); } }

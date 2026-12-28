@@ -10,7 +10,7 @@ import { OPERATION_MOVES, operationStateAfter } from '../operations.ts';
 import type { Evidence, HistoryGap, OperationRecord, OperationState, Reconciliation } from '../operations.ts';
 import { validateRules } from '../policy.ts';
 import type { PolicyVersion } from '../policy.ts';
-import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort, OutgoingPort } from '../ports.ts';
+import type { AgentCredentialRecord, AgentTicket, CounterPort, CredentialPort, CredentialWhere, DlpPolicyPort, IntentPort, NoticePort, OutgoingPort, StoredNotice } from '../ports.ts';
 import type { DlpPolicy } from '../dlp.ts';
 import type { DispatchResult, IntentEntry, IntentJournalPort, IntentState } from '../eij.ts';
 import type { SessionUsage, StoredContract } from '../intent.ts';
@@ -590,6 +590,22 @@ export class SqliteOutgoing implements OutgoingPort {
   add(orgId: string, agentId: string, sealed: string, at: number): void { this.db.run('INSERT INTO agent_outgoing (org_id,agent_id,at,sealed) VALUES (?,?,?,?)', orgId, agentId, at, sealed); }
   recent(orgId: string, agentId: string, since: number, max: number): string[] { return this.db.all<Row>('SELECT sealed FROM agent_outgoing WHERE agent_id=? AND org_id=? AND at>? ORDER BY seq DESC LIMIT ?', agentId, orgId, since, max).map((r) => String(r.sealed)).reverse(); }
   prune(before: number): void { this.db.run('DELETE FROM agent_outgoing WHERE at<?', before); }
+}
+const noticeOf = (r: Row): StoredNotice => ({ id: r.id, orgId: r.org_id, approvalId: r.approval_id, correlationId: r.correlation_id, channel: r.channel, destination: r.destination, body: r.body, mac: r.mac, state: r.state, rounds: Number(r.rounds), leaseUntil: Number(r.lease_until), ...(r.code === null ? {} : { code: r.code }), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+/** Notices on their way out (migration 13). What a notice is never changes, a settled one is not opened again, and an unfinished one cannot be deleted: triggers hold that too. */
+export class SqliteNotices implements NoticePort {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+  add(n: StoredNotice): void { this.db.run('INSERT INTO approval_notices (id,org_id,approval_id,correlation_id,channel,destination,body,mac,state,rounds,lease_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', n.id, n.orgId, n.approvalId, n.correlationId, n.channel, n.destination, n.body, n.mac, n.state, n.rounds, n.leaseUntil, n.createdAt, n.updatedAt); }
+  get(orgId: string, id: string): StoredNotice | undefined { const r = this.db.get<Row>('SELECT * FROM approval_notices WHERE id=? AND org_id=?', id, orgId); return r && noticeOf(r); }
+  list(orgId: string, max: number): StoredNotice[] { return this.db.all<Row>('SELECT * FROM approval_notices WHERE org_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?', orgId, max).map(noticeOf); }
+  claim(id: string, owner: string, now: number, leaseUntil: number, maxRounds: number): boolean { return this.db.run("UPDATE approval_notices SET state='DELIVERING', owner=?, rounds=rounds+1, lease_until=?, updated_at=? WHERE id=? AND (state='PENDING' OR (state='DELIVERING' AND lease_until<=?)) AND rounds<?", owner, leaseUntil, now, id, now, maxRounds) === 1; }
+  settle(id: string, owner: string, state: 'DELIVERED' | 'FAILED' | 'UNKNOWN', code: string, now: number): boolean { return this.db.run("UPDATE approval_notices SET state=?, code=?, updated_at=? WHERE id=? AND state='DELIVERING' AND owner=?", state, code, now, id, owner) === 1; }
+  end(id: string, leaseUntil: number, state: 'FAILED' | 'UNKNOWN', code: string, now: number): boolean { return this.db.run("UPDATE approval_notices SET state=?, code=?, updated_at=? WHERE id=? AND state IN ('PENDING','DELIVERING') AND lease_until=?", state, code, now, id, leaseUntil) === 1; }
+  postpone(id: string, until: number): void { this.db.run("UPDATE approval_notices SET lease_until=? WHERE id=? AND state IN ('PENDING','DELIVERING')", until, id); }
+  lapsed(now: number, max: number): StoredNotice[] { return this.db.all<Row>("SELECT * FROM approval_notices WHERE state IN ('PENDING','DELIVERING') AND lease_until<=? ORDER BY lease_until LIMIT ?", now, max).map(noticeOf); }
+  nextLease(): number | undefined { const r = this.db.get<Row>("SELECT MIN(lease_until) AS t FROM approval_notices WHERE state IN ('PENDING','DELIVERING')"); return r?.t === null || r?.t === undefined ? undefined : Number(r.t); }
+  prune(before: number): void { this.db.run("DELETE FROM approval_notices WHERE state IN ('DELIVERED','FAILED','UNKNOWN') AND updated_at<?", before); }
 }
 export class SqliteDlpPolicies implements DlpPolicyPort {
   private db: Db;

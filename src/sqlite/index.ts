@@ -7,7 +7,7 @@ import { argsKey, filedUnder, unclearKey } from '../operations.ts';
 import type { ExecState } from '../types.ts';
 import { Db } from './db.ts';
 import { LATEST, checkSchema, migrate } from './migrations.ts';
-import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteOutgoing, SqliteIntents, SqliteLedger, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
+import { SqliteApprovals, SqliteAudit, SqliteAuth, SqliteCredentials, SqliteIncidents, SqliteCounters, SqliteDlpPolicies, SqliteOutgoing, SqliteIntents, SqliteLedger, SqliteNotices, SqlitePolicies, SqliteRegistry, SqliteSpendIdem } from './stores.ts';
 import { RestoreRecoveryRequired, RollbackGuard, defaultAnchorDir } from './anchor.ts';
 import type { FreshnessReport } from './anchor.ts';
 
@@ -61,7 +61,7 @@ export function openSqliteBackend(o: OpenOptions): SqliteBackend {
   return {
     kind: 'sqlite', db, guard, readOnly: !!o.readOnly,
     registry: new SqliteRegistry(db), policies: new SqlitePolicies(db), approvals: new SqliteApprovals(db, o.key, o.keyring), audit: new SqliteAudit(db, o.key, o.keyring),
-    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db), outgoing: new SqliteOutgoing(db), credentials: new SqliteCredentials(db),
+    ledger: new SqliteLedger(db), spend: new SqliteSpendIdem(db), incidents: new SqliteIncidents(db), auth: new SqliteAuth(db), intents: new SqliteIntents(db), counters: new SqliteCounters(db), dlpPolicies: new SqliteDlpPolicies(db), outgoing: new SqliteOutgoing(db), notices: new SqliteNotices(db), credentials: new SqliteCredentials(db),
     tx: (fn) => db.tx(fn), txDurable: (fn) => db.txGroup(fn), close: () => db.close(),
     restoreState: () => (guard ? guard.reportCached() : fresh),   // S3: read-side gate, at most once per event-loop turn
   };
@@ -157,6 +157,8 @@ export function postRestoreLockdown(backend: SqliteBackend, now: number): { orgs
     let approvalsRevoked = 0;
     for (const o of orgs) { backend.registry.setOrgSuspended(o, true); approvalsRevoked += backend.approvals.revokeOpen(o); }
     const { taken: operationsTakenOver, gaps: historyGaps } = takeOverHistory(backend, now);
+    // What the copy calls unfinished may have been sent since: nobody knows. The approvals are revoked, so none of them is sent now.
+    if (db.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='approval_notices'")) db.run("UPDATE approval_notices SET state='UNKNOWN', code='RESTORED', updated_at=? WHERE state IN ('PENDING','DELIVERING')", now);
     const pendingExpired = backend.ledger.expirePending(Number.MAX_SAFE_INTEGER).length;
     const executing = backend.ledger.recoverStale(Number.MAX_SAFE_INTEGER, now);
     // Batch 3: an older copy has also forgotten every admin-token revocation made after it was taken, so EVERY admin token

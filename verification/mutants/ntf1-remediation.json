@@ -1,0 +1,914 @@
+{
+ "tests": [
+  "test/security/ntf1.test.ts"
+ ],
+ "timeoutMs": 120000,
+ "mutants": [
+  {
+   "id": "RV1/RV2 a redirect counts as delivered",
+   "file": "src/notification-delivery.ts",
+   "old": "status >= 200 && status < 300",
+   "new": "status >= 200 && status < 400",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV1b a redirect is tried again",
+   "file": "src/notifier.ts",
+   "old": "r.code === 'REDIRECT' || ",
+   "new": "",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV1c a redirect is followed",
+   "file": "src/notification-delivery.ts",
+   "old": "end(answered(r.statusCode ?? 0)); }));",
+   "new": "if (r.headers.location && r.statusCode! >= 300) { void attempt(body, { ...to, url: new URL(r.headers.location, url).href }, o).then(end, broke); return; } end(answered(r.statusCode ?? 0)); }));",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV3/RV4 no time limit on an attempt",
+   "file": "src/notification-delivery.ts",
+   "old": ": notSent('NOT_SENT')), ms);",
+   "new": ": notSent('NOT_SENT')), 86_400_000);",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV3b another usual limit for the webhook",
+   "file": "src/notifier.ts",
+   "old": "o.timeoutMs, 3000,",
+   "new": "o.timeoutMs, 9000,",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV4b another usual limit for alerts",
+   "file": "src/host/queue.ts",
+   "old": "timeoutMs ?? 5000",
+   "new": "timeoutMs ?? 25_000",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV5 the boundary waits for days",
+   "file": "src/notification-boundary.ts",
+   "old": "constructor(channels: Notifier | readonly Notifier[] | undefined, waitMs = 20_000)",
+   "new": "constructor(channels: Notifier | readonly Notifier[] | undefined, waitMs = 2_000_000_000)",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV6 without a signature",
+   "file": "src/notification-delivery.ts",
+   "old": "'x-aif-signature': 'sha256=' + createHmac('sha256', to.secret).update(body).digest('hex')",
+   "new": "'x-aif-signature': 'none'",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV7 tried again after a permanent refusal",
+   "file": "src/notifier.ts",
+   "old": " || (r.code === 'HTTP_STATUS' && r.httpStatus! >= 400 && r.httpStatus! < 500 && r.httpStatus !== 429)) break;",
+   "new": ") break;",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV7b an alert is tried again after a permanent refusal",
+   "file": "src/host/queue.ts",
+   "old": "if (known && e.final) { drop(code); continue; }",
+   "new": "",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "RV7c 429 is taken as permanent",
+   "file": "src/notifier.ts",
+   "old": " && r.httpStatus !== 429",
+   "new": "",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "RV8 http to anywhere for alerts",
+   "file": "src/host/config.ts",
+   "old": "u.protocol === 'http:' && u.hostname === '127.0.0.1'",
+   "new": "u.protocol === 'http:'",
+   "tests": [
+    "test/host/units.test.ts"
+   ]
+  },
+  {
+   "id": "RV13 the answer of a channel stands in the record",
+   "file": "src/notification-boundary.ts",
+   "old": "${http}${tries}` };",
+   "new": "${http}${tries}${String((r as any)?.detail ?? '')}` };",
+   "tests": [
+    "test/security/ntf1.test.ts"
+   ]
+  },
+  {
+   "id": "RV14 the organization is not checked",
+   "file": "src/notification-boundary.ts",
+   "old": " if (typeof a.orgId !== 'string' || !a.orgId) refuse('WRONG_ORGANIZATION');",
+   "new": "",
+   "tests": [
+    "test/security/ntf1.test.ts"
+   ]
+  },
+  {
+   "id": "D1 certificates are not checked",
+   "file": "src/notification-delivery.ts",
+   "old": "rejectUnauthorized: true",
+   "new": "rejectUnauthorized: false",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D2 it depends on the environment whether they are",
+   "file": "src/notification-delivery.ts",
+   "old": "rejectUnauthorized: true, ",
+   "new": "",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D3 the name in the certificate is not compared",
+   "file": "src/notification-delivery.ts",
+   "old": "rejectUnauthorized: true",
+   "new": "rejectUnauthorized: true, checkServerIdentity: () => undefined",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D4 every address is allowed",
+   "file": "src/notification-delivery.ts",
+   "old": "!found.length || !found.every((a) => addressAllowed(a.address, LOCAL.has(url.hostname), to.allowPrivateNetwork === true))",
+   "new": "!found.length",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D5 one good address is enough",
+   "file": "src/notification-delivery.ts",
+   "old": "found.every((a) =>",
+   "new": "found.some((a) =>",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D6 private addresses without being asked",
+   "file": "src/notification-delivery.ts",
+   "old": "to.allowPrivateNetwork === true",
+   "new": "true",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D7 metadata services for whoever allows the own network",
+   "edits": [
+    {
+     "file": "src/notification-delivery.ts",
+     "old": "!allowPrivateNetwork || linkLocal(a) || loopback(a)",
+     "new": "!allowPrivateNetwork || loopback(a)"
+    },
+    {
+     "file": "src/notification-delivery.ts",
+     "old": "return a.includes(':') ? /^f[cd]/i.test(a) :",
+     "new": "return true; return a.includes(':') ? /^f[cd]/i.test(a) :"
+    }
+   ],
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D8 another name may lead to this computer",
+   "file": "src/notification-delivery.ts",
+   "old": "LOCAL.has(url.hostname), to",
+   "new": "true, to",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D9 the checked address is not the one used",
+   "file": "src/notification-delivery.ts",
+   "old": "        lookup: (_h: string, lo: any, cb: (e: Error | null, a: any, f?: number) => void) => (lo?.all ? cb(null, found) : cb(null, address, family)),      // only what was checked\n",
+   "new": "        lookup: (_h: string, lo: any, cb: any) => void (to.lookup ?? answers)(host).then((x) => (lo?.all ? cb(null, x) : cb(null, x[0].address, x[0].family))),\n",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D10 what was not sent is called sent",
+   "file": "src/notification-delivery.ts",
+   "old": "let reached = false,",
+   "new": "let reached = true,",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D11 what may have arrived is called not sent",
+   "file": "src/notification-delivery.ts",
+   "old": "() => { reached = true; }",
+   "new": "() => { /* nothing */ }",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D12 a broken connection is forgotten",
+   "file": "src/notification-delivery.ts",
+   "old": "req.on('error', broke); req.on('close', broke);",
+   "new": "req.on('error', () => {});",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D13 the sender takes anything",
+   "file": "src/notification-delivery.ts",
+   "old": "try { deliveryId = checkOutgoing(body); } catch { return notSent('REFUSED'); }",
+   "new": "try { deliveryId = checkOutgoing(body); } catch { /* sent all the same */ }",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D14 a finished answer is waited for",
+   "file": "src/notification-delivery.ts",
+   "old": "r.on('error', () => { /* the status is known */ }); end(answered(r.statusCode ?? 0));",
+   "new": "r.on('error', broke); r.resume(); r.on('end', () => end(answered(r.statusCode ?? 0)));",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D15 all attempts together have no end",
+   "file": "src/notifier.ts",
+   "old": "const x = v ?? usual; if (!Number.isInteger(x) || x < 1 || x > max) throw",
+   "new": "const x = v ?? usual; if (false) throw",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D16 no pause between the tries",
+   "file": "src/notifier.ts",
+   "old": "this.backoffMs * 2 ** (i - 1)",
+   "new": "0",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "D17 the last answer decides, whatever went before",
+   "file": "src/notifier.ts",
+   "old": "    if (unsure && !r.delivered && meaning(r) !== 'UNKNOWN') r.unsure = true;\n",
+   "new": "",
+   "tests": [
+    "test/security/notice-delivery.test.ts"
+   ]
+  },
+  {
+   "id": "G1 the engine is open while it holds a request",
+   "file": "src/gateway.ts",
+   "old": "await runClosed('aif', tried, () => this.authorizeInside(req, from))",
+   "new": "await this.authorizeInside(req, from)",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G2 refused, and nobody hears of it",
+   "edits": [
+    {
+     "file": "src/gateway.ts",
+     "old": "    if (tried.length) this.ownConnection(org(), correlationId, tried.length);\n",
+     "new": ""
+    },
+    {
+     "file": "src/gateway.ts",
+     "old": "tried.push = () => { if (!late) {",
+     "new": "tried.push = () => { if (false) {"
+    }
+   ],
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G3 what comes late is not recorded",
+   "file": "src/gateway.ts",
+   "old": "tried.push = () => { if (!late) {",
+   "new": "tried.push = () => { if (false) {",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G5 the Host Manager does not close itself",
+   "file": "src/host/main.ts",
+   "old": "  closeProcess('host-manager', (target) =>",
+   "new": "  if (process.env.AIF_NEVER) closeProcess('host-manager', (target) =>",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G6 a closed process is open",
+   "file": "src/netguard.ts",
+   "old": "als.getStore() ?? whole",
+   "new": "als.getStore()",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G7 the Host Manager refuses in silence",
+   "file": "src/netguard.ts",
+   "old": "try { told(t); } catch { /* the refusal stands */ }",
+   "new": "",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "G8 a permit opens everything",
+   "file": "src/netguard.ts",
+   "old": "allow: new Set([key(host, port)]) }, fn)",
+   "new": "allow: { has: () => true } as any }, fn)",
+   "tests": [
+    "test/session3/egress.test.ts",
+    "test/security/completion-controls.test.ts"
+   ]
+  },
+  {
+   "id": "S1 the reader leaves out: names of the network",
+   "file": "test/support/ways-out.ts",
+   "old": "if (GLOBALS.has(t)) seen(n, t); else if",
+   "new": "if",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S2 the reader leaves out: globalThis",
+   "file": "test/support/ways-out.ts",
+   "old": "else if (WHOLE.has(t) && !member && !bound.has(t) && !locals.has(t)) seen(n, t); ",
+   "new": "",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S3 the reader leaves out: computed imports",
+   "file": "test/support/ways-out.ts",
+   "old": "if (!n || !ts.isStringLiteralLike(n)) return seen(at, 'an import whose name is computed');",
+   "new": "if (!n || !ts.isStringLiteralLike(n)) return;",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S4 the reader leaves out: modules",
+   "file": "test/support/ways-out.ts",
+   "old": "if (MODULES.has(bare(m))) seen(at,",
+   "new": "if (false) seen(at,",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S5 the reader leaves out: packages",
+   "file": "test/support/ways-out.ts",
+   "old": "else if (!m.startsWith('node:') && !BUILT_IN.has(m)) seen(at, `package ${m}`);",
+   "new": "",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S6 the reader leaves out: process[...]",
+   "file": "test/support/ways-out.ts",
+   "old": "else if (n.expression.getText() === 'process') seen(n, 'process[...]');",
+   "new": "",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S7 the reader leaves out: channels and adapters",
+   "file": "test/support/ways-out.ts",
+   "old": "else if (CHANNEL.has(t)) seen(n, t);",
+   "new": "",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S8 the reader leaves out: AIF's own senders",
+   "file": "test/support/ways-out.ts",
+   "old": "if (from.has(real) || SENDERS.has(real)) {",
+   "new": "if (false) {",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S9 the reader stops at the first line",
+   "file": "test/support/ways-out.ts",
+   "old": "for (const x of found[f] ?? []) {",
+   "new": "for (const x of (found[f] ?? []).slice(0, 1)) {",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S10 a changed line counts as the same",
+   "file": "test/support/ways-out.ts",
+   "old": "const i = left.indexOf(x);",
+   "new": "const i = left.findIndex((y) => y.split(' @ ')[0] === x.split(' @ ')[0]);",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S11 new files are not read",
+   "file": "test/support/ways-out.ts",
+   "old": "for (const f of new Set([...Object.keys(found), ...Object.keys(list)])) {",
+   "new": "for (const f of Object.keys(list)) {",
+   "tests": [
+    "test/security/notice-bypass.test.ts"
+   ]
+  },
+  {
+   "id": "S12 the guard finds nothing at all, seen by the other test file",
+   "file": "test/support/ways-out.ts",
+   "old": "export function differences(found: Found, list: Listed): string[] {\n",
+   "new": "export function differences(found: Found, list: Listed): string[] {\n  if (list) return [];\n",
+   "tests": [
+    "test/security/ntf1.test.ts"
+   ]
+  },
+  {
+   "id": "S13 the program of the guard always ends with 0",
+   "file": "test/support/ways-out.ts",
+   "old": "process.exitCode = d.length ? 1 : 0;",
+   "new": "process.exitCode = 0;",
+   "tests": [
+    "test/security/notice-bypass-run.test.ts"
+   ]
+  },
+  {
+   "id": "A1 a late error of a channel is caught by nobody",
+   "file": "src/ops/notices.ts",
+   "old": "Promise.resolve(r).then(answer, () => end('notice.unknown', 'CHANNEL_ERROR'));",
+   "new": "Promise.resolve(r).then(answer);",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A2 a channel that never answers is waited for without end",
+   "file": "src/ops/notices.ts",
+   "old": "timer = setTimeout(() => end('notice.unknown', 'TIMEOUT'), this.waitMs);",
+   "new": "timer = setTimeout(() => {}, 0);",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A3 any number may wait",
+   "file": "src/ops/notices.ts",
+   "old": "this.open.size >= MAX_WAITING",
+   "new": "false",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A4 no answer counts as delivered",
+   "file": "src/ops/notices.ts",
+   "old": "end('notice.unknown', 'NO_ANSWER')",
+   "new": "end('notice.delivered', 'NO_ANSWER')",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A5 two ends for one notice",
+   "file": "src/ops/notices.ts",
+   "old": "if (!this.open.delete(id)) return;",
+   "new": "this.open.delete(id);",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A6 closing says nothing",
+   "file": "src/ops/notices.ts",
+   "old": "for (const end of [...this.open.values()]) end();",
+   "new": "this.open.clear();",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A7 a journal that is gone throws",
+   "file": "src/ops/notices.ts",
+   "old": "try { this.log(kind, { notice, code }); } catch { /* the journal is not there any more; the notice was never called delivered */ }",
+   "new": "this.log(kind, { notice, code });",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A8 the agent waits for the channel",
+   "file": "src/ops/notices.ts",
+   "old": "try { r = call(); }",
+   "new": "try { r = call(); const t = Date.now(); while (r instanceof Promise && Date.now() - t < 250); }",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "A9 an unknown end is called a failure",
+   "file": "src/ops/notices.ts",
+   "old": "s.state === 'FAILED' ? 'notice.failed' : 'notice.unknown'",
+   "new": "'notice.failed'",
+   "tests": [
+    "test/ops/notice-channel.test.ts"
+   ]
+  },
+  {
+   "id": "H10 a given-up alert leaves no record",
+   "file": "src/host/manager.ts",
+   "old": "private alertEnded(r: AlertRecord): void { this.logs.security('alert-ended', { ...r });",
+   "new": "private alertEnded(r: AlertRecord): void {",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H11 given up first, recorded afterwards",
+   "file": "src/host/queue.ts",
+   "old": "const drop = (why: string) => { o.ended?.(",
+   "new": "const drop = (why: string) => { this.db.prepare(\"UPDATE q SET state='dropped' WHERE id=?\").run(x.id); o.ended?.(",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H12 the record repeats the kind as it stands there",
+   "file": "src/notification-boundary.ts",
+   "old": "typeof type === 'string' && Object.hasOwn(HOST_ALERTS, type) ? type : 'unknown'",
+   "new": "String(type)",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H13 the record repeats any id",
+   "file": "src/notification-boundary.ts",
+   "old": "typeof x.id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x.id) ? x.id : 'none'",
+   "new": "String(x.id)",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H14 the record repeats any reason",
+   "file": "src/notification-boundary.ts",
+   "old": "reason: ALERT_ENDS.find((c) => c === x.reason) ?? 'BOUNDARY_FAILED'",
+   "new": "reason: String(x.reason)",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H15 the payload stands in the journal",
+   "file": "src/host/manager.ts",
+   "old": "ended: (e) => this.alertEnded(e) }",
+   "new": "ended: (e) => { this.alertEnded(e); this.logs.note('warn', String((this.queue as any).db.prepare('SELECT payload FROM q WHERE id=?').get(e.delivery)?.payload)); } }",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H16 an attempt is counted afterwards only",
+   "file": "src/host/queue.ts",
+   "old": "this.more(x.id, unsure); this.db.prepare(\"UPDATE q SET attempts=?, last_error='UNFINISHED' WHERE id=?\").run(tries + 1, x.id);",
+   "new": "",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H17 what may have arrived is called a failure",
+   "file": "src/host/queue.ts",
+   "old": "unsure ||= !known || e.unsure;",
+   "new": "",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H18 an alert goes to whatever address stands there now",
+   "file": "src/host/queue.ts",
+   "old": "if (o.receiver !== undefined && x.receiver !== o.receiver)",
+   "new": "if (false)",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H19 one broken line stops the queue",
+   "file": "src/host/queue.ts",
+   "old": "try { payload = JSON.parse(x.payload); } catch { drop('MALFORMED'); continue; }",
+   "new": "payload = JSON.parse(x.payload);",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H20 a full queue is forgotten",
+   "file": "src/host/manager.ts",
+   "old": "catch { this.alertEnded(alertRecord({ payload, reason: 'NOT_QUEUED', now: Date.now() })); }",
+   "new": "catch { /* nothing */ }",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "H21 alerts of the version before are called failed",
+   "file": "src/host/queue.ts",
+   "old": " || (tries > 0 && x.unsure === null);",
+   "new": ";",
+   "tests": [
+    "test/host/alerts.test.ts"
+   ]
+  },
+  {
+   "id": "P1 the approval first, the notice afterwards",
+   "edits": [
+    {
+     "file": "src/notice-desk.ts",
+     "old": "    this.b.notices.add({ ...n, mac:",
+     "new": "    queueMicrotask(() => this.b.notices.add({ ...n, mac:"
+    },
+    {
+     "file": "src/notice-desk.ts",
+     "old": "createdAt: now, updatedAt: now });\n    this.b.audit",
+     "new": "createdAt: now, updatedAt: now }));\n    this.b.audit"
+    }
+   ],
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P2 called delivered before it was sent",
+   "file": "src/notice-desk.ts",
+   "old": "const said = await runClosed('aif', [], () => this.to.deliver(orgId, notice));",
+   "new": "await this.b.txDurable(() => this.b.notices.settle(notice.id, owner, 'DELIVERED', 'DELIVERED', this.now())); const said = await runClosed('aif', [], () => this.to.deliver(orgId, notice));",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P3 nothing is found again",
+   "file": "src/notice-desk.ts",
+   "old": "start(): void { setImmediate(() => void this.recover()).unref(); }",
+   "new": "start(): void { /* nothing */ }",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P4 a claim is not waited for",
+   "file": "src/notice-desk.ts",
+   "old": "this.b.notices.lapsed(this.now(), AT_ONCE)",
+   "new": "this.b.notices.lapsed(this.now() + 45_000, AT_ONCE)",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P5 as often as it takes",
+   "edits": [
+    {
+     "file": "src/notice-desk.ts",
+     "old": "else if (n.rounds >= MAX_ROUNDS) why = 'TOO_MANY_ROUNDS'; ",
+     "new": ""
+    },
+    {
+     "file": "src/notice-desk.ts",
+     "old": "now + this.lease, MAX_ROUNDS)",
+     "new": "now + this.lease, 99)"
+    }
+   ],
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P6 to whatever receiver there is now",
+   "file": "src/notice-desk.ts",
+   "old": " || this.to.destination(n.orgId, this.key) !== n.destination)",
+   "new": ")",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P7 the keyed hash is not looked at",
+   "file": "src/notice-desk.ts",
+   "old": "if (this.mac(n) !== n.mac) why = 'NOTICE_CHANGED'; else try",
+   "new": "try",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P8 the organization is not in the keyed hash",
+   "file": "src/notice-desk.ts",
+   "old": "['aif-notice', n.id, n.orgId, n.approvalId, n.channel, n.destination, n.body]",
+   "new": "['aif-notice', n.id, n.approvalId, n.channel, n.body]",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P9 decided or expired, sent all the same",
+   "file": "src/notice-desk.ts",
+   "old": "if (!a || a.status !== 'PENDING' || a.expiresAt <= now) why = 'APPROVAL_CLOSED'; else if",
+   "new": "if",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P10 an interrupted round is forgotten",
+   "file": "src/notice-desk.ts",
+   "old": "said.state === 'FAILED' && rounds > 1 ? 'UNKNOWN' : said.state",
+   "new": "said.state",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P11 an interrupted notice ends as a failure",
+   "file": "src/notice-desk.ts",
+   "old": "n.rounds ? 'UNKNOWN' as const : 'FAILED' as const",
+   "new": "'FAILED' as const",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P12 a channel that does not say where it goes is used again",
+   "edits": [
+    {
+     "file": "src/notice-desk.ts",
+     "old": " else if (!n.destination) why = 'RECEIVER_UNKNOWN';",
+     "new": ""
+    },
+    {
+     "file": "src/notice-desk.ts",
+     "old": "destination: this.to.destination(orgId, this.key) ?? ''",
+     "new": "destination: this.to.destination(orgId, this.key) ?? 'x'"
+    },
+    {
+     "file": "src/notice-desk.ts",
+     "old": "this.to.destination(n.orgId, this.key) !== n.destination",
+     "new": "(this.to.destination(n.orgId, this.key) ?? 'x') !== n.destination"
+    }
+   ],
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P13 any number on the way",
+   "file": "src/notification-boundary.ts",
+   "old": "if (k >= MAX_ON_THE_WAY) return false; ",
+   "new": "",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P14 one organization after the other",
+   "file": "src/notice-desk.ts",
+   "old": "this.passes.set(org, this.pass(org, list).finally(() => this.passes.delete(org)));",
+   "new": "{ const p = this.pass(org, list).finally(() => this.passes.delete(org)); this.passes.set(org, p); await p; }",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P15 a place is never given back",
+   "file": "src/notification-boundary.ts",
+   "old": "if (k > 0) this.busy.set(orgId, k); else this.busy.delete(orgId);",
+   "new": "void k;",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P16 closing does not stop it",
+   "file": "src/notice-desk.ts",
+   "old": "close(): void { this.closed = true;",
+   "new": "close(): void {",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P17 whoever comes first settles, not whoever has it",
+   "file": "src/sqlite/stores.ts",
+   "old": "WHERE id=? AND state='DELIVERING' AND owner=?\", state, code, now, id, owner)",
+   "new": "WHERE id=? AND state='DELIVERING'\", state, code, now, id)",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P18 two processes can have the same one",
+   "file": "src/sqlite/stores.ts",
+   "old": "(state='PENDING' OR (state='DELIVERING' AND lease_until<=?)) AND rounds<?\", owner, leaseUntil, now, id, now, maxRounds)",
+   "new": "state IN ('PENDING','DELIVERING') AND rounds<?\", owner, leaseUntil, now, id, maxRounds)",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P19 after a restore it goes on",
+   "file": "src/sqlite/index.ts",
+   "old": "db.run(\"UPDATE approval_notices SET state='UNKNOWN', code='RESTORED', updated_at=? WHERE state IN ('PENDING','DELIVERING')\", now);",
+   "new": ";",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P20 every end is called delivered",
+   "file": "src/notification-boundary.ts",
+   "old": "if (r.delivered) return 'DELIVERED'; if (r.unsure) return 'UNKNOWN';",
+   "new": "return 'DELIVERED';",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P21 a broken receiver is called a failure",
+   "file": "src/notification-boundary.ts",
+   "old": "r.httpStatus !== undefined && r.httpStatus < 500)",
+   "new": "r.httpStatus !== undefined)",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P22 another organization reads the deliveries",
+   "file": "src/gateway.ts",
+   "old": "this.guard(userId, orgId, 'audit:read'); return this.backend.notices.list(orgId,",
+   "new": "return this.backend.notices.list(orgId,",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  },
+  {
+   "id": "P23 sent from an older copy of the database",
+   "file": "src/notice-desk.ts",
+   "old": "private restored(): boolean { return this.b.restoreState?.().blocked === true; }",
+   "new": "private restored(): boolean { return false; }",
+   "tests": [
+    "test/security/notice-recovery.test.ts"
+   ]
+  }
+ ]
+}

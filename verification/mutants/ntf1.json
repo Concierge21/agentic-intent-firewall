@@ -349,8 +349,8 @@
   {
    "id": "C17 refused, but the raw event is sent anyway",
    "file": "src/notification-boundary.ts",
-   "old": "catch (e) { return { ...base, delivered: false, detail: 'NOT sent",
-   "new": "catch (e) { await c.to.notify(ev.approval as any); return { ...base, delivered: false, detail: 'NOT sent"
+   "old": "catch (e) { return { outcome: { ...base, state: 'NONE', detail: 'NOT sent",
+   "new": "catch (e) { void this.channels.get(ev.approval.orgId)!.to.notify(ev.approval as any); return { outcome: { ...base, state: 'NONE', detail: 'NOT sent"
   },
   {
    "id": "K1 anything can be sent",
@@ -412,7 +412,7 @@
   {
    "id": "K9 the answer is read twice",
    "file": "src/notification-boundary.ts",
-   "old": "` (HTTP ${h})`",
+   "old": "` (HTTP ${status})`",
    "new": "` (HTTP ${(r as any).httpStatus})`"
   },
   {
@@ -424,8 +424,8 @@
   {
    "id": "K11 the error of a channel stops the request",
    "file": "src/notification-boundary.ts",
-   "old": "} catch { r = undefined; } finally",
-   "new": "} finally"
+   "old": "} catch { r = undefined; }\n",
+   "new": "}\n"
   },
   {
    "id": "K12 not delivered counts as delivered",
@@ -436,14 +436,14 @@
   {
    "id": "K13 a strange answer stops the request",
    "file": "src/notification-boundary.ts",
-   "old": "} catch { return { delivered: false, detail: 'NOT delivered: CHANNEL_ERROR' }; }",
-   "new": "} finally { /* nothing */ }"
+   "old": "  } catch { delivered = false; code = 'CHANNEL_ERROR'; status = undefined; tries = ''; }\n",
+   "new": "  } finally { /* nothing */ }\n"
   },
   {
    "id": "R1 the gateway hands the approval to the channel",
    "file": "src/gateway.ts",
-   "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());",
-   "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+   "old": "    const a = r.notify; if (a && 'accepted' in r && r.accepted)\n",
+   "new": "    for (const c of r.notify ? [(this as any).notices.channels.get(orgId)?.to] : []) await c?.notify(r.notify);\n    const a = r.notify; if (a && 'accepted' in r && r.accepted)\n"
   },
   {
    "id": "R2 the webhook sends whatever it gets",
@@ -456,8 +456,8 @@
    "edits": [
     {
      "file": "src/gateway.ts",
-     "old": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());",
-     "new": "const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now()); for (const c of [(this as any).notices.channels.get(orgId)?.to]) await c?.notify(r.notify);"
+     "old": "    const a = r.notify; if (a && 'accepted' in r && r.accepted)\n",
+     "new": "    for (const c of r.notify ? [(this as any).notices.channels.get(orgId)?.to] : []) await c?.notify(r.notify);\n    const a = r.notify; if (a && 'accepted' in r && r.accepted)\n"
     },
     {
      "file": "src/notifier.ts",
@@ -475,62 +475,62 @@
   {
    "id": "R5 a refused notice is not written down",
    "file": "src/gateway.ts",
-   "old": "if (n.notice.decision === 'REFUSED') this.audit",
+   "old": "if (no.decision === 'REFUSED') this.audit",
    "new": "if (false) this.audit"
   },
   {
    "id": "R6 a refused notice withdraws the approval",
    "file": "src/gateway.ts",
-   "old": "if (n.notice.decision === 'REFUSED') this.audit",
-   "new": "if (n.notice.decision === 'REFUSED') this.approvals.revoke(orgId, r.notify.id); if (n.notice.decision === 'REFUSED') this.audit"
+   "old": "if (no.decision === 'REFUSED') this.audit",
+   "new": "if (no.decision === 'REFUSED') this.approvals.revoke(orgId, c.notify.id); if (no.decision === 'REFUSED') this.audit"
   },
   {
    "id": "R7 a delivered notice approves",
    "file": "src/gateway.ts",
-   "old": "if (n.notice.decision === 'REFUSED') this.audit",
-   "new": "if (n.delivered) (this.approvals.get(orgId, r.notify.id) as any).status = 'APPROVED'; if (n.notice.decision === 'REFUSED') this.audit"
+   "old": "await this.desk.send(r.accepted, (n) => { this.audit",
+   "new": "await this.desk.send(r.accepted, (n) => { if (n.delivered) (this.approvals.get(orgId, a.id) as any).status = 'APPROVED'; this.audit"
   },
   {
    "id": "W1 the error text is kept",
-   "file": "src/notifier.ts",
-   "old": "'TIMEOUT' : 'NETWORK', attempts: i };",
-   "new": "'TIMEOUT' : (e as any)?.message, attempts: i } as any;"
+   "file": "src/notification-delivery.ts",
+   "old": "'TIMEOUT' : 'NETWORK', reached: true };",
+   "new": "'TIMEOUT' : (e as any)?.message, reached: true } as any;"
   },
   {
    "id": "W2 a password in the address",
-   "file": "src/notifier.ts",
+   "file": "src/notification-delivery.ts",
    "old": "u.username || u.password || ",
    "new": ""
   },
   {
    "id": "W3 http to anywhere",
-   "file": "src/notifier.ts",
-   "old": "&& LOCAL.has(u.hostname)",
-   "new": ""
+   "file": "src/notification-delivery.ts",
+   "old": "&& LOCAL.has(u.hostname))",
+   "new": ")"
   },
   {
    "id": "W4 the error repeats the address",
    "file": "src/notifier.ts",
-   "old": "throw new Error('webhook notifier needs an https address",
-   "new": "throw new Error(o.url + ' webhook notifier needs an https address"
+   "old": "throw new Error('webhook notifier ' + bad)",
+   "new": "throw new Error(o.url + ' webhook notifier ' + bad)"
   },
   {
    "id": "W5 the tries have different bodies",
    "file": "src/notifier.ts",
-   "old": "body, signal:",
-   "new": "body: body + ' '.repeat(i - 1), signal:"
+   "old": "attempt(body, this.to,",
+   "new": "attempt(body + ' '.repeat(i - 1), this.to,"
   },
   {
    "id": "W6 the signature does not cover the notice",
-   "file": "src/notifier.ts",
+   "file": "src/notification-delivery.ts",
    "old": ".update(body).digest",
-   "new": ".update(n.id).digest"
+   "new": ".update(String(JSON.parse(body).id)).digest"
   },
   {
    "id": "H1 an alert is written out as it waits",
    "file": "src/host/queue.ts",
-   "old": "const body = releaseHostAlert(i);",
-   "new": "const body = JSON.stringify({ deliveryId: i.id, ...(i.payload as any), createdAt: new Date(i.createdAt).toISOString() });"
+   "old": "attempt(releaseHostAlert(i),",
+   "new": "attempt(JSON.stringify({ v: 1, deliveryId: i.id, ...(i.payload as any), createdAt: new Date(i.createdAt).toISOString() }),"
   },
   {
    "id": "H2 any sentence in an alert",
@@ -541,7 +541,7 @@
   {
    "id": "H3 a refused alert holds up the others",
    "file": "src/host/queue.ts",
-   "old": "if (e instanceof NotificationRefused) { drop(e.message); continue; }",
+   "old": "if (e instanceof NotificationRefused) { drop(e.code); continue; }",
    "new": ""
   },
   {
@@ -567,9 +567,9 @@
   },
   {
    "id": "O3 a broken channel stops the agent",
-   "file": "src/ops/broker.ts",
-   "old": "try { this.o.onNotify(n); } catch { log('notice.failed', { why: 'the channel broke' }); }",
-   "new": "this.o.onNotify(n);"
+   "file": "src/ops/notices.ts",
+   "old": "let r: unknown; try { r = call(); } catch { return end('notice.unknown', 'CHANNEL_ERROR'); }",
+   "new": "const r = call();"
   }
  ]
 }

@@ -195,12 +195,12 @@
   },
   {
    "id": "NT5 the notifier signs something else",
-   "file": "src/notifier.ts",
-   "old": ".update(body).digest",
-   "new": ".update(body + ' ').digest",
    "tests": [
     "test/session3/criteria-negative.test.ts"
-   ]
+   ],
+   "file": "src/notification-delivery.ts",
+   "old": ".update(body).digest",
+   "new": ".update(body + ' ').digest"
   }
  ]
 }

@@ -26,7 +26,7 @@ export interface HostConfig {
   legacyAgentKeysUntil: string;
   connectivity: { enabled: boolean; probes: string[] };
   remote: { hostname: string; maxHours: number; resumeAfterRestart: boolean; allowedLogins: string[] };
-  alerts: { webhookUrl: string };
+  alerts: { webhookUrl: string; /** the receiver stands in the owner's own network */ allowPrivateNetwork: boolean };
   /** Encrypted copies made while AIF runs. everyHours 0 = off. folder '' = <home>/backups. AIF never deletes a backup. */
   backup: { everyHours: number; folder: string };
   /** AIF's five internal agents, run by the Host Manager on Linux, without network. everyHours 0 = off. */
@@ -37,7 +37,7 @@ export const DEFAULTS: HostConfig = {
   port: 4173, remotePort: 0, openBrowser: true, requireSecondFactor: true, remoteAgents: [], legacyAgentKeysUntil: '',
   connectivity: { enabled: true, probes: ['one.one.one.one:443', 'dns.google:443'] },
   remote: { hostname: '', maxHours: 8, resumeAfterRestart: false, allowedLogins: [] },
-  alerts: { webhookUrl: '' },
+  alerts: { webhookUrl: '', allowPrivateNetwork: false },
   backup: { everyHours: 24, folder: '' }, agents: { everyHours: 24 },
   cost: { watts: 0, hoursPerDay: 0, pricePerKwh: 0, currency: 'USD', commercialUse: true },
 };
@@ -68,7 +68,7 @@ export function parseConfig(raw: unknown): HostConfig {
   if (typeof c.remote.hostname !== 'string' || (c.remote.hostname !== '' && !HOSTNAME.test(c.remote.hostname))) bad('remote.hostname must be a plain host name such as aif.example.com');
   num(c.remote.maxHours, 'remote.maxHours', 0.25, 168);
   if (!Array.isArray(c.remote.allowedLogins) || c.remote.allowedLogins.length > 50 || !c.remote.allowedLogins.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 200)) bad('remote.allowedLogins must be a list of names');
-  if (typeof c.alerts.webhookUrl !== 'string') bad('alerts.webhookUrl must be text');
+  if (typeof c.alerts.webhookUrl !== 'string') bad('alerts.webhookUrl must be text'); bool(c.alerts.allowPrivateNetwork, 'alerts.allowPrivateNetwork');
   if (c.alerts.webhookUrl) { let u: URL | undefined; try { u = new URL(c.alerts.webhookUrl); } catch { /* below */ } if (!u || u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1'))) bad('alerts.webhookUrl must be an https address without credentials'); }
   num(c.backup.everyHours, 'backup.everyHours', 0, 24 * 31); if (typeof c.backup.folder !== 'string' || (c.backup.folder !== '' && !path.isAbsolute(c.backup.folder))) bad('backup.folder must be a full folder path, or empty');
   num(c.agents.everyHours, 'agents.everyHours', 0, 24 * 31);

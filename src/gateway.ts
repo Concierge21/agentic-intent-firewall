@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { destinationDomains, domainListed, domainOf } from './destinations.ts';
 import { canaryPrint, findCanaries, makeCanary } from './canary.ts';
-import { guardFor, runGuarded } from './netguard.ts';
+import { guardFor, outside, runClosed, runGuarded } from './netguard.ts';
+import { NOTICE_KEEP_MS, NoticeDesk } from './notice-desk.ts';
 import { canonical, hashOf, hmacHex, randomId, safeEqual, sha256 } from './crypto.ts';
 import { Keyring } from './keyring.ts';
 import { NotificationBoundary } from './notification-boundary.ts';
-import type { Notifier } from './notification-boundary.ts';
+import type { NoticeState, Notifier } from './notification-boundary.ts';
 import type { Approval } from './approvals.ts';
 import { Containment } from './containment.ts';
 import { DEFAULT_DLP_POLICY, countTerms, isSafeUrl, redactTerms, redactValue, scanValue, termsOf, validateDlpPolicy } from './dlp.ts';
@@ -96,6 +97,7 @@ const CATEGORY: Record<string, string> = {
   CIRCUIT_BREAKER: 'Agent suspension', AGENT_NOT_ISOLATED: 'Agent not isolated', SECRET_LEAVING: 'Data leaving', CONNECTOR_VIOLATION: 'Integration misbehavior', CANARY_TRIGGERED: 'Suspicious data transfer', APPROVAL_MISMATCH: 'Policy violation', APPROVAL_REUSED: 'Policy violation',
   POLICY: 'Policy violation', PROMPT_INJECTION_CONTENT: 'Prompt injection', EXECUTION_UNKNOWN: 'Execution outcome unknown',
   EXECUTION_RECOVERED: 'Execution outcome unknown', CREDENTIAL_THEFT_SUSPECTED: 'Stolen credential', CREDENTIAL_MOVED: 'Stolen credential', PROOF_REPLAYED: 'Stolen credential', LEGACY_KEY_REFUSED: 'Long-lived key used', AGENT_COMPROMISED: 'Stolen credential', IN_FLIGHT_DUPLICATE: 'Repeated execution', UNRESOLVED_EXECUTION: 'Repeated execution', EXECUTION_RESOLUTION_CONFLICT: 'Execution outcome unknown',
+  OWN_CONNECTION_REFUSED: 'AIF itself: unknown connection',
 };
 
 export type { Incident } from './types.ts';
@@ -215,7 +217,7 @@ export class Firewall {
   private now: () => number;
   private attested = new Map<string, { cls: ProviderClass; evidenceRef: string }>();
   private o: Required<Omit<FirewallOptions, 'signingKey' | 'keyring' | 'now' | 'intentJudge' | 'notifier' | 'baselineMinHistory' | 'backend' | 'staleExecutionMs' | 'legacyAgentKeys'>> & Pick<FirewallOptions, 'intentJudge'>;
-  private notices: NotificationBoundary; private creds: CredentialAuthority; private legacyUntil?: number;
+  private notices: NotificationBoundary; private desk: NoticeDesk; private creds: CredentialAuthority; private legacyUntil?: number;
 
   constructor(opts: FirewallOptions) {
     validateSigningKey(opts.signingKey);                    // ONE rule for library and CLI (src/keys.ts): >= 32 chars/bytes, no placeholders
@@ -239,10 +241,17 @@ export class Firewall {
       audit: (org, type, data) => { this.audit.append(org, type, this.cid(), data, this.now()); }, incident: (org, category, severity, agentId, sessionId, summary) => { this.raiseIncident(org, category, severity, agentId, sessionId, this.cid(), summary); } });
     this.baselines = new Baselines(opts.baselineMinHistory ?? 20);
     this.staleMs = opts.staleExecutionMs;
-    if (!this.backend.readOnly) this.recoverExecutions();      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
+    this.desk = new NoticeDesk({ backend: this.backend, boundary: this.notices, key: this.key, now: () => this.now() });
+    if (!this.backend.readOnly) { this.recoverExecutions(); this.desk.start(); }      // crash recovery: executions a previous run left in EXECUTING become UNKNOWN
   }
   /** Releases the backend (closes the database for SQLite). The Firewall must not be used afterwards. */
-  close(): void { this.backend.close(); }
+  close(): void { this.desk.close(); this.backend.close(); }
+  /** R05: notices an earlier run left unfinished are sent now, or ended. Runs by itself at the start and later; for tests and operators also by hand. */
+  recoverNotices(): Promise<{ sent: number; ended: number; failed?: number }> { return this.desk.recover(); }
+  /** For whoever may read the audit: how the latest notices stand. No text of a receiver and nothing of the request. */
+  noticeDeliveries(userId: string, orgId: string, max = 50): Array<{ id: string; approvalId: string; channel: string; state: NoticeState; code?: string; rounds: number; createdAt: number; updatedAt: number }> {
+    this.guard(userId, orgId, 'audit:read'); return this.backend.notices.list(orgId, Math.min(Math.max(Math.trunc(max) || 1, 1), 500)).map((n) => ({ id: n.id, approvalId: n.approvalId, channel: n.channel, state: n.state, code: n.code, rounds: n.rounds, createdAt: n.createdAt, updatedAt: n.updatedAt }));
+  }
   registerAdapter(a: Adapter): void { this.adapters.set(a.name, a); }
   adapterStatus(): Array<{ name: string; mode: string }> { return [...this.adapters.values()].map((a) => ({ name: a.name, mode: a.mode })); }
 
@@ -263,6 +272,20 @@ export class Firewall {
 
   /** Runs the whole inspection pipeline. On ALLOW returns a short-lived single-use execution token. Fails closed on any error. */
   async authorize(req: ProtectedRequest, from?: string): Promise<Outcome & { execToken?: string }> {
+    const tried: string[] = [], r = await runClosed('aif', tried, () => this.authorizeInside(req, from));
+    this.watched(tried, r.correlationId, () => this.registry.sessions.get(req.sessionId)?.orgId); return r;
+  }
+  /** What was refused while the request ran is recorded now. Something it left behind can still try later: refused as well, and the first time of it is recorded then. */
+  private watched(tried: string[], correlationId: string, org: () => string | undefined): void {
+    if (tried.length) this.ownConnection(org(), correlationId, tried.length);
+    let late = false; tried.push = () => { if (!late) { late = true; try { this.ownConnection(org(), correlationId, 1); } catch { /* AIF was closed; the refusal stands */ } } return tried.length; };
+  }
+  /** R02: AIF's own code tried to open a connection while it held a request. It was refused; how often is recorded, not where to. */
+  private ownConnection(orgId: string | undefined, correlationId: string, n: number): void {
+    const summary = `AIF's own code tried ${n} time(s) to open a connection of its own while it handled a request. It was refused. A change to AIF, or something loaded into it, goes around the ways out.`;
+    if (orgId) this.raiseIncident(orgId, 'OWN_CONNECTION_REFUSED', 'high', undefined, undefined, correlationId, summary); else this.audit.append('_unauthenticated', 'own_connection.refused', correlationId, { count: n }, this.now());
+  }
+  private async authorizeInside(req: ProtectedRequest, from?: string): Promise<Outcome & { execToken?: string }> {
     const correlationId = this.cid();
     const blocked = this.restoreBlock(correlationId, req?.tool); if (blocked) return blocked;
     try {
@@ -344,6 +367,10 @@ export class Firewall {
 
   /** Verifies the execution token (signature, expiry, replay, revocation, exact args) then calls the adapter. */
   async execute(execToken: string, args: Record<string, unknown>, correlationId = this.cid()): Promise<Outcome> {
+    const tried: string[] = [], r = await runClosed('aif', tried, () => this.executeInside(execToken, args, correlationId));
+    this.watched(tried, correlationId, () => { const t = this.kr.verifyToken<ExecClaims>(execToken); return t.ok ? t.claims.org : undefined; }); return r;
+  }
+  private async executeInside(execToken: string, args: Record<string, unknown>, correlationId: string): Promise<Outcome> {
     const blocked = this.restoreBlock(correlationId); if (blocked) return blocked;
     const vt = this.kr.verifyToken<ExecClaims>(execToken); const claims = vt.ok ? vt.claims : null;
     if (!claims || claims.v !== 1) {
@@ -426,7 +453,7 @@ export class Firewall {
       const ac = new AbortController();
       const stableKey = stableKeyFor();
       const net = adapter.mode === 'live' ? guardFor(adapter.name, adapter.network) : undefined;   // C9: a live adapter reaches only what it declared or egress.ts validated
-      const guarded = <T>(fn: () => T): T => (net ? runGuarded(net, fn) : fn());
+      const guarded = <T>(fn: () => T): T => (net ? runGuarded(net, fn) : outside(fn));
       const call: Promise<unknown> = Promise.resolve().then(() => guarded(() => adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idempotencyKey: operation ? stableKey : claims.idem, requestId: claims.rid, stableIdempotencyKey: stableKey, signal: ac.signal })));
       let timedOut = false; let result: unknown; let failure: Error | undefined; let stopped: string | undefined;
       // AUD-9: a person may stop the agent while the call is under way. The connection is then cut at once; what the provider had already accepted stays UNKNOWN.
@@ -556,7 +583,7 @@ export class Firewall {
   private lastPrune = 0;
   private housekeeping(): void {
     const now = this.now();
-    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); this.backend.credentials.prune(now); this.backend.outgoing.prune(now - KEEP_MS); }); }
+    if (now - this.lastPrune > 60_000) { this.lastPrune = now; this.backend.tx(() => { this.executions.prune(now, 24 * 3_600_000); this.containment.pruneCounters(now); this.backend.credentials.prune(now); this.backend.outgoing.prune(now - KEEP_MS); this.backend.notices.prune(now - NOTICE_KEEP_MS); }); void this.recoverNotices(); }
     if (!this.executions.hasExpiredPending(now)) return;               // cheap read first: no write transaction on the hot path
     this.backend.tx(() => {                                             // reaping and releasing each reservation are ONE unit: a crash between them must not leak spend
       for (const e of this.executions.expirePending(now)) {
@@ -1476,7 +1503,7 @@ export class Firewall {
     if (mapped !== 'ALLOW') tighten(mapped, 'RISK_' + rk.level, `Risk ${rk.level} (score ${rk.score}) maps to ${mapped}` + (rk.level === 'CRITICAL' ? '; no emergency workflow is configured' : ''), 'low');
 
     if (decision === 'ALLOW' && this.o.intentJudge) {
-      const j = await this.o.intentJudge({ instruction: session.instruction, tool: p.tool, args: p.args });
+      const j = await outside(() => this.o.intentJudge!({ instruction: session.instruction, tool: p.tool, args: p.args }));
       if (!j.consistent) tighten('REQUIRE_APPROVAL', 'INTENT_MISMATCH', `Semantic check: ${j.reason}`, 'medium');
     }
 
@@ -1556,15 +1583,17 @@ export class Firewall {
     // 1. everything asynchronous happens BEFORE the commit step...
     let impact: ImpactReport | undefined;
     if (spec && session && (insp.decision === 'REQUIRE_APPROVAL' || insp.approval))
-      impact = await assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter));
+      impact = await outside(() => assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter)));      // the owner's adapter may ask its system
     // 2. ...so that the commit itself (claims + state changes + audit) is ONE synchronous step with no await inside.
-    const r = await this.backend.txDurable(() => this.commitSync(req, insp, correlationId, impact));   // S3: group commit (durable before return)
+    const r = await this.backend.txDurable(() => {                                                     // S3: group commit (durable before return)
+      const c = this.commitSync(req, insp, correlationId, impact); if (!c.notify) return c;
+      const accepted = this.desk.accept(orgId, c.approvalId!, { approval: c.notify, kind: spec?.kind }, correlationId), no = accepted.outcome.notice;      // R05: the notice is written down together with the approval
+      if (no.decision === 'REFUSED') this.audit.append(orgId, 'notification.refused', correlationId, { agentId: agent.id, approvalId: c.notify.id, event: 'approval.requested', code: no.code, schema: no.schema, note: 'nothing was sent; the approval is unchanged' }, this.now());
+      return { ...c, accepted };
+    });
     // 3. notification is best-effort and honest: its result is recorded, never assumed. Only the boundary turns the approval into something that leaves AIF.
-    if (r.notify) {
-      const n = await this.notices.approvalRequested({ approval: r.notify, kind: spec?.kind }, this.now());
-      if (n.notice.decision === 'REFUSED') this.audit.append(orgId, 'notification.refused', correlationId, { agentId: agent.id, approvalId: r.notify.id, event: 'approval.requested', code: n.notice.code, schema: n.notice.schema, note: 'nothing was sent; the approval is unchanged' }, this.now());
-      this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: r.notify.id, tool: r.notify.tool, notifier: n.notifier, notifierMode: n.notifierMode, delivered: n.delivered, detail: n.detail, notice: n.notice, expiresAt: r.notify.expiresAt, impact: r.notify.summary.impact }, this.now());
-    }
+    const a = r.notify; if (a && 'accepted' in r && r.accepted)
+      await this.desk.send(r.accepted, (n) => { this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: a.id, tool: a.tool, notifier: n.notifier, notifierMode: n.notifierMode, delivered: n.delivered, state: n.state, detail: n.detail, notice: n.notice, expiresAt: a.expiresAt, impact: a.summary.impact }, this.now()); });
     return { decision: insp.decision, status: r.status, correlationId, risk: insp.risk, reasons: insp.reasons, findings: insp.findings, approvalId: r.approvalId, execToken: r.execToken,
       explanation: explain({ decision: insp.decision, agent: agent.name, tool: req.tool, risk: insp.risk, reasons: insp.reasons, findings: insp.findings }) };
   }

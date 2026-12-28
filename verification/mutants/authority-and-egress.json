@@ -107,12 +107,12 @@
   },
   {
    "id": "NET-off",
-   "file": "src/gateway.ts",
-   "old": "(net ? runGuarded(net, fn) : fn())",
-   "new": "fn()",
    "tests": [
     "test/security/completion-controls.test.ts"
-   ]
+   ],
+   "file": "src/gateway.ts",
+   "old": "(net ? runGuarded(net, fn) : outside(fn))",
+   "new": "outside(fn)"
   },
   {
    "id": "NET-hidden",

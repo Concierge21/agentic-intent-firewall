@@ -37,16 +37,31 @@ export function guardFor(adapter: string, d: NetworkDeclaration | undefined): Gu
   return { adapter, allow: new Set((d?.destinations ?? []).map((x) => (x.startsWith('unix:') ? x : x.toLowerCase()))), processes: d?.processes === true, refused: [] };
 }
 export function runGuarded<T>(c: GuardContext, fn: () => T): T { install(); return als.run(c, fn); }
-/** Used by egress.ts only, for the host and port it has validated; the address itself is pinned by its lookup function. */
+/**
+ * AIF's own code while it holds an agent's request (R02): it has no business of its own on the network, so every way out is closed.
+ * What does go out goes through a door with its own check: an adapter (`runGuarded`), src/egress.ts or src/notification-delivery.ts
+ * (`withPermit`), or code of the owner that is called on purpose (`outside`).
+ */
+export function runClosed<T>(who: string, refused: string[], fn: () => T): T { install(); return als.run({ adapter: who, allow: new Set(), processes: false, refused }, fn); }
+/** Code the owner brought (a channel that declares nothing, an intent judge): not watched by this guard. */
+export function outside<T>(fn: () => T): T { return als.run(undefined as unknown as GuardContext, fn); }
+let whole: GuardContext | undefined;
+/** For a program that knows all its connections: from now on each one needs a permit (`withPermit`), wherever in the process it is opened. Programs may still be started. `told` hears of every refusal, and gets only the host and port. */
+export function closeProcess(who: string, told: (target: string) => void): void {
+  install(); whole = { adapter: who, allow: new Set(), processes: true, refused: { length: 0, push(t: string) { try { told(t); } catch { /* the refusal stands */ } return 0; } } as unknown as string[] };
+}
+export function reopenProcess(): void { whole = undefined; }
+const current = (): GuardContext | undefined => als.getStore() ?? whole;
+/** For egress.ts and notification-delivery.ts, which have validated the host and pinned its address, and for the fixed connections of the Host Manager. Who else uses it is held by test/support/ways-out.ts. */
 export function withPermit<T>(host: string, port: number, fn: () => T): T {
-  const c = als.getStore(); if (!c) return fn();
+  const c = current(); if (!c) return fn();
   return als.run({ ...c, allow: new Set([key(host, port)]) }, fn);
 }
 /** For the connector host: a connector asked for something it may not have. Recorded like a refused connection, so the engine reports it. */
-export function refusalNote(): (what: string) => void { const c = als.getStore(); return (what) => { if (c && c.refused.length < 100) c.refused.push(what.slice(0, 200)); }; }
+export function refusalNote(): (what: string) => void { const c = current(); return (what) => { if (c && c.refused.length < 100) c.refused.push(what.slice(0, 200)); }; }
 function refusal(target: string): UndeclaredConnection | undefined {
-  const c = als.getStore(); if (!c || c.allow.has(target)) return undefined;
-  c.refused.push(target.slice(0, 200)); return new UndeclaredConnection(`adapter '${c.adapter}' tried to reach ${target.slice(0, 200)}, which it did not declare`);
+  const c = current(); if (!c || c.allow.has(target)) return undefined;
+  c.refused.push(target.slice(0, 200)); return new UndeclaredConnection(`${c.adapter === 'aif' || c === whole ? 'AIF itself' : `adapter '${c.adapter}'`} tried to reach ${target.slice(0, 200)}, which it did not declare`);
 }
 function targetOfRequest(args: any[]): string {
   const url = typeof args[0] === 'string' ? new URL(args[0]) : args[0] instanceof URL ? args[0] : undefined; const o = (url ? args[1] : args[0]) ?? {}; const opt = typeof o === 'object' ? o : {};
@@ -60,7 +75,7 @@ function install(): void {
   if (installed) return; installed = true;
   const connect = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function (this: net.Socket, ...a: any[]) {
-    if (als.getStore()) {
+    if (current()) {
       const f = Array.isArray(a[0]) ? a[0][0] : a[0];
       const t = f && typeof f === 'object' ? (f.path ? 'unix:' + f.path : key(f.host, f.port)) : typeof f === 'string' && !/^\d+$/.test(f) ? 'unix:' + f : key(typeof a[1] === 'string' ? a[1] : undefined, f);
       const e = refusal(t); if (e) { process.nextTick(() => this.destroy(e)); return this; }
@@ -70,19 +85,19 @@ function install(): void {
   for (const [mod, secure] of [[http, false], [https, true]] as const) {
     const request = mod.request as any;
     const guarded = function (...a: any[]) {
-      if (als.getStore()) { const o = typeof a[0] === 'string' || a[0] instanceof URL ? a : [{ protocol: secure ? 'https:' : 'http:', ...a[0] }]; const e = refusal(targetOfRequest(o)); if (e) throw e; }
+      if (current()) { const o = typeof a[0] === 'string' || a[0] instanceof URL ? a : [{ protocol: secure ? 'https:' : 'http:', ...a[0] }]; const e = refusal(targetOfRequest(o)); if (e) throw e; }
       return request.apply(mod, a);
     };
     (mod as any).request = guarded; (mod as any).get = (...a: any[]) => { const r = guarded(...a); r.end(); return r; };
   }
   const f = globalThis.fetch;
   globalThis.fetch = function (input: any, init?: any) {
-    if (als.getStore()) { let t: string; try { t = originOf(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url); } catch (e) { return Promise.reject(e); } const e = refusal(t); if (e) return Promise.reject(e); }
+    if (current()) { let t: string; try { t = originOf(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url); } catch (e) { return Promise.reject(e); } const e = refusal(t); if (e) return Promise.reject(e); }
     return f(input, init);
   } as typeof fetch;
-  const h2 = http2.connect as any; (http2 as any).connect = (a: any, ...r: any[]) => { if (als.getStore()) { const e = refusal(originOf(String(a))); if (e) throw e; } return h2(a, ...r); };
-  const send = dgram.Socket.prototype.send as any; dgram.Socket.prototype.send = function (this: any, ...a: any[]) { if (als.getStore()) { const e = refusal('udp'); if (e) throw e; } return send.apply(this, a); } as any;
-  const proc = (what: string) => { const c = als.getStore(); if (c && !c.processes) { const e = refusal(what); if (e) throw e; } };
+  const h2 = http2.connect as any; (http2 as any).connect = (a: any, ...r: any[]) => { if (current()) { const e = refusal(originOf(String(a))); if (e) throw e; } return h2(a, ...r); };
+  const send = dgram.Socket.prototype.send as any; dgram.Socket.prototype.send = function (this: any, ...a: any[]) { if (current()) { const e = refusal('udp'); if (e) throw e; } return send.apply(this, a); } as any;
+  const proc = (what: string) => { const c = current(); if (c && !c.processes) { const e = refusal(what); if (e) throw e; } };
   for (const k of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const) { const g = (childProcess as any)[k]; const w = (...a: any[]) => { proc('process'); return g(...a); }; Object.defineProperties(w, Object.getOwnPropertyDescriptors(g)); (childProcess as any)[k] = w; }
   const W = workers.Worker; (workers as any).Worker = class extends W { constructor(...a: any[]) { proc('worker thread'); super(...(a as [any])); } };
   syncBuiltinESMExports();

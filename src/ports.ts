@@ -1,3 +1,4 @@
+import type { NoticeState, SettledState } from './notification-boundary.ts';
 import type { Evidence, HistoryGap, OperationRecord, OperationState, Reconciliation } from './operations.ts';
 /** What the engine states about an operation when it is authorized; the rest comes from the execution. `keys`: under which it can be found. */
 export type NewOperation = Omit<OperationRecord, 'executionId' | 'orgId' | 'tool' | 'agentId' | 'sessionId' | 'amount' | 'approvalId' | 'state' | 'openedAt' | 'updatedAt' | 'origin' | 'evidence' | 'answer'> & { keys: readonly string[] };
@@ -129,6 +130,22 @@ export interface DlpPolicyPort {
 /** AUD-8: what an agent has sent in small pieces, sealed; the store never sees the text (src/outgoing.ts). */
 export interface OutgoingPort { add(orgId: string, agentId: string, sealed: string, at: number): void; /** newest `max`, oldest first */ recent(orgId: string, agentId: string, since: number, max: number): string[]; prune(before: number): void }
 
+/** A notice on its way out (src/notice-desk.ts). `body` is the finished, checked notice; nothing of the approval is here but its number. */
+export interface StoredNotice {
+  id: string; orgId: string; approvalId: string; correlationId: string; channel: string; /** keyed hash of the receiver; '' when the channel does not say where it goes */ destination: string;
+  body: string; mac: string; state: NoticeState; /** how often a channel was given it */ rounds: number; leaseUntil: number; code?: string; createdAt: number; updatedAt: number;
+}
+export interface NoticePort {
+  add(n: StoredNotice): void; get(orgId: string, id: string): StoredNotice | undefined; /** newest first */ list(orgId: string, max: number): StoredNotice[];
+  /** Compare-and-set: of all callers in all processes one gets `true`. A notice whose claim is not over can be claimed only while it is PENDING. */
+  claim(id: string, owner: string, now: number, leaseUntil: number, maxRounds: number): boolean;
+  /** Only for the one who holds the claim. */ settle(id: string, owner: string, state: SettledState, code: string, now: number): boolean;
+  /** Ends an unfinished one nobody holds; `leaseUntil` as it was read. */ end(id: string, leaseUntil: number, state: 'FAILED' | 'UNKNOWN', code: string, now: number): boolean;
+  postpone(id: string, until: number): void;
+  /** unfinished, and nobody holds it any more */ lapsed(now: number, max: number): StoredNotice[]; nextLease(): number | undefined;
+  /** settled ones only */ prune(before: number): void;
+}
+
 /** Session 2 (P-26): sliding-window event counters for rate, loop and circuit-breaker decisions. */
 export interface CounterPort {
   /** Number of events with at > since. */
@@ -222,7 +239,7 @@ export interface Backend {
   readOnly?: boolean;
   registry: DirectoryPort; policies: PolicyPort; approvals: ApprovalPort; audit: AuditPort;
   ledger: LedgerPort; spend: SpendIdemPort; incidents: IncidentPort;
-  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort; credentials: CredentialPort; outgoing: OutgoingPort;
+  intents: IntentPort; counters: CounterPort; dlpPolicies: DlpPolicyPort; credentials: CredentialPort; outgoing: OutgoingPort; notices: NoticePort;
   /** Administrator authentication state (Batch 3). Optional so that hand-built test backends stay valid; the HTTP server refuses a backend without it. */
   auth?: AuthPort;
   /**

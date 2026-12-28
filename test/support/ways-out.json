@@ -1,0 +1,725 @@
+{
+ "dashboard/serve.mjs": {
+  "why": "Carries no notice. Serves the dashboard and passes its requests on to the API the owner set.",
+  "ways": [
+   "clientIp @ proxy: clientIp(req)",
+   "http.createServer @ (file): http.createServer(async (req, res) => {})",
+   "http.default @ proxy: (API.protocol === 'https:' ? https : http).request(target, { method: req.method, headers, timeout: TIMEOUT_MS }, (r) => {})",
+   "https.default @ proxy: (API.protocol === 'https:' ? https : http).request(target, { method: req.method, headers, timeout: TIMEOUT_MS }, (r) => {})",
+   "module http as default (http) @ (file)",
+   "module https as default (https) @ (file)",
+   "net.isIP @ clientIp: isIP(v)",
+   "proxy @ (file): proxy(req, res, rawPath, search)"
+  ]
+ },
+ "launch/prepare.mjs": {
+  "why": "Carries no notice. Installs the packages and builds the dashboard before the first start.",
+  "ways": [
+   "child_process.spawnSync @ run: spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell })",
+   "module child_process as spawnSync @ (file)",
+   "run @ (file): run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], process.platform === 'win32')",
+   "run @ (file): run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'dashboard/tsconfig.app.json'])"
+  ]
+ },
+ "src/agent-room/config.ts": {
+  "why": "Carries no notice. Looks at addresses in the agent's settings; opens nothing.",
+  "ways": [
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/agent-room/entry.mjs": {
+  "why": "Carries no notice. Runs inside the agent's room: starts the agent and joins it to the two sockets of the room.",
+  "ways": [
+   "child_process.spawn @ (file): spawn(command, args, { stdio: 'inherit' })",
+   "module child_process as spawn @ (file)",
+   "module net as default (net) @ (file)",
+   "net.connect @ (file): net.connect('/aif/link/gate.sock')",
+   "net.connect @ (file): net.connect({ path: '/aif/link/net.sock', allowHalfOpen: true })",
+   "net.createServer @ (file): net.createServer({ allowHalfOpen: true }, (c) => {})"
+  ]
+ },
+ "src/agent-room/filter.ts": {
+  "why": "The filter of the agent's room: carries the agent's own traffic to the hosts the owner allowed for it. What an agent writes there is ARCH-1, not a notice of AIF.",
+  "ways": [
+   "connect @ createFilter.createConnection: tls.connect({ socket: s, servername: h.host, ca: h.ca, ALPNProtocols: ['http/1.1'] })",
+   "connect @ createFilter.dial.connect: net.connect({ host, port })",
+   "connect @ createFilter.dial: connect((await validateDestination(`https://${h.host}:${h.port}/`, { allowHosts: [h.host], resolver: h.address... #e796e485b63b",
+   "dial @ createFilter: dial(h)",
+   "http.createServer @ createFilter: http.createServer((q, r) => {})",
+   "http.createServer @ createFilter: http.createServer({ maxHeaderSize: 32 * 1024 }, (q, r) => void (async () => {})())",
+   "http.request @ createFilter.dial: http.request({ host: u.hostname, port: u.port || 80, method: 'CONNECT', path: `${h.host}:${h.port}`, timeout: ... #4d5f0e1daad6",
+   "https.request @ createFilter: https.request({ host: h.host, port: h.port, method: l.method, path: raw, servername: h.host, headers: { ...hea... #38c5ea2605d5",
+   "module http as default (http) @ (file)",
+   "module https as default (https) @ (file)",
+   "module net as default (net) @ (file)",
+   "module tls as default (tls) @ (file)",
+   "net.connect @ createFilter.dial.connect: net.connect({ host, port })",
+   "tls.TLSSocket @ createFilter: new tls.TLSSocket(c as net.Socket, { isServer: true, secureContext: tls.createSecureContext({ ...ca.forHost(h.... #62e941faa412",
+   "tls.connect @ createFilter.createConnection: tls.connect({ socket: s, servername: h.host, ca: h.ca, ALPNProtocols: ['http/1.1'] })",
+   "tls.createSecureContext @ createFilter: tls.createSecureContext({ ...ca.forHost(h.host), minVersion: 'TLSv1.2' })"
+  ]
+ },
+ "src/agent-room/launch.ts": {
+  "why": "Carries no notice. Starts the agent in its room and opens the filter for it.",
+  "ways": [
+   "EngineClient @ launchAgent: new EngineClient(c.engineSocket)",
+   "EngineClient from ../owner/client.ts @ (file)",
+   "child_process.spawn @ launchAgent: spawn(r.command, r.args, { env: r.env, cwd: '/', stdio: o.stdio ?? 'inherit', detached: true })",
+   "createFilter @ openGate: createFilter({ hosts: m.hosts, upstream: m.upstream, permit: () => engine.outboundPermit(session()), record: async (l) => {}, ...o.filter })",
+   "createFilter from ./filter.ts @ (file)",
+   "module child_process as spawn @ (file)",
+   "module net as default (net) @ (file)",
+   "net.createServer @ openGate: net.createServer((s) => {})",
+   "net.createServer @ openGate: net.createServer((s) => {})",
+   "openGate @ launchAgent: openGate(m, client, link, { say, filter: o.filter, kill: () => kill(), own: (p) => {} })",
+   "package @modelcontextprotocol/sdk/server/stdio.js @ (file)"
+  ]
+ },
+ "src/agent-room/main.ts": {
+  "why": "Carries no notice. Starts the agent's room.",
+  "ways": [
+   "launchAgent @ (file): launchAgent(c, { secret: [path.resolve(file)], say: (s) => process.stderr.write(`aif-room: ${s}\\n`) })",
+   "launchAgent from ./launch.ts @ (file)"
+  ]
+ },
+ "src/agent-room/mcp.mjs": {
+  "why": "Carries no notice. Joins the agent's MCP client to the socket of the room.",
+  "ways": [
+   "module net as default (net) @ (file)",
+   "net.connect @ (file): net.connect('/aif/link/mcp.sock')"
+  ]
+ },
+ "src/auth/admin-auth.ts": {
+  "why": "Carries no notice. Uses the password hasher.",
+  "ways": [
+   "PasswordHasher from ./password.ts @ (file)"
+  ]
+ },
+ "src/auth/kdf-worker.ts": {
+  "why": "Carries no notice. Computes password hashes in a worker thread; the messages go between two threads of one process.",
+  "ways": [
+   "module worker_threads as parentPort @ (file)",
+   "package @noble/hashes/argon2.js @ (file)",
+   "worker_threads.parentPort @ (file): parentPort!.on('message', async (j: Job) => {})",
+   "worker_threads.parentPort @ (file): parentPort!.postMessage({ id: j.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) })",
+   "worker_threads.parentPort @ (file): parentPort!.postMessage({ id: j.id, ok: true, hash: out }, [out.buffer as ArrayBuffer])"
+  ]
+ },
+ "src/auth/password.ts": {
+  "why": "Carries no notice. Starts the worker threads for password hashes.",
+  "ways": [
+   "module worker_threads as Worker @ (file)",
+   "spawn @ PasswordHasher.acquire: this.spawn()",
+   "spawn @ PasswordHasher.spawn: this.spawn()",
+   "worker_threads.Worker @ PasswordHasher.spawn: new Worker(new URL('./kdf-worker.ts', import.meta.url))"
+  ]
+ },
+ "src/boundary/agent.ts": {
+  "why": "Carries no notice. Starts the agent under its own account and talks to the engine over a local socket.",
+  "ways": [
+   "EngineClient @ runAgent: new EngineClient(l.socket)",
+   "EngineClient from ../owner/client.ts @ (file)",
+   "child_process.spawn @ runAgent: spawn(r.command, r.args, { env: r.env, cwd: '/', stdio: o.stdio ?? 'inherit', detached: true })",
+   "child_process.spawn @ runAgent: spawn(v.command, v.args, { cwd: '/', env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/tmp', LANG: 'C.UTF-... #599499dd5708",
+   "connected @ runAgent: connected(l.socket)",
+   "module child_process as spawn @ (file)",
+   "module net as default (net) @ (file)",
+   "net.connect @ connected: net.connect(p)"
+  ]
+ },
+ "src/boundary/gate.ts": {
+  "why": "Carries no notice. Holds the filter for the agent's room and talks to the engine over a local socket.",
+  "ways": [
+   "EngineClient @ (file): new EngineClient('', { socket })",
+   "EngineClient from ../owner/client.ts @ (file)",
+   "module net as default (net) @ (file)",
+   "net.Socket @ (file): new net.Socket({ fd: 4, readable: true, writable: true })",
+   "openGate @ (file): openGate(m.m as GateMaterial, new EngineClient('', { socket }), link, { own: (p) => fs.chmodSync(p, 0o666), ki... #f682bca102b6",
+   "openGate from ../agent-room/launch.ts @ (file)"
+  ]
+ },
+ "src/boundary/keeper.ts": {
+  "why": "Carries no notice. Starts the engine, and tries the separation of the accounts out with small programs of its own.",
+  "ways": [
+   "child_process.spawn @ attack.one: spawn('/usr/bin/setpriv', [`--reuid=${uid}`, `--regid=${gid}`, '--clear-groups', process.execPath, '--no-warni... #c6c5cfbaa6dc",
+   "child_process.spawn @ keep: spawn(v.command, v.args, { cwd: '/', env: { ...engineEnv(c, l), ...o.env, AIF_BOUNDARY: '1' }, stdio: ['ignore... #a2ae66455502",
+   "child_process.spawnSync @ runInside: spawnSync(v.command, v.args, { stdio: input === undefined ? stdio : ['pipe', stdio, stdio], input, env: engineEnv(c, l), cwd: '/', encoding: 'utf8' })",
+   "module child_process as spawn, spawnSync @ (file)",
+   "one @ attack: one(\"AIF's own account\", c.engine.uid, c.engine.gid)",
+   "one @ attack: one(\"the filter's account\", c.gate.uid, c.gate.gid)",
+   "one @ attack: one('another account', 65_534, 65_534)"
+  ]
+ },
+ "src/boundary/main.ts": {
+  "why": "Carries no notice. The command of the separated setup: starts the engine or an agent.",
+  "ways": [
+   "keep @ (file): keep(c, { say })",
+   "keep from ./keeper.ts @ (file)",
+   "runAgent @ (file): runAgent(c, path.resolve(agent), { command: rest.slice(1), secret: [at], say: (s) => process.stderr.write(`aif-room: ${s}\\n`) })",
+   "runAgent from ./agent.ts @ (file)",
+   "runInside @ (file): runInside(c, 'src/cli.ts', rest)",
+   "runInside from ./keeper.ts @ (file)"
+  ]
+ },
+ "src/boundary/net.ts": {
+  "why": "Carries no notice. Runs nft to set the firewall rules of this computer.",
+  "ways": [
+   "child_process.spawnSync @ nft: spawnSync('nft', [input], { encoding: 'utf8', timeout: 15_000, env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' } })",
+   "module child_process as spawnSync @ (file)",
+   "nft @ protectDestinations: nft(rules(uid, l))",
+   "nft @ unprotectDestinations: nft(`table inet ${table(uid)} {}\\ndelete table inet ${table(uid)}\\n`)"
+  ]
+ },
+ "src/boundary/probe.mjs": {
+  "why": "Carries no notice. Tries whether a forbidden place can be reached, to prove that it cannot; sends no bytes.",
+  "ways": [
+   "child_process.spawnSync @ (file): spawnSync('/usr/bin/nsenter', ['--mount', '--target', String(pid), '/bin/true'])",
+   "child_process.spawnSync @ (file): spawnSync('/usr/bin/perl', ['-e', `exit(syscall(${nr}, 0x4206, ${Number(pid)}, 0, 0) == 0 ? 0 : 1)`])",
+   "module child_process as spawnSync @ (file)",
+   "module net as default (net) @ (file)",
+   "net.connect @ reach: net.connect(o)",
+   "reach @ (file): reach({ host: a.address, port: a.port }, `connect to ${a.address}:${a.port}`)",
+   "reach @ (file): reach({ path: p }, `connect to ${p}`)"
+  ]
+ },
+ "src/cli.ts": {
+  "why": "Carries no notice. The operator's commands on the database.",
+  "ways": [
+   "Firewall @ main: new Firewall({ signingKey: key, keyring: kr(), backend: b })",
+   "Firewall @ main: new Firewall({ signingKey: loadSigningKey(), keyring: kr(), backend: b })",
+   "Firewall from ./gateway.ts @ (file)"
+  ]
+ },
+ "src/connectors/config.ts": {
+  "why": "Carries no notice. Looks at addresses in the settings of the connectors; opens nothing.",
+  "ways": [
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/connectors/host.ts": {
+  "why": "The connectors: an approved action of an agent goes to the provider the owner set, through src/egress.ts. Its content is the action, never a notice.",
+  "ways": [
+   "ConnectorAdapter @ startConnectors: new ConnectorAdapter(c, { ...o, hidden })",
+   "availableLevel @ ConnectorAdapter.constructor(): availableLevel()",
+   "availableLevel from ./sandbox.ts @ (file)",
+   "child_process.spawn @ ConnectorAdapter.start: spawn(l.command, l.args, { env: l.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: '/' })",
+   "egressFetch @ ConnectorAdapter.send: egressFetch(r.url, { method: r.method, body: r.body, signal: x.ac.signal, headers: { accept: 'application/json... #eafb35aa5374",
+   "egressFetch from ../egress.ts @ (file)",
+   "module child_process as spawn @ (file)",
+   "start @ ConnectorAdapter.constructor(): this.start()",
+   "start @ ConnectorAdapter.start: this.start()"
+  ]
+ },
+ "src/connectors/runner.ts": {
+  "why": "Carries no notice. Loads the connector it was started for, inside the sandbox without a network.",
+  "ways": [
+   "an import whose name is computed @ (file): const m = await import(entry)",
+   "execute @ (file): execute = m.execute ?? m.default?.execute",
+   "execute @ (file): execute = m.execute ?? m.default?.execute",
+   "execute @ (file): execute = m.execute ?? m.default?.execute",
+   "execute @ (file): typeof execute !== 'function'",
+   "execute @ call: execute(m.tool, m.args, { request, requests: m.requests, idempotencyKey: m.idempotencyKey })"
+  ]
+ },
+ "src/connectors/sandbox.ts": {
+  "why": "Carries no notice. Asks once whether this computer can run the sandbox.",
+  "ways": [
+   "child_process.spawnSync @ availableLevel: spawnSync(l.command, l.args, { env: l.env, timeout: 15_000, encoding: 'utf8', input: '' })",
+   "module child_process as spawnSync @ (file)"
+  ]
+ },
+ "src/dlp.ts": {
+  "why": "Carries no notice. Looks at addresses in a text; opens nothing.",
+  "ways": [
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/egress.ts": {
+  "why": "The checked way out for approved actions of agents (tools of the kind network, connectors). Not used for notices.",
+  "ways": [
+   "defaultResolver @ validateDestination: (o.resolver ?? defaultResolver)(host)",
+   "dns.promises @ defaultResolver: dns.promises.lookup(h, { all: true, verbatim: true })",
+   "egressFetch @ EgressFetchAdapter.execute: egressFetch(String(args.url ?? ''), { signal: ctx.signal }, { ...this.o, allowHosts: this.allowFor(ctx.orgId) })",
+   "http.default @ egressFetch: const lib = url.protocol === 'https:' ? https : http",
+   "https.default @ egressFetch: const lib = url.protocol === 'https:' ? https : http",
+   "module dns as default (dns) @ (file)",
+   "module http as default (http) @ (file)",
+   "module https as default (https) @ (file)",
+   "module net as default (net) @ (file)",
+   "withPermit @ egressFetch: withPermit(url.hostname, Number(url.port || (url.protocol === 'https:' ? 443 : 80)), () => lib.request(url, { ... #9a9d62a81212",
+   "withPermit from ./netguard.ts @ (file)"
+  ]
+ },
+ "src/gateway.ts": {
+  "why": "Makes the notification boundary and the desk, hands events to them and never to a channel. Calls the adapters for actions that were allowed. An agent's request runs in it with every other connection closed (runClosed).",
+  "ways": [
+   "NoticeDesk @ Firewall.constructor(): new NoticeDesk({ backend: this.backend, boundary: this.notices, key: this.key, now: () => this.now() })",
+   "NoticeDesk from ./notice-desk.ts @ (file)",
+   "NotificationBoundary @ Firewall.constructor(): new NotificationBoundary(opts.notifier)",
+   "NotificationBoundary from ./notification-boundary.ts @ (file)",
+   "a computed name taken out of an object @ Firewall.claim: const { [spec.destinationField ?? '']: _to, ...rest } = r.args",
+   "a computed name taken out of an object @ Firewall.inspect: const { [spec.destinationField]: _omit, ...rest } = p.args",
+   "claim @ Firewall.commitSync: this.claim({ insp, spec, session, args: req.args, idemKey: spec.requiresIdempotencyKey ? req.idempotencyKey : undefined, correlationId, now })",
+   "execute @ Firewall.executeAs: this.execute(execToken, args, correlationId)",
+   "execute @ Firewall.executeInside: adapter.execute(spec.name, args, { orgId: org, agentId: agent.id, correlationId, executionId: claims.jti, idem... #c2a57aab4b8c",
+   "execute @ Firewall.submit: this.execute(execToken, req.args, outcome.correlationId)",
+   "inspect @ Firewall.answerAgain: this.inspect({ agent, call, session: sess, tool: req.tool, args: req.args, idempotencyKey: req.idempotencyKey,... #20c4ff77410b",
+   "inspect @ Firewall.authorizeInside: this.inspect({ agent, call, session: this.registry.sessions.get(req.sessionId), tool: req.tool, args: req.args... #44b6aa2ca80c",
+   "inspect @ Firewall.simulate.run: this.inspect({ agent, session, tool: h.tool, args: h.args, idempotencyKey: 'simulation', requestId: 'simulatio... #d34f3bd2b5ec",
+   "notifier @ Firewall.commit: this.audit.append(orgId, 'approval.requested', correlationId, { agentId: agent.id, approvalId: a.id, tool: a.t... #7a82a6d9612a",
+   "notifier @ Firewall.constructor(): new NotificationBoundary(opts.notifier)",
+   "notify @ Firewall.commit: !c.notify",
+   "notify @ Firewall.commit: const a = r.notify",
+   "notify @ Firewall.commit: this.audit.append(orgId, 'notification.refused', correlationId, { agentId: agent.id, approvalId: c.notify.id, ... #2a5d4826aad9",
+   "notify @ Firewall.commit: this.desk.accept(orgId, c.approvalId!, { approval: c.notify, kind: spec?.kind }, correlationId)",
+   "notify @ Firewall.commitSync: notify = a",
+   "notify @ Firewall.commitSync: { execToken, approvalId, status, notify }",
+   "outside @ Firewall.commit: outside(() => assessImpact(spec, req.args, insp.amount, this.adapters.get(spec.adapter)))",
+   "outside @ Firewall.executeInside.guarded: outside(fn)",
+   "outside @ Firewall.inspect: outside(() => this.o.intentJudge!({ instruction: session.instruction, tool: p.tool, args: p.args }))",
+   "outside from ./netguard.ts @ (file)",
+   "runGuarded @ Firewall.executeInside.guarded: runGuarded(net, fn)",
+   "runGuarded from ./netguard.ts @ (file)"
+  ]
+ },
+ "src/host/browser.ts": {
+  "why": "Carries no notice. Opens the owner's browser with a local address.",
+  "ways": [
+   "child_process.spawn @ openBrowser: spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true })",
+   "module child_process as spawn @ (file)"
+  ]
+ },
+ "src/host/child.ts": {
+  "why": "Carries no notice. Starts the program the Host Manager named, under its lock.",
+  "ways": [
+   "an import whose name is computed @ (file): await import(pathToFileURL(target).href)",
+   "child_process.spawn @ (file): spawn(target.slice(5), args, { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })",
+   "module child_process as spawn @ (file)"
+  ]
+ },
+ "src/host/config.ts": {
+  "why": "Checks the address of the owner's webhook for alerts. Sends nothing.",
+  "ways": [
+   "webhookUrl @ parseConfig: c.alerts.webhookUrl",
+   "webhookUrl @ parseConfig: new URL(c.alerts.webhookUrl)",
+   "webhookUrl @ parseConfig: typeof c.alerts.webhookUrl !== 'string'"
+  ]
+ },
+ "src/host/connectivity.ts": {
+  "why": "Carries no notice. Asks whether the internet is there by opening and closing a connection; sends no bytes.",
+  "ways": [
+   "module net as default (net) @ (file)",
+   "net.connect @ tcp: net.connect({ host, port })",
+   "tcp @ probeInternet: tcp(p, ms)",
+   "withPermit @ tcp: withPermit(host, port, () => net.connect({ host, port }))",
+   "withPermit from ../netguard.ts @ (file)"
+  ]
+ },
+ "src/host/db-task.ts": {
+  "why": "Carries no notice. Checks and prepares the database for the Host Manager.",
+  "ways": [
+   "Firewall @ agents: new Firewall({ signingKey, keyring, backend })",
+   "Firewall @ setup: new Firewall({ signingKey: key, keyring, backend })",
+   "Firewall from ../gateway.ts @ (file)"
+  ]
+ },
+ "src/host/gate.ts": {
+  "why": "Carries no notice. The front door: passes requests of a browser on to the dashboard on this computer.",
+  "ways": [
+   "forward @ Gate.onLocal: this.forward(q, r, '127.0.0.1', host, `http://${host}`, 'local')",
+   "forward @ Gate.onRemote: this.forward(q, r, ip, want.host, a.origin, 'remote')",
+   "http.createServer @ Gate.server: http.createServer({ maxHeaderSize: 16 * 1024, headersTimeout: 10_000, requestTimeout: 30_000 }, (q, r) => {})",
+   "http.request @ Gate.forward: http.request({ host: '127.0.0.1', port, path: q.url, method: q.method, headers: pass, timeout: 25_000 }, (u) => {})",
+   "module http as default (http) @ (file)",
+   "net.isIP @ Gate.onRemote: isIP(raw)",
+   "onRemote @ Gate.server: this.onRemote(q, r)",
+   "server @ Gate.openLocal: this.server('local')",
+   "server @ Gate.openRemote: this.server('remote')",
+   "withPermit @ Gate.forward: withPermit('127.0.0.1', port, () => http.request({ host: '127.0.0.1', port, path: q.url, method: q.method, hea... #71ee84a2ba9a",
+   "withPermit from ../netguard.ts @ (file)"
+  ]
+ },
+ "src/host/main.ts": {
+  "why": "Carries no notice. Starts the Host Manager, closes its process to connections it does not know, and talks to a running one on this computer.",
+  "ways": [
+   "HostManager @ (file): new HostManager({ paths: p, openBrowser: show, onExit: (c) => process.exit(c) })",
+   "HostManager from ./manager.ts @ (file)",
+   "call @ (file): call('GET', '/launch')",
+   "call @ (file): call('GET', '/status')",
+   "call @ (file): call('POST', '/remote/off')",
+   "call @ (file): call('POST', '/shutdown')",
+   "child_process.spawnSync @ operator: spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../cli.ts', import.meta.url)), ...args], ... #8b2c0c9c0b7b",
+   "closeProcess @ (file): closeProcess('host-manager', (target) => {})",
+   "closeProcess from ../netguard.ts @ (file)",
+   "fetch @ call: fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, headers: { 'x-aif-control': c.secret, ...(method... #07947c160d15",
+   "module child_process as spawnSync @ (file)",
+   "openBrowser @ show: openBrowser(url, () => say(`The browser could not be opened. Open this address yourself, within 2 minutes:\\n ${url}`))",
+   "openBrowser from ./browser.ts @ (file)",
+   "operator @ (file): operator(['backup', '--to', path.resolve(argv[1])])",
+   "operator @ (file): operator(['reset-second-factor', '--org', who.orgId, '--user', who.userId])",
+   "operator @ (file): operator(['restore', '--from', path.resolve(argv[1])])",
+   "operator @ (file): operator(['set-password', '--org', who.orgId, '--user', who.userId], a + '\\n')",
+   "withPermit @ call: withPermit('127.0.0.1', Number(c.port), () => fetch(`http://127.0.0.1:${c.port}/host/api${path}`, { method, he... #87c01c86edc1",
+   "withPermit from ../netguard.ts @ (file)"
+  ]
+ },
+ "src/host/manager.ts": {
+  "why": "Two fetches: health checks on this computer and the check of the owner's own public address. Alerts go into the queue and leave through sendAlert only.",
+  "ways": [
+   "Gate @ HostManager.start: new Gate({ publicDir: at('dashboard/public'), gateToken: this.gateToken, instanceSecret: this.control, devices... #3fd5f2c8d79a",
+   "Gate from ./gate.ts @ (file)",
+   "Service @ HostManager.enableRemote: new Service({ name: 'tunnel', label: `Tunnel (${pr.label})`, lockFile: this.p.at('tunnel.lock'), command: () =... #99c797bca730",
+   "Service @ HostManager.services: new Service({ name: 'backend', label: 'AIF engine', lockFile: this.p.at('backend.lock'), onChange: note, gate:... #1833254e1bca",
+   "Service @ HostManager.services: new Service({ name: 'dashboard', label: 'Dashboard', lockFile: this.p.at('dashboard.lock'), onChange: note, co... #9dcc49ced74b",
+   "Service from ./service.ts @ (file)",
+   "child_process.spawn @ HostManager.dbTask: spawn(process.execPath, ['--no-warnings', at('src/host/db-task.ts'), ...args], { env: { ...baseEnv(), AIF_HOME... #e9fac47c28a3",
+   "child_process.spawn @ HostManager.runAgents: spawn(process.execPath, ['--no-warnings', at('src/host/child.ts'), this.p.at('agents.lock'), at('src/ops/cycle... #3e0edacafc0d",
+   "dbTask @ HostManager.backupNow: this.dbTask(['backup', this.cfg.backup.folder || this.p.backups])",
+   "dbTask @ HostManager.checkDb: this.dbTask(['check', this.fullCheck ? 'full' : 'quick'])",
+   "dbTask @ HostManager.runAgents: this.dbTask(['agents'])",
+   "dbTask @ HostManager.setup: this.dbTask(['setup'], { orgId, orgName, userId: b.userId, password: b.password })",
+   "fetch @ HostManager.services.http200: fetch(url, { signal: AbortSignal.timeout(ms), headers })",
+   "fetch @ HostManager.verifyRemote: fetch(u, { redirect: 'error', signal: AbortSignal.timeout(10_000) })",
+   "http200 @ HostManager.services.probe: http200(`http://127.0.0.1:${port}/dashboard-config.json`, ms, { 'x-aif-gate': this.gateToken })",
+   "http200 @ HostManager.services.probe: http200(`http://127.0.0.1:${port}/v1/health`, ms)",
+   "module child_process as spawn @ (file)",
+   "restrictToOwner @ HostManager.start: restrictToOwner(this.p.home)",
+   "restrictToOwner from ../platform.ts @ (file)",
+   "runAgents @ HostManager.onTick: this.runAgents()",
+   "sendAlert @ HostManager.drain: sendAlert(i, url, fs.readFileSync(this.p.alertSecret, 'utf8').trim(), undefined, { allowPrivateNetwork })",
+   "sendAlert from ./queue.ts @ (file)",
+   "verifyRemote @ HostManager.scheduleRemote: this.verifyRemote(e)",
+   "webhookUrl @ HostManager.alert: !this.cfg.alerts.webhookUrl",
+   "webhookUrl @ HostManager.alert: receiverOf(this.cfg.alerts.webhookUrl)",
+   "webhookUrl @ HostManager.drain: const { webhookUrl: url, allowPrivateNetwork } = this.cfg.alerts",
+   "webhookUrl @ HostManager.status: const a = this.cfg.alerts.webhookUrl",
+   "withPermit @ permitted: withPermit(o.slice(0, i), Number(o.slice(i + 1)), fn)",
+   "withPermit from ../netguard.ts @ (file)"
+  ]
+ },
+ "src/host/providers.ts": {
+  "why": "Carries no notice. Asks the tunnel program on this computer for its address.",
+  "ways": [
+   "child_process.spawn @ runJson: spawn(bin, args, { env: baseEnv(), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10_000 })",
+   "module child_process as spawn @ (file)",
+   "runJson @ tailscaleUrl: runJson(bin, ['status', '--json'])"
+  ]
+ },
+ "src/host/queue.ts": {
+  "why": "Keeps alerts until there is a connection. The boundary makes the text, src/notification-delivery.ts sends it.",
+  "ways": [
+   "attempt @ sendAlert: attempt(releaseHostAlert(i), { ...to, url, secret, fetchImpl: f }, { timeoutMs: timeoutMs ?? 5000 })",
+   "attempt from ../notification-delivery.ts @ (file)",
+   "releaseHostAlert @ sendAlert: releaseHostAlert(i)",
+   "releaseHostAlert from ../notification-boundary.ts @ (file)"
+  ]
+ },
+ "src/host/service.ts": {
+  "why": "Carries no notice. Starts and stops the services of the Host Manager.",
+  "ways": [
+   "child_process.spawn @ Service.launch: spawn(process.execPath, ['--no-warnings', CHILD, this.spec.lockFile, c.target, ...c.args], { env: { ...baseEnv... #12570678135e",
+   "launch @ Service.recover: this.launch()",
+   "launch @ Service.start: this.launch()",
+   "module child_process as spawn @ (file)"
+  ]
+ },
+ "src/http-adapter.ts": {
+  "why": "An approved action of an agent goes to a provider over HTTP. Its content is the action, never a notice.",
+  "ways": [
+   "fetch @ HttpProviderAdapter.execute: fetch(`${this.base}/v1/${encodeURIComponent(tool)}`, { method: 'POST', signal: ctx.signal, redirect: 'error', ... #9a06bcffdf4c"
+  ]
+ },
+ "src/http/agent.ts": {
+  "why": "Carries no notice. The client an agent uses to talk to AIF.",
+  "ways": [
+   "fetch @ HttpAgent.send: fetch(this.url + path, { method, redirect: 'error', headers: { authorization: `Bearer ${token}`, ...(text === ... #1bc032166267",
+   "send @ HttpAgent.call.once: this.send(method, path, await this.holder.proof(`${method} ${path}`, PAYLOAD.body(text ?? '')), text)",
+   "send @ HttpAgent.constructor().issued: this.send('POST', p, token, JSON.stringify(body))"
+  ]
+ },
+ "src/http/index.ts": {
+  "why": "Carries no notice. Only passes names on.",
+  "ways": [
+   "PasswordHasher from ../auth/password.ts @ (file)",
+   "createApi from ./server.ts @ (file)"
+  ]
+ },
+ "src/http/server.ts": {
+  "why": "Carries no notice. The HTTP API: answers requests, starts none.",
+  "ways": [
+   "Firewall @ createApi.handle: Firewall.withCorrelation(correlationId, () => auth.stepUp(ctx.admin!, given, ip, { event: 'admin.action_refuse... #ebd058c69adf",
+   "Firewall @ createApi.handle: Firewall.withCorrelation(correlationId, () => fw.authorizeAdmin(ctx.admin!.userId, ctx.admin!.orgId, (def.access as { perm: Permission }).perm))",
+   "Firewall @ createApi.handle: Firewall.withCorrelation(correlationId, () => fw.refusal(e, ctx.body?.tool))",
+   "Firewall @ createApi.handle: Firewall.withCorrelation(correlationId, () => {})",
+   "Firewall from ../gateway.ts @ (file)",
+   "http.createServer @ createApi: http.createServer({ maxHeaderSize: 16_384, requestTimeout: o.timeouts?.requestMs ?? 15_000, headersTimeout: o.... #e13ca11fed38",
+   "module http as default (http) @ (file)",
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/index.ts": {
+  "why": "Carries no notice. Only passes names on.",
+  "ways": [
+   "Firewall from ./gateway.ts @ (file)"
+  ]
+ },
+ "src/isolation.ts": {
+  "why": "Carries no notice. Looks at addresses; opens nothing.",
+  "ways": [
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/lab/server.ts": {
+  "why": "Carries no notice. The laboratory page on this computer; not part of the server.",
+  "ways": [
+   "child_process.execFileSync @ (file): execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' })",
+   "http.createServer @ (file): http.createServer(async (q, r) => {})",
+   "module child_process as execFileSync @ (file)",
+   "module http as default (http) @ (file)"
+  ]
+ },
+ "src/mcp/gateway.ts": {
+  "why": "Carries no notice. Speaks MCP with the agent that is connected.",
+  "ways": [
+   "package @modelcontextprotocol/sdk/server/index.js @ (file)",
+   "package @modelcontextprotocol/sdk/types.js @ (file)"
+  ]
+ },
+ "src/mcp/server-main.ts": {
+  "why": "Carries no notice. MCP over standard input and output; talks to the engine over a local socket.",
+  "ways": [
+   "EngineClient @ (file): new EngineClient(process.env.AIF_ENGINE_SOCKET)",
+   "EngineClient from ../owner/client.ts @ (file)",
+   "package @modelcontextprotocol/sdk/server/stdio.js @ (file)"
+  ]
+ },
+ "src/mcp/socket-main.ts": {
+  "why": "MCP over a local socket. The providers it is given get approved actions, never a notice.",
+  "ways": [
+   "HttpProviderAdapter @ (file): new HttpProviderAdapter('mail', providerUrl, providerToken)",
+   "HttpProviderAdapter @ (file): new HttpProviderAdapter('ops', providerUrl, providerToken)",
+   "HttpProviderAdapter @ (file): new HttpProviderAdapter('pay', providerUrl, providerToken)",
+   "HttpProviderAdapter from ../http-adapter.ts @ (file)",
+   "execute @ execute: mailProvider.execute(tool, args, ctx)",
+   "module net as default (net) @ (file)",
+   "net.createServer @ (file): net.createServer((conn) => {})",
+   "package @modelcontextprotocol/sdk/server/stdio.js @ (file)"
+  ]
+ },
+ "src/netguard.ts": {
+  "why": "The guard for connections itself: it replaces the functions that open one with ones that ask first. Opens none of its own.",
+  "ways": [
+   "child_process.default @ install: (childProcess as any)[k] = w",
+   "child_process.default @ install: const g = (childProcess as any)[k]",
+   "dgram.Socket @ install: const send = dgram.Socket.prototype.send as any",
+   "dgram.Socket @ install: dgram.Socket.prototype.send = function (this: any, ...a: any[]) {} as any",
+   "fetch @ install: const f = globalThis.fetch",
+   "fetch @ install: globalThis.fetch = function (input: any, init?: any) {} as typeof fetch",
+   "globalThis @ install: const f = globalThis.fetch",
+   "globalThis @ install: globalThis.fetch = function (input: any, init?: any) {} as typeof fetch",
+   "http.default @ install: [[http, false], [https, true]] as const",
+   "http2.connect @ install: const h2 = http2.connect as any",
+   "http2.default @ install: (http2 as any).connect = (a: any, ...r: any[]) => {}",
+   "https.default @ install: [[http, false], [https, true]] as const",
+   "install @ closeProcess: install()",
+   "install @ runClosed: install()",
+   "install @ runGuarded: install()",
+   "module child_process as default (childProcess) @ (file)",
+   "module dgram as default (dgram) @ (file)",
+   "module http as default (http) @ (file)",
+   "module http2 as default (http2) @ (file)",
+   "module https as default (https) @ (file)",
+   "module module as syncBuiltinESMExports @ (file)",
+   "module net as default (net) @ (file)",
+   "module worker_threads as default (workers) @ (file)",
+   "module.syncBuiltinESMExports @ install: syncBuiltinESMExports()",
+   "net.Socket @ install: const connect = net.Socket.prototype.connect",
+   "net.Socket @ install: net.Socket.prototype.connect = function (this: net.Socket, ...a: any[]) {} as any",
+   "worker_threads.Worker @ install: const W = workers.Worker",
+   "worker_threads.default @ install: (workers as any).Worker = class extends W { constructor(...a: any[]) {} }"
+  ]
+ },
+ "src/notice-desk.ts": {
+  "why": "Remembers how far a notice has come and gives the kept bytes back to the boundary, which checks them again.",
+  "ways": [
+   "deliver @ NoticeDesk.round: this.to.deliver(orgId, notice)",
+   "notifier @ NoticeDesk.accept: const n = { id: p.notice.id, orgId, approvalId, channel: p.outcome.notifier, destination: this.to.destination(... #562e2eb3a522",
+   "reopenNotice @ NoticeDesk.goOn: reopenNotice(n.orgId, n.id, n.body)",
+   "reopenNotice from ./notification-boundary.ts @ (file)"
+  ]
+ },
+ "src/notification-boundary.ts": {
+  "why": "THE place that makes notices and hands them to a channel. Only made and checked bytes leave it.",
+  "ways": [
+   "deliver @ NotificationBoundary.approvalRequested: this.deliver(ev.approval.orgId, p.notice)",
+   "notify @ NotificationBoundary.deliver: c.to.notify(n)",
+   "openNotice @ NotificationBoundary.deliver: openNotice(n, orgId)",
+   "outside @ NotificationBoundary.deliver.run: outside(f)",
+   "outside from ./netguard.ts @ (file)",
+   "releaseApproval @ NotificationBoundary.prepare: releaseApproval(ev, now)",
+   "runGuarded @ NotificationBoundary.deliver.run: runGuarded(g, f)",
+   "runGuarded from ./netguard.ts @ (file)"
+  ]
+ },
+ "src/notification-delivery.ts": {
+  "why": "THE place that puts a notice or an alert on the network. Checks the bytes again, the address, the certificate and the time.",
+  "ways": [
+   "answers @ attempt: (to.lookup ?? answers)(host)",
+   "attempt @ attempt: Math.trunc(o.attempt)",
+   "attempt @ attempt: const headers: Record<string, string> = { 'content-type': 'application/json', 'x-aif-signature': 'sha256=' + c... #fb25685bcce1",
+   "checkOutgoing @ attempt: checkOutgoing(body)",
+   "checkOutgoing from ./notification-boundary.ts @ (file)",
+   "dns.promises @ answers: dns.promises.lookup(h, { all: true, verbatim: true })",
+   "fetchImpl @ attempt: to.fetchImpl",
+   "fetchImpl @ attempt: to.fetchImpl(to.url, { method: 'POST', redirect: 'error', headers, body, signal: AbortSignal.timeout(ms) })",
+   "http.default @ attempt: (secure ? https : http).request(url, { method: 'POST', agent: false, headers: { ...headers, 'content-length': ... #51462f0a4b63",
+   "https.default @ attempt: (secure ? https : http).request(url, { method: 'POST', agent: false, headers: { ...headers, 'content-length': ... #51462f0a4b63",
+   "module dns as default (dns) @ (file)",
+   "module http as default (http) @ (file)",
+   "module https as default (https) @ (file)",
+   "module net as default (net) @ (file)",
+   "withPermit @ attempt: withPermit(url.hostname, Number(url.port || (secure ? 443 : 80)), () => (secure ? https : http).request(url, {... #2ae719dd8e9f",
+   "withPermit from ./netguard.ts @ (file)"
+  ]
+ },
+ "src/notifier.ts": {
+  "why": "The webhook of an organization: decides when to try again; sending is done by src/notification-delivery.ts.",
+  "ways": [
+   "attempt @ WebhookNotifier.notify: attempt(body, this.to, { timeoutMs: Math.min(this.timeoutMs, left), attempt: i })",
+   "attempt from ./notification-delivery.ts @ (file)",
+   "fetchImpl @ WebhookNotifier.constructor(): this.to = { url: o.url, secret: o.secret, allowPrivateNetwork: o.allowPrivateNetwork, ca: o.ca, fetchImpl: o.fetchImpl, lookup: o.lookup }",
+   "openNotice @ WebhookNotifier.notify: openNotice(n, this.orgId)",
+   "openNotice from ./notification-boundary.ts @ (file)"
+  ]
+ },
+ "src/ops/agent-main.ts": {
+  "why": "Carries no notice. An internal agent: talks to the broker over a local socket.",
+  "ways": [
+   "socketClient @ (file): socketClient(sock, cred)",
+   "socketClient from ./client.ts @ (file)"
+  ]
+ },
+ "src/ops/broker.ts": {
+  "why": "The internal agents. Their notices are made by the boundary (releaseOpsNotice) and handed to the owner's channel at one place.",
+  "ways": [
+   "OpsNotices @ OpsBroker.constructor(): new OpsNotices((kind, body) => {}, o.notifyWaitMs)",
+   "OpsNotices from ./notices.ts @ (file)",
+   "listen @ OpsBroker.listen: this.server!.listen(sock, () => {})",
+   "module net as default (net) @ (file)",
+   "net.createServer @ OpsBroker.listen: net.createServer((c) => {})",
+   "networkIsolation @ OpsBroker.handle: networkIsolation()",
+   "networkIsolation from ./isolate.ts @ (file)",
+   "onNotify @ OpsBroker.handle: this.o.onNotify",
+   "onNotify @ OpsBroker.handle: this.o.onNotify!(n)",
+   "outside @ OpsBroker.handle: outside(() => this.o.onNotify!(n))",
+   "outside from ../netguard.ts @ (file)",
+   "releaseOpsNotice @ OpsBroker.handle: releaseOpsNotice(role, a.code, a.severity)",
+   "releaseOpsNotice from ../notification-boundary.ts @ (file)"
+  ]
+ },
+ "src/ops/checks.ts": {
+  "why": "Carries no notice. Checks MCP inside its own process.",
+  "ways": [
+   "package @modelcontextprotocol/sdk/client/index.js @ (file)",
+   "package @modelcontextprotocol/sdk/inMemory.js @ (file)"
+  ]
+ },
+ "src/ops/client.ts": {
+  "why": "Carries no notice. Talks to the broker over a local socket.",
+  "ways": [
+   "module net as default (net) @ (file)",
+   "net.createConnection @ socketClient: net.createConnection(path)"
+  ]
+ },
+ "src/ops/cycle.ts": {
+  "why": "Carries no notice. Starts the broker with the settings of the owner.",
+  "ways": [
+   "OpsBroker @ (file): new OpsBroker({ dir: cfg.opsDir, key: okey, targetKey: key, targetKeyring: keyring, backupKey: cfg.backupKeyFi... #fb23cc21a58f",
+   "OpsBroker from ./broker.ts @ (file)"
+  ]
+ },
+ "src/ops/isolate.ts": {
+  "why": "Carries no notice. Runs git and test programs for a proposed change, without a network where this computer allows it.",
+  "ways": [
+   "child_process.execFile @ runNode: execFile(cmd as string, a as string[], { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * ... #d3444f0f5a6e",
+   "child_process.spawnSync @ git: spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...a], { cwd, encoding: 'utf8', env: { PATH: process.env.P... #ecf40ab63191",
+   "child_process.spawnSync @ networkIsolation: spawnSync('python3', ['--version'])",
+   "child_process.spawnSync @ networkIsolation: spawnSync('unshare', ['-rn', 'true'])",
+   "git @ withPatchedClone: git(dir, 'apply', '--whitespace=nowarn', pf)",
+   "git @ withPatchedClone: git(dir, 'checkout', '-q', base)",
+   "git @ withPatchedClone: git(repo, 'cat-file', '-e', `${base}^{commit}`)",
+   "git @ withPatchedClone: git(tmp, 'clone', '-q', '--no-hardlinks', repo, dir)",
+   "module child_process as execFile, spawnSync @ (file)",
+   "networkIsolation @ runNode: networkIsolation()",
+   "runNode @ runTests: runNode(cwd, ['--test', '--test-reporter=tap', '--test-timeout=120000', ...files], timeoutMs)",
+   "runNode @ typecheck: runNode(cwd, ['node_modules/typescript/bin/tsc', '--noEmit', '-p', '.'], 180_000)"
+  ]
+ },
+ "src/ops/run-cycle.ts": {
+  "why": "Carries no notice. Starts the internal agents one after another.",
+  "ways": [
+   "runAgentProcess @ runCycle.go: (x.run ?? runAgentProcess)(b, sock, role, { timeoutMs: x.timeoutMs, ...o })",
+   "runAgentProcess from ./spawn.ts @ (file)"
+  ]
+ },
+ "src/ops/spawn.ts": {
+  "why": "Carries no notice. Starts an internal agent in a process of its own without a network.",
+  "ways": [
+   "child_process.spawn @ runAgentProcess: spawn(cmd, [...pre, process.execPath, ...agentArgs()], { env: {}, cwd: SRC, stdio: ['pipe', 'pipe', 'pipe'] })",
+   "child_process.spawnSync @ noNetwork: spawnSync(UNSHARE, ['-rn', 'true'], { env: {} })",
+   "module child_process as spawn, spawnSync @ (file)",
+   "noNetwork @ runAgentProcess: noNetwork()"
+  ]
+ },
+ "src/owner/client.ts": {
+  "why": "Carries no notice. Talks to the engine over a local socket.",
+  "ways": [
+   "connect @ EngineClient.call: this.connect()",
+   "connect @ EngineClient.connect: net.connect(this.path)",
+   "module net as default (net) @ (file)",
+   "net.connect @ EngineClient.connect: net.connect(this.path)"
+  ]
+ },
+ "src/owner/server.ts": {
+  "why": "Carries no notice. The local socket of the engine.",
+  "ways": [
+   "module net as default (net) @ (file)",
+   "net.createServer @ serveEngine: net.createServer((c) => {})"
+  ]
+ },
+ "src/platform.ts": {
+  "why": "Carries no notice. Sets file permissions on Windows.",
+  "ways": [
+   "child_process.spawnSync @ restrictToOwner: spawnSync(c, a, { windowsHide: true, stdio: 'ignore' })",
+   "module child_process as spawnSync @ (file)"
+  ]
+ },
+ "src/posture.ts": {
+  "why": "Carries no notice. Looks at addresses; opens nothing.",
+  "ways": [
+   "module net as default (net) @ (file)"
+  ]
+ },
+ "src/provider/verify.ts": {
+  "why": "Carries no notice. Tries an adapter out against a test account of the provider, started by the owner by hand.",
+  "ways": [
+   "execute @ verifyProvider.run: adapter.execute(tool, args, ctx as any)"
+  ]
+ },
+ "src/server-main.ts": {
+  "why": "Carries no notice. Starts the engine and its API.",
+  "ways": [
+   "Firewall @ (file): new Firewall({ signingKey: key, keyring, backend, legacyAgentKeys: legacy, agentCredentialTtlMs: env.AIF_AGENT... #444086fc5902",
+   "Firewall from ./gateway.ts @ (file)",
+   "serveEngine @ (file): serveEngine(fw, { socketPath: env.AIF_ENGINE_SOCKET, boundary, secret: [...secret, ...(connectors?.credentials... #ddd124120212",
+   "serveEngine from ./owner/server.ts @ (file)"
+  ]
+ },
+ "src/witness/server-main.ts": {
+  "why": "Carries no notice. The witness: answers requests, starts none.",
+  "ways": [
+   "http.createServer @ (file): http.createServer((req, res) => {})",
+   "module http as default (http) @ (file)"
+  ]
+ }
+}

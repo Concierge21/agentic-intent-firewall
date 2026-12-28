@@ -7,6 +7,7 @@
 import type { Keyring } from '../keyring.ts';
 import fs from 'node:fs';
 import net from 'node:net';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { Firewall, AdapterRejected, AifError, defaultRules } from '../index.ts';
 import type { Outcome } from '../index.ts';
@@ -26,21 +27,23 @@ import { VERIFIER_SUITE, challenge } from './challenge.ts';
 import { rank } from './opportunities.ts';
 import type { SecEvent } from './detect.ts';
 import { releaseOpsNotice } from '../notification-boundary.ts';
-import type { OpsNotice } from '../notification-boundary.ts';
+import type { NotifyResult, OpsNotice } from '../notification-boundary.ts';
+import { outside } from '../netguard.ts';
+import { OpsNotices } from './notices.ts';
 import type { IssuedCredential } from '../agent-proof.ts';
 
 export interface Credentials { role: OpsRole; agentId: string; ticket: string; sessionId: string; privatePem: string }
-export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; onNotify?: (n: OpsNotice) => void }
+export interface BrokerOptions { dir: string; key: string; targetKey: string; /** when the protected instance signs with a keyring */ targetKeyring?: Keyring; /** recovery points are encrypted with this key; without it they are readable copies */ backupKey?: Buffer; target: Target; breakerUser: string; now?: () => number; verifierSuite?: string[]; intakePath?: string; /** the owner's channel; what it answers (NotifyResult) is written into the journal, no answer means that nobody knows */ onNotify?: (n: OpsNotice) => void | NotifyResult | Promise<void | NotifyResult>; /** how long an answer may take */ notifyWaitMs?: number }
 const CODE = /^[A-Z][A-Z0-9_]{2,60}$/;
 const need = (ok: unknown, why: string) => { if (!ok) throw new AdapterRejected(why); };           // thrown before any effect
 const HUMANS = { owner: 'ops-owner', approver: 'ops-approver', releaser: 'ops-releaser' };
 
 export class OpsBroker {
-  fw: Firewall; journal: OpsJournal; private o: BrokerOptions; private roles = new Map<string, OpsRole>(); private agents = new Map<OpsRole, string>(); private pub = new Map<OpsRole, string>(); private runs = new Map<string, Record<string, number>>(); private server?: net.Server;
+  fw: Firewall; journal: OpsJournal; private o: BrokerOptions; private roles = new Map<string, OpsRole>(); private agents = new Map<OpsRole, string>(); private pub = new Map<OpsRole, string>(); private runs = new Map<string, Record<string, number>>(); private server?: net.Server; readonly notices: OpsNotices;
   constructor(o: BrokerOptions) {
     this.o = o; const now = o.now ?? Date.now;
     fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
-    this.journal = new OpsJournal(path.join(o.dir, 'journal.db'), o.key);
+    this.journal = new OpsJournal(path.join(o.dir, 'journal.db'), o.key); this.notices = new OpsNotices((kind, body) => { this.journal.append(this.now(), 'broker', kind, body); }, o.notifyWaitMs);
     this.fw = new Firewall({ signingKey: o.key, now, backend: openSqliteBackend({ path: path.join(o.dir, 'control-plane.db'), key: o.key, anchorDir: path.join(o.dir, 'anchors') }), adapterTimeoutMs: 15 * 60_000, sessionTtlMs: 3_600_000 });
     this.fw.registerAdapter({ name: 'ops', mode: 'live', network: { processes: true }, validateResult: (r) => r !== null && typeof r === 'object', execute: (tool, args, ctx) => this.handle(tool, args as any, ctx) });
     this.bootstrap();
@@ -162,7 +165,7 @@ export class OpsBroker {
         const all = new Map(T.fw.queryAudit(T.reader, T.orgId).map((e) => [e.seq, e.hash])); need(i.evidence.every((s: number) => all.has(s)), 'EVIDENCE_NOT_FOUND');       // hashes are read here, not taken from the agent
         const e = log('incident.recorded', { ...i, evidence: i.evidence.map((s: number) => ({ seq: s, hash: all.get(s) })) }); return { incident: e.seq }; }
       case 'record_security_review': { const { v, author } = this.view(a.change, a.hash); need(author !== actor, 'SELF_REVIEW'); need(['PASS', 'FAIL'].includes(a.result), 'RESULT'); log('change.security_review', { change: v.id, hash: v.hash, result: a.result, reasons: a.reasons }); return { recorded: true }; }
-      case 'notify_administrators': { need(CODE.test(a.code) && ['medium', 'high', 'critical'].includes(a.severity), 'NOTICE'); log('notice.queued', { code: a.code, severity: a.severity }); if (this.o.onNotify) { let n: OpsNotice | undefined; try { n = releaseOpsNotice(role, a.code, a.severity); } catch { log('notice.refused', { why: 'not one of the codes that may leave AIF; it stays in this journal' }); } if (n) try { this.o.onNotify(n); } catch { log('notice.failed', { why: 'the channel broke' }); } } return { queued: true, delivered: 'only if an onNotify channel is configured' }; }
+      case 'notify_administrators': { need(CODE.test(a.code) && ['medium', 'high', 'critical'].includes(a.severity), 'NOTICE'); const id = 'ops_' + randomBytes(8).toString('hex'); log('notice.queued', { notice: id, code: a.code, severity: a.severity }); if (this.o.onNotify) { let n: OpsNotice | undefined; try { n = releaseOpsNotice(role, a.code, a.severity); } catch { log('notice.refused', { notice: id, why: 'not one of the codes that may leave AIF; it stays in this journal' }); } if (n) this.notices.hand(id, () => outside(() => this.o.onNotify!(n))); } return { queued: true, delivered: 'only if an onNotify channel is configured' }; }
     }
     throw new AdapterRejected('NO_HANDLER');
   }
@@ -191,5 +194,5 @@ export class OpsBroker {
       c.on('data', (d) => { buf += d; if (buf.length > 256 * 1024) return void c.destroy(); let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); let m: any; try { m = JSON.parse(line); } catch { return void c.destroy(); } if (m?.credential) { let r: unknown; try { r = { c: this.credential(m) }; } catch (e) { r = { e: e instanceof AifError ? { code: e.code, message: e.message } : { code: 'INTERNAL', message: 'internal error' } }; } c.write(JSON.stringify({ n: m.n, o: r }) + '\n'); continue; } void this.call(m).then((o) => c.write(JSON.stringify({ n: m.n, o }) + '\n'), () => c.write(JSON.stringify({ n: m?.n, o: { status: 'DENIED', findings: [{ code: 'OPS_ERROR' }], reasons: [] } }) + '\n')); } }); });
     return new Promise((r) => this.server!.listen(sock, () => { fs.chmodSync(sock, 0o600); r(); }));
   }
-  close(): void { this.server?.close(); this.fw.close(); this.journal.close(); }
+  close(): void { this.server?.close(); this.notices.close(); this.fw.close(); this.journal.close(); }
 }

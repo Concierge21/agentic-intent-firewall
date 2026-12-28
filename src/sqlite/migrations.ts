@@ -373,6 +373,18 @@ export const MIGRATIONS: Migration[] = [
       WHEN NEW.state = 'EXECUTING' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.execution_id = NEW.id AND o.state = 'OPEN')
         AND EXISTS (SELECT 1 FROM tools t WHERE t.org_id = NEW.org_id AND t.name = NEW.tool AND json_extract(t.spec,'$.kind') = 'financial')
       BEGIN SELECT RAISE(ABORT, 'a payment starts only with its operation on record'); END;` },
+  // R05: a notice is written down before it is sent. Adds one table and touches no other. No notice of the time before is made up.
+  { id: 13, name: 'approval_notices', sql: `
+    CREATE TABLE approval_notices (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), approval_id TEXT NOT NULL, correlation_id TEXT NOT NULL, channel TEXT NOT NULL, destination TEXT NOT NULL,
+      body TEXT NOT NULL CHECK (length(body) <= 1024), mac TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('PENDING','DELIVERING','DELIVERED','FAILED','UNKNOWN')), rounds INTEGER NOT NULL CHECK (rounds >= 0),
+      lease_until INTEGER NOT NULL, owner TEXT, code TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+    CREATE INDEX idx_approval_notices_open ON approval_notices(lease_until) WHERE state IN ('PENDING','DELIVERING'); CREATE INDEX idx_approval_notices_org ON approval_notices(org_id, created_at);
+    CREATE TRIGGER approval_notices_guard BEFORE UPDATE ON approval_notices
+      WHEN NEW.id IS NOT OLD.id OR NEW.org_id IS NOT OLD.org_id OR NEW.approval_id IS NOT OLD.approval_id OR NEW.correlation_id IS NOT OLD.correlation_id OR NEW.channel IS NOT OLD.channel OR NEW.destination IS NOT OLD.destination
+        OR NEW.body IS NOT OLD.body OR NEW.mac IS NOT OLD.mac OR NEW.created_at IS NOT OLD.created_at OR NEW.rounds < OLD.rounds OR OLD.state IN ('DELIVERED','FAILED','UNKNOWN')
+        OR (NEW.state = 'PENDING' AND OLD.state <> 'PENDING') OR (NEW.state = 'DELIVERED' AND OLD.state <> 'DELIVERING') OR (NEW.state = 'FAILED' AND OLD.rounds > 1)
+      BEGIN SELECT RAISE(ABORT, 'notices: what a notice is never changes, and a settled one is not opened again'); END;
+    CREATE TRIGGER approval_notices_no_delete BEFORE DELETE ON approval_notices WHEN OLD.state IN ('PENDING','DELIVERING') BEGIN SELECT RAISE(ABORT, 'an unfinished notice is not deleted'); END;` },
 ];
 
 export const checksum = (m: Migration): string => sha256(`${m.id}|${m.name}|${m.sql}`);

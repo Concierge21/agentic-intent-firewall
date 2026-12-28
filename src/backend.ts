@@ -9,7 +9,7 @@ import { AuditLog } from './audit.ts';
 import { MemorySpendIdem } from './containment.ts';
 import { ExecutionLedger } from './executions.ts';
 import { PolicyStore } from './policy.ts';
-import type { AgentCredentialRecord, AgentTicket, Backend, CredentialPort, CredentialWhere, IncidentPort, OutgoingPort } from './ports.ts';
+import type { AgentCredentialRecord, AgentTicket, Backend, CredentialPort, CredentialWhere, IncidentPort, NoticePort, OutgoingPort, StoredNotice } from './ports.ts';
 import { Registry } from './registry.ts';
 import type { Incident } from './types.ts';
 
@@ -58,6 +58,23 @@ class MemoryOutgoing implements OutgoingPort {
   recent(orgId: string, agentId: string, since: number, max: number) { return this.rows.filter((r) => r.k === `${orgId}|${agentId}` && r.at > since).slice(-max).map((r) => r.sealed); }
   prune(before: number) { this.rows = this.rows.filter((r) => r.at >= before); }
 }
+/** Same rules as SqliteNotices; gone with the process. */
+export class MemoryNotices implements NoticePort {
+  private m = new Map<string, StoredNotice & { owner?: string }>(); private open = new Set<string>();
+  private out = (n: StoredNotice & { owner?: string }): StoredNotice => { const { owner: _, ...r } = n; return r; };
+  add(n: StoredNotice) { if (this.m.has(n.id)) throw new Error('a notice with this id exists'); this.m.set(n.id, { ...n }); this.open.add(n.id); }
+  get(orgId: string, id: string) { const n = this.m.get(id); return n && n.orgId === orgId ? this.out(n) : undefined; }
+  list(orgId: string, max: number) { return [...this.m.values()].filter((n) => n.orgId === orgId).slice(-max).reverse().map(this.out); }
+  claim(id: string, owner: string, now: number, leaseUntil: number, maxRounds: number) { const n = this.m.get(id); if (!n || !this.open.has(id) || (n.state === 'DELIVERING' && n.leaseUntil > now) || n.rounds >= maxRounds) return false; Object.assign(n, { state: 'DELIVERING', owner, rounds: n.rounds + 1, leaseUntil, updatedAt: now }); return true; }
+  private done(n: StoredNotice, state: StoredNotice['state'], code: string, now: number) { Object.assign(n, { state, code, updatedAt: now }); this.open.delete(n.id); return true; }
+  settle(id: string, owner: string, state: 'DELIVERED' | 'FAILED' | 'UNKNOWN', code: string, now: number) { const n = this.m.get(id); return !!n && n.state === 'DELIVERING' && n.owner === owner && this.done(n, state, code, now); }
+  end(id: string, leaseUntil: number, state: 'FAILED' | 'UNKNOWN', code: string, now: number) { const n = this.m.get(id); return !!n && this.open.has(id) && n.leaseUntil === leaseUntil && this.done(n, state, code, now); }
+  postpone(id: string, until: number) { const n = this.m.get(id); if (n && this.open.has(id)) n.leaseUntil = until; }
+  private unfinished() { return [...this.open].map((id) => this.m.get(id)!); }
+  lapsed(now: number, max: number) { return this.unfinished().filter((n) => n.leaseUntil <= now).sort((a, b) => a.leaseUntil - b.leaseUntil).slice(0, max).map(this.out); }
+  nextLease() { return this.open.size ? Math.min(...this.unfinished().map((n) => n.leaseUntil)) : undefined; }
+  prune(before: number) { for (const [id, n] of this.m) if (!this.open.has(id) && n.updatedAt < before) this.m.delete(id); }
+}
 export class MemoryCredentials implements CredentialPort {
   private t = new Map<string, AgentTicket>(); private c = new Map<string, AgentCredentialRecord>(); private n = new Map<string, number>(); private clock = new Map<string, number>();
   private hit = (w: CredentialWhere, x: { orgId: string; agentId: string; sessionId: string; family?: string }) => (w.family ?? x.family) === x.family && (w.sessionId ?? x.sessionId) === x.sessionId && (w.agentId ?? x.agentId) === x.agentId && (w.orgId ?? x.orgId) === x.orgId;
@@ -78,7 +95,7 @@ export function createMemoryBackend(key: Buffer | string, keyring?: Keyring): Ba
   const registry = new Registry();
   return {
     kind: 'memory', registry, policies: new PolicyStore(), approvals: new ApprovalStore(key, keyring), audit: new AuditLog(key, keyring),
-    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), outgoing: new MemoryOutgoing(), credentials: new MemoryCredentials(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
+    ledger: new ExecutionLedger(), spend: new MemorySpendIdem(), incidents: new MemoryIncidents(), intents: new MemoryIntents(), counters: new MemoryCounters(), dlpPolicies: new MemoryDlpPolicies(), outgoing: new MemoryOutgoing(), notices: new MemoryNotices(), credentials: new MemoryCredentials(), auth: new MemoryAuth(registry.users), tx: (fn) => fn(), txDurable: async (fn) => fn(), close() {},
   };
 }
 
